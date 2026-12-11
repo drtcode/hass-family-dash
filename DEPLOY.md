@@ -1,98 +1,135 @@
 # Deploying the family dashboard
 
 The dashboard is one file, `dash.js`, plus a tiny `loader.js`. Home Assistant serves them from
-`/config/www/family-dash/` (the `/local/family-dash/` URL). The house settings live in a Home
-Assistant package, not in the bundle, because anything under `/local/` can be fetched without
-logging in. `dash.js` holds no entity ids or names.
+`/config/www/family-dash/` (the `/local/family-dash/` URL). The house settings live in a Home Assistant
+package, not in the bundle, because anything under `/local/` can be fetched without logging in. `dash.js`
+holds no entity ids or names.
 
-## Install from GitHub (one command)
+An install is these files under `/config`:
 
-You need: HA's **Terminal & SSH** add-on, your public key (`npm run sign -- --pubkey`), and at least one signed
-release (see Signed updates below). In the add-on's terminal:
+| File | What it is |
+|---|---|
+| `www/family-dash/dash.js`, `loader.js` | The dashboard |
+| `packages/family_dash.yaml` | The panel and your house settings |
+| `packages/family_dash_updater.yaml` + `family_dash/update.py` | Signed updates: a sensor that watches GitHub, and the action that installs a release after checking its signature |
 
+## 1. Install from GitHub (one command)
+
+**Before you start**
+- Install HA's **Terminal & SSH** add-on.
+- Add this to the end of `configuration.yaml`, or merge it into your existing `homeassistant:` block. It loads
+  only the dashboard's two files:
+  ```yaml
+  homeassistant:
+    packages:
+      family_dash: !include packages/family_dash.yaml
+      family_dash_updater: !include packages/family_dash_updater.yaml
+  ```
+- The repo needs at least one **signed** release (section 4).
+
+**Then, in the add-on's terminal:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- OWNER/REPO PUBKEY COMMIT
+curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/6388b4978a1c75c2bef711e197eb2e1f3623d3d3/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 6388b4978a1c75c2bef711e197eb2e1f3623d3d3
 ```
 
-`COMMIT` pins the installer files to a commit you've checked. The installer:
-1. Puts `update.py` (holding your public key), its package and `loader.js` in place.
-2. Adds a panel package with no house settings, unless you already have one.
-3. Checks the config and restarts HA.
-4. Asks HA to install your newest signed release. HA checks the signature itself.
+The three arguments:
+- `drtcode/hass-family-dash` is the repo to install from.
+- `hSov…n6A=` is the publisher's public key. Releases must be signed with the matching passphrase.
+- The last argument is the commit the installer files come from, the same one as in the URL. Pinning it means
+  a later change to the repo can't change what this command runs. To use a newer installer, swap in a newer
+  commit in both places.
 
-Running it again is safe. Afterwards, copy your own `family_dash.yaml` (from `npm run package`) over the empty
-one and restart, then updates come from the dashboard.
+**What it does**
+1. Finds the newest signed release. If the newest release isn't signed yet, it stops and changes nothing.
+2. Puts `update.py` (with the public key), `family_dash_updater.yaml` and `loader.js` in place.
+3. Adds `family_dash.yaml` with no house settings (pure discovery), unless you already have one. It never
+   overwrites yours.
+4. Runs `ha core check`, then `ha core restart`.
+5. Installs the release. HA checks the signature itself. Most add-ons aren't allowed to call HA's API, so the
+   installer usually prints this last step for you to run in **Developer tools → Actions** (YAML mode):
+   ```yaml
+   action: shell_command.family_dash_update
+   data:
+     version: v0.2.0
+   ```
+   The response should say `Installed v0.2.0`. **Home** then appears in the sidebar, at `/family`.
 
-## Manual install (Samba or SSH add-on)
+Running it again is safe: it never downgrades and never touches your house settings.
 
-1. `npm run build && npm run package`
+**Add your house settings** (optional, but needed for the family, kid-safe users, renames and so on):
+make `house.config.json` (README → Settings), run `npm run package`, copy `deploy/family_dash.yaml` over
+`/config/packages/family_dash.yaml`, then restart HA.
+
+## 2. Manual install (Samba or SSH, no signed updates)
+
+1. `npm install && npm run build && npm run package`
 2. Copy `dist/dash.js` and `dist/loader.js` to `/config/www/family-dash/`.
 3. Copy `deploy/family_dash.yaml` to `/config/packages/family_dash.yaml`.
-4. If `configuration.yaml` doesn't load them yet, add (this loads only the dashboard's two files):
+4. In `configuration.yaml`, include only the panel package. Leave out the updater line, because that file
+   won't exist:
    ```yaml
    homeassistant:
      packages:
        family_dash: !include packages/family_dash.yaml
-       family_dash_updater: !include packages/family_dash_updater.yaml
    ```
-5. Developer tools → YAML → **Check configuration**, then restart Home Assistant once.
-6. **Home** appears in the sidebar, at `/family`.
+5. Developer tools → YAML → **Check configuration**, then restart HA.
 
-## Updating
+To update a manual install, copy a new `dash.js` over the old one. `loader.js` refetches it within 10 minutes,
+with no restart.
 
-- **The app (`dash.js`):** replace the file. `loader.js` refetches it at most every 10 minutes, so
-  screens pick it up within 10 minutes. No YAML edit, no restart.
-- **New devices** need nothing. The panel discovers lights, switches, thermostats, cameras, media, locks,
-  leak sensors, calendars and people from Home Assistant's own areas and floors. Give a device a room in HA and
-  it shows up in Rooms.
-- **House settings** (`house.config.json`: renames, hidden things, the pinned lights and scenes, the family):
-  `npm run package`, copy `family_dash.yaml` over, then restart Home Assistant. `panel_custom` is read at
-  startup.
+## 3. Updating
 
-## Signed updates from the dashboard
+- **New releases:** within 6 hours of a release being signed, admins see **Update vX.Y.Z ready** on the
+  dashboard. Hold the button to install. HA checks the signature, the screen you're on reloads, and other screens
+  pick it up within 10 minutes. The tablet and other non-admin users never see the button.
+- **New devices** need nothing. The panel discovers lights, switches, thermostats, cameras, media, locks, leak
+  sensors, calendars and people from Home Assistant's own areas and floors. Give a device a room in HA and it
+  shows up in Rooms.
+- **House settings** (`house.config.json`): `npm run package`, copy `deploy/family_dash.yaml` over, then
+  restart HA. `panel_custom` is read at startup.
 
-Releases are signed with a key that comes from **a passphrase only you know**. The same passphrase always
-gives the same key, so nothing needs storing or backing up. HA holds only the public half, which can check a
-signature but never make one.
+## 4. Publishing a release (maintainer)
 
-**One-time setup**
-1. On your computer: `npm run sign -- --pubkey`, then type the passphrase twice. Use 6+ random words.
-2. Put the printed key and the repo in `deploy/updater.json`:
-   ```json
-   { "repo": "owner/name", "pubkey": "<the printed key>" }
-   ```
-3. `npm run build && npm run package`, then copy:
-   - `dist/family_dash_update.py` → `/config/family_dash/update.py` (not under `www`)
-   - `dist/family_dash_updater.yaml` and `deploy/family_dash.yaml` → `/config/packages/`
-   - then restart HA once.
+Releases are signed with a key that comes from **a passphrase only the maintainer knows**. The same passphrase
+always gives the same key, so nothing needs storing or backing up. Installs hold only the public half, which
+can check a signature but never make one. The signature (`dash.js.sig`) and the public key are public. Only
+the passphrase is secret.
 
-**Each release**
-1. `git tag v0.3.0 && git push origin v0.3.0`. GitHub builds and tests it, then publishes the release.
-2. On your computer: `npm run sign -- v0.3.0`, then type the passphrase. This downloads the release, checks the
-   passphrase matches your public key, signs, and uploads `dash.js.sig` (needs the `gh` CLI).
-3. Within 6 hours, admins see **Update v0.3.0 ready** on the dashboard and hold to install. The tablet and
-   other non-admin users never see it.
+**Each release, on your own computer** (Node 22+, and the `gh` CLI logged in):
+1. `git pull`, then `git tag v0.3.0 && git push origin v0.3.0`.
+2. Wait about 2 minutes. GitHub Actions (`.github/workflows/release.yml`) builds and tests the release, then
+   publishes `dash.js`, `loader.js` and `dash.js.sha256`.
+3. `npm run sign -- v0.3.0`, then type the passphrase. This downloads that exact `dash.js`, checks that the
+   passphrase matches the public key in `deploy/updater.json`, signs, and uploads `dash.js.sig` to the
+   release.
 
-**What HA checks** (`update.py`)
-- The version format.
-- It must be newer than what's installed (no downgrades).
-- The signature must cover this exact version and file.
+Sign after the release is built, because the signature covers the exact file GitHub built.
 
-If any check fails, nothing changes and the dashboard shows why. Any HA user could trigger the action
-through the API, but all it can ever install is a newer release you signed.
+**What `update.py` checks before installing**
+- The version format is `vX.Y.Z`.
+- The release is newer than what's installed (no downgrades).
+- The signature covers this exact version and file, and was made with the passphrase behind the public key.
 
-**Lost the public key?** Run `npm run sign -- --pubkey` again with the same passphrase.
-**Passphrase leaked?** Pick a new one, put the new public key in `updater.json`, then re-package and restart.
-The GitHub repo must be public, or the sensor and downloads need a token.
+If any check fails, nothing changes and the dashboard shows why. Any HA user could trigger the action through
+the API, but all it can ever install is a newer release the maintainer signed.
 
-## The wall tablet (Windows)
+**Keys**
+- **Show the public key:** `npm run sign -- --pubkey`. The same passphrase always prints the same key.
+- **New passphrase:** put the new public key in `deploy/updater.json` and push. Then re-run the installer, or
+  edit `PUBKEY` in `/config/family_dash/update.py`, so HA trusts the new key.
+- **Your own fork:** choose your own passphrase and put your repo and public key in `deploy/updater.json`.
+  Then install with your repo and key in the command above. The repo must be public, or the sensor and
+  downloads need a GitHub token.
 
-The tablet runs Windows, so the setup uses Microsoft Edge's kiosk mode.
+## 5. The wall tablet (Windows)
 
-1. **HA user.** Use a non-admin user named exactly as in `kidSafeUsers` (`Kiosk`). That user gets the
-   kid-safe profile and the night clock. Sign in once in Edge and tick **Keep me logged in**.
+This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
+
+1. **HA user.** Use a non-admin user named exactly as in `kidSafeUsers` (e.g. `Kiosk`). That user gets the
+   kid-safe profile and the night clock. In HA, turn on **Can only log in from the local network** for it.
+   Sign in once in Edge and tick **Keep me logged in**.
 2. **Start URL.** Use the **local** address, e.g. `http://homeassistant.local:8123/family` or the HA box's IP.
-   That way the tablet keeps working when the internet or Cloudflare is down.
+   That way the tablet keeps working when the internet is down.
 3. **Kiosk shortcut.** Create a shortcut, put it in `shell:startup` so it opens at login, and give it this target:
    ```
    "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --kiosk http://homeassistant.local:8123/family --edge-kiosk-type=fullscreen --no-first-run --overscroll-history-navigation=0 --disable-pinch
@@ -119,6 +156,10 @@ The tablet runs Windows, so the setup uses Microsoft Edge's kiosk mode.
 7. **Optional: HASS.Agent.** It's a Windows companion for HA. It can turn the screen off at night and wake it on
    motion, or report the tablet's battery to HA.
 
-**Holds on touch.** Hold-to-lock, the grown-up button and the other hold controls block Windows' press-and-hold
-right-click, and text selection is off across the panel. If a hold still opens a context menu on this tablet,
-turn off **Press and hold for right-click** (Pen & Windows Ink / Touch settings).
+**Holds on touch.** Hold-to-lock, the grown-up button (a 4 s hold) and the other hold controls block Windows'
+press-and-hold right-click, and text selection is off across the panel. If a hold still opens a context menu
+on the tablet, turn off **Press and hold for right-click** (Pen & Windows Ink / Touch settings).
+
+**Know the limit.** The kid-safe profile only changes what the dashboard shows. HA has no per-device
+permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the
+local-network-only login are what keep that out of reach.

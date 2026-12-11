@@ -1,7 +1,29 @@
 # Family dashboard
 
-A custom Home Assistant panel for the family: a wall tablet first, phones second.
-It's built with Lit and TypeScript into one ES module, `dist/dash.js`.
+A custom Home Assistant panel for the family: a wall tablet first, phones second. It finds your devices from
+Home Assistant's own rooms and floors, so it works with no setup, and updates itself with releases you sign.
+
+## Getting started
+
+1. **Load the packages.** Add this to the end of `configuration.yaml`, or merge it into your
+   `homeassistant:` block:
+   ```yaml
+   homeassistant:
+     packages:
+       family_dash: !include packages/family_dash.yaml
+       family_dash_updater: !include packages/family_dash_updater.yaml
+   ```
+2. **Install.** In HA's **Terminal & SSH** add-on:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/6388b4978a1c75c2bef711e197eb2e1f3623d3d3/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 6388b4978a1c75c2bef711e197eb2e1f3623d3d3
+   ```
+   If it ends by printing a **Developer tools → Actions** step, run that step in HA.
+3. **Open Home** in the sidebar (`/family`). Everything is discovered.
+4. **Optional:** add your family, a kid-safe tablet user and renames (see Settings below).
+5. **Updates:** admins see **Update ready** on the dashboard. Hold the button to install.
+
+[DEPLOY.md](DEPLOY.md) has the details: what the installer does, manual install, publishing and signing
+releases, and setting up a Windows wall tablet.
 
 | View | What it does |
 |---|---|
@@ -14,25 +36,33 @@ It's built with Lit and TypeScript into one ES module, `dist/dash.js`.
 Also built in:
 - **Day and evening palettes**, switched by `sun.sun`, with a manual override on the rail.
 - **Kid-safe profile** for the tablet user. Lights always work, but climate, unlocking, and switches and fans
-  (which can run heaters or tools) need a grown-up to hold a button.
+  (which can run heaters or tools) need a grown-up to hold a button for 4 s.
+- **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
+  signed with the maintainer's passphrase.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
 
-## Commands
+## Development
+
+Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 
 ```bash
 npm install
-npm run dev        # harness at http://127.0.0.1:5173/ on a local snapshot of the house (fixtures/, not in git)
-npm test           # unit tests (time zone logic)
+npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
+npm test           # unit tests: time zones, discovery, signing and the updater
 npm run test:ui    # 32 interaction checks in Chromium (needs `npm run dev` running)
 npm run shots      # screenshots to shots/ (needs `npm run dev`)
 npm run build      # dist/dash.js + dist/loader.js
-npm run package    # deploy/family_dash.yaml from house.config.json (+ the updater, if deploy/updater.json exists)
-npm run sign -- v0.3.0   # sign a release with your passphrase (DEPLOY.md → Signed updates)
+npm run package    # deploy/family_dash.yaml from house.config.json, plus the updater files in dist/
+npm run sign -- v0.3.0   # sign a release with your passphrase (DEPLOY.md → Publishing a release)
 ```
 
-Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?sun=up|down`, `?sample=1` (sample family
-events), `?playing=1` (sample media), `?view=rooms|climate|security|media`, `?config=0` (no house settings: pure
-discovery), `?rooms=0` (no registries, as on older HA).
+The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `registry.json`, calendars and
+forecasts). It's never committed, so the harness and UI checks need your own snapshot.
+
+Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?sample=1`
+(sample family events), `?playing=1` (sample media), `?view=rooms|climate|security|media`, `?update=v9.9.9`
+(an update is offered), `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
+older HA).
 
 ## Where things live
 
@@ -43,7 +73,9 @@ discovery), `?rooms=0` (no registries, as on older HA).
 - `src/config.ts`: the settings and their defaults (all optional, see below). **`house.config.json`** holds this
   house's settings. They reach the panel through `panel_custom`'s `config:`, so `dash.js` carries no house data
   (files under `/local/` are public).
-- `DEPLOY.md`: installing on Home Assistant, signed updates, the wall tablet.
+- `install.sh`, `deploy/update.py`, `deploy/family_dash_updater.yaml`: the installer and signed updates.
+  `scripts/sign.mjs` signs releases.
+- `DEPLOY.md`: installing on Home Assistant, publishing releases, the wall tablet.
 - `house.example.json`: example settings. Copy it to `house.config.json`, which git ignores, so your house's
   details never reach the repo.
 
@@ -64,10 +96,11 @@ Rooms). Settings only override what discovery can't know:
 | `names` | HA's names in sentence case; room names dropped inside rooms ("Lamp") | `{ "entity_or_area_id": "Name" }` |
 | `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group` |
 | `night`, `grownUpSeconds`, `lowBattery` | 21–6 h after 3 idle min; 120 s; 40 % | numbers |
+| `updateSensor` | `sensor.family_dash_latest` | the sensor holding the newest signed release |
 
 List entries can be plain ids or `{ "entity": "…", "name": "…" }`.
 
-## Design rules (from the plan)
+## Design rules
 
 - Mostly neutral colours. Lamp amber is the one accent and means "on"; red means "needs a grown-up".
 - **Switzer** sets every number (its digits share one width, so nothing jitters). **General Sans**
