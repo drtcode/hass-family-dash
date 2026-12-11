@@ -18,3 +18,4 @@ deploy/family_dash.yaml
 security/
 install/
 family-dash-install.zip
+deploy/updater.json
