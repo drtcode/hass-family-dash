@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.0
+- Calendar view: Today, 3 days, Week or Month; filter by calendar (remembered).
+- Grown-ups add events (title, calendar, day, times or all day, place) and delete them with a 1.2 s hold.
+- Tap "Today" on Now to open the calendar.
+- The running version shows in light grey, bottom right.
+
 ## v0.4.0
 - Details on tap: batteries, the forecast (24 hours and the week), calendar events, cameras (live view), rooms.
 - Light tiles: slide sideways to dim; press and hold for brightness, colour temperature, colour presets and readings.

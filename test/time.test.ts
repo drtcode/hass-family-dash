@@ -48,3 +48,19 @@ test('since() reads naturally', () => {
   assert.equal(since('2026-12-11T09:00:00Z', now, TZ), 'for 3 h');
   assert.match(since('2026-12-08T12:00:00Z', now, TZ), /^since \w{3}$/);
 });
+
+test('calendar days: weeks start Sunday, months fill whole weeks', async () => {
+  const t = await import('../src/time.ts');
+  assert.equal(t.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(t.weekday('2026-12-11'), 5); // a Friday
+  assert.equal(t.weekStart('2026-12-11'), '2026-12-06');
+  assert.equal(t.monthStart('2026-12-11', 1), '2027-01-01');
+  assert.equal(t.monthStart('2026-01-31', -1), '2025-12-01');
+  const g = t.monthGrid('2026-12-11');
+  assert.equal(g[0][0], '2026-11-29');
+  assert.equal(g.at(-1)!.at(-1), '2027-01-02');
+  assert.ok(g.every((w) => w.length === 7));
+  assert.equal(t.monthLabel('2026-12-11'), 'December 2026');
+  assert.deepEqual(t.rangeDays('3days', '2026-12-30'), ['2026-12-30', '2026-12-31', '2027-01-01']);
+  assert.equal(t.rangeDays('month', '2026-12-11').length, 35);
+});

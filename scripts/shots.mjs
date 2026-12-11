@@ -39,6 +39,12 @@ const shots = [
   ['phone-sheet-room', 390, 844, `?now=${morning}&sun=up&view=rooms&busy=1`, 'room'],
   ['phone-sheet-camera', 390, 844, `?now=${morning}&sun=up&view=security`, 'camera'],
   ['phone-climate', 390, 844, `?now=${evening}&sun=down&view=climate`],
+  ['tablet-real-calendar-week', 1097, 617, `?now=${morning}&sun=up&sample=1&view=calendar&sidebar=hidden`],
+  ['tablet-real-calendar-month', 1097, 617, `?now=${morning}&sun=up&sample=1&view=calendar&sidebar=hidden`, 'month'],
+  ['tablet-real-sheet-add', 1097, 617, `?now=${morning}&sun=up&sample=1&view=calendar&sidebar=hidden`, 'add'],
+  ['phone-calendar', 390, 844, `?now=${morning}&sun=up&sample=1&view=calendar`],
+  ['phone-calendar-month', 390, 844, `?now=${morning}&sun=up&sample=1&view=calendar`, 'month'],
+  ['phone-sheet-add', 390, 844, `?now=${morning}&sun=up&sample=1&view=calendar`, 'add'],
   ['phone-morning-sample', 390, 844, `?now=${morning}&sun=up&sample=1`],
   ['phone-evening-live', 390, 844, `?now=${evening}&sun=down`],
 ];
@@ -52,6 +58,8 @@ const sheets = {
   forecast: (p) => p.locator('section.card.fc').click(),
   event: (p) => p.locator('button.ev', { hasText: 'Swim lessons' }).click(),
   camera: (p) => p.locator('button.cam').first().click(),
+  month: (p) => p.getByRole('tab', { name: 'Month' }).click(),
+  add: (p) => p.getByRole('button', { name: 'Add event' }).first().click(),
   room: (p) => p.locator('section.room', { hasText: 'Living room' }).locator('button.rhead').click(),
   device: async (p, page) => {
     const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });

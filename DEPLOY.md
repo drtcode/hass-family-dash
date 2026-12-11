@@ -169,7 +169,8 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 press-and-hold right-click, and text selection is off across the panel. If a hold still opens a context menu
 on the tablet, turn off **Press and hold for right-click** (Pen & Windows Ink / Touch settings).
 
-**Know the limit.** The kid-safe profile only changes what the dashboard shows. Exit is behind the same 4 s hold
+**Know the limit.** The kid-safe profile only changes what the dashboard shows. Adding and deleting calendar events is also
+blocked only in the dashboard: the tablet's HA user can still change calendars through HA's API. Exit is behind the same 4 s hold
 as the grown-up button, so a determined kid can reach HA's other pages; they still can't do more there than the
 tablet's HA user is allowed to. HA has no per-device
 permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the

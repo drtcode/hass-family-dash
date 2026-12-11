@@ -36,6 +36,8 @@ export interface Hass {
   config: { time_zone: string; unit_system: { temperature: string } };
   callService(domain: string, service: string, data?: Record<string, unknown>, target?: unknown, notifyOnError?: boolean, returnResponse?: boolean): Promise<any>;
   callApi<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
+  /** A WebSocket command (public on the frontend's hass object), e.g. calendar/event/delete. */
+  callWS<T>(msg: Record<string, unknown>): Promise<T>;
   connection: {
     subscribeMessage<T>(cb: (msg: T) => void, msg: Record<string, unknown>): Promise<() => Promise<void>>;
   };

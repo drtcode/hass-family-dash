@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiAccountChildOutline, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Room } from './discover';
@@ -21,14 +21,27 @@ import {
   tidySummary, weatherInfo, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { styles } from './styles';
-import { clock, dayKey, dayLabel, dayOffset, hour24, longDate, shortHour, since, zonedMidnight } from './time';
+import {
+  addDays, clock, dayKey, dayLabel, dayOffset, hour24, longDate, monthLabel, monthStart, rangeDays, shortDay, shortHour, since,
+  zonedMidnight, type CalRange,
+} from './time';
 import type { CalEvent, Forecast, Hass } from './types';
 
-type View = 'now' | 'rooms' | 'climate' | 'security' | 'media';
+type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
 /** What the detail sheet shows: one at a time. */
 type Sheet =
   | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
-  | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string };
+  | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
+  | { kind: 'add' };
+
+/** The add-event form. */
+interface Draft { title: string; calendar: string; allDay: boolean; date: string; start: string; end: string; location: string; error: string; busy: boolean }
+
+/** Calendar view state, remembered on this screen. */
+const CAL_KEY = 'family-dash-calendar';
+const CAL_RANGES: Array<[CalRange, string]> = [['today', 'Today'], ['3days', '3 days'], ['week', 'Week'], ['month', 'Month']];
+/** HA calendar features: create and delete events. */
+const CAN_CREATE = 1, CAN_DELETE = 2;
 
 /** Idle limits (one clock: lastTouch). */
 const SHEET_IDLE_MS = 2 * 60_000;
@@ -76,6 +89,13 @@ export class FamilyDashPanel extends LitElement {
   @state() private sliding: Record<string, number> = {};
   @state() private showAll = false;
   @state() private camLive = true;
+  @state() private calRange: CalRange = 'week';
+  @state() private calHidden: string[] = [];
+  @state() private calMonth = 0;
+  @state() private calDay = '';
+  @state() private calEvents: CalEvent[] | null = null;
+  @state() private draft: Draft | null = null;
+  private calLoaded = '';
   private newer = '';
   /** Real time of the last touch (the dev harness may freeze `now`). */
   private lastReal = Date.now();
@@ -109,6 +129,11 @@ export class FamilyDashPanel extends LitElement {
     this.timers.push(window.setTimeout(() => this.checkFresh(), 5_000));
     this.timers.push(window.setInterval(() => this.checkFresh(), FRESH_CHECK_MS));
     try { this.gradeOverride = (localStorage.getItem('family-dash-grade') as Grade | null) || null; } catch { /* private mode */ }
+    try {
+      const c = JSON.parse(localStorage.getItem(CAL_KEY) ?? '{}');
+      if (CAL_RANGES.some(([r]) => r === c.range)) this.calRange = c.range;
+      if (Array.isArray(c.hidden)) this.calHidden = c.hidden.filter((x: unknown) => typeof x === 'string');
+    } catch { /* private mode, or bad JSON */ }
   }
 
   disconnectedCallback() {
@@ -135,6 +160,7 @@ export class FamilyDashPanel extends LitElement {
       if (dirty) this.pending = p;
     }
     if (this.sheet && this.sleeping) this.sheet = null;
+    if (changed.has('view') && this.view === 'calendar') this.loadCalendar();
     const sun = this.hass.states['sun.sun']?.state;
     this.grade = this.gradeOverride ?? (sun === 'below_horizon' ? 'evening' : 'day');
   }
@@ -157,12 +183,12 @@ export class FamilyDashPanel extends LitElement {
     }
   }
 
-  private async loadEvents() {
-    const h = this.hass;
-    if (!h) return;
+  /** Events from every calendar that's online, between two days of the house's calendar (end exclusive). */
+  private async fetchEvents(from: string, to: string): Promise<CalEvent[]> {
+    const h = this.hass!;
     const tz = h.config.time_zone;
-    const start = zonedMidnight(dayKey(this.now, tz), tz);
-    const end = new Date(start.getTime() + 8 * 86_400_000);
+    const start = zonedMidnight(from, tz);
+    const end = zonedMidnight(to, tz);
     const { ok } = calendarsAvailable(h);
     const lists = await Promise.all(ok.map(async (id) => {
       try {
@@ -170,7 +196,35 @@ export class FamilyDashPanel extends LitElement {
         return parseEvents(id, raw, (d) => zonedMidnight(d, tz));
       } catch { return []; }
     }));
-    this.events = lists.flat().sort((a, b) => a.start.getTime() - b.start.getTime() || Number(b.allDay) - Number(a.allDay));
+    return lists.flat().sort((a, b) => a.start.getTime() - b.start.getTime() || Number(b.allDay) - Number(a.allDay));
+  }
+
+  private async loadEvents() {
+    if (!this.hass) return;
+    const today = dayKey(this.now, this.hass.config.time_zone);
+    this.events = await this.fetchEvents(today, addDays(today, 8));
+    if (this.view === 'calendar') this.loadCalendar(true);
+  }
+
+  /** The Calendar view's days: fetched when the range changes, and after every change to a calendar. */
+  private async loadCalendar(force = false) {
+    if (!this.hass) return;
+    const days = rangeDays(this.calRange, dayKey(this.now, this.hass.config.time_zone), this.calMonth);
+    const last = days[days.length - 1];
+    const key = `${days[0]}|${last}`;
+    if (!force && key === this.calLoaded && this.calEvents) return;
+    this.calLoaded = key;
+    if (!force) this.calEvents = null;
+    const list = await this.fetchEvents(days[0], addDays(last, 1));
+    if (this.calLoaded === key) this.calEvents = list;
+  }
+
+  private setCal(patch: { range?: CalRange; hidden?: string[]; month?: number }) {
+    if (patch.range) { this.calRange = patch.range; this.calMonth = 0; this.calDay = ''; }
+    if (patch.hidden) this.calHidden = patch.hidden;
+    if (patch.month != null) { this.calMonth = patch.month; this.calDay = ''; }
+    try { localStorage.setItem(CAL_KEY, JSON.stringify({ range: this.calRange, hidden: this.calHidden })); } catch { /* ignore */ }
+    this.loadCalendar();
   }
 
   // ---------- actions ----------
@@ -269,7 +323,67 @@ export class FamilyDashPanel extends LitElement {
     if (o?.isConnected) requestAnimationFrame(() => o.focus());
   };
 
-  private go(v: View) { this.view = v; this.sheet = null; }
+  private go(v: View) {
+    this.view = v;
+    this.sheet = null;
+  }
+
+  /** Grown-ups (and anyone not on the kid-safe profile) can add and delete events. */
+  private get canWrite(): boolean { return !this.kidSafe; }
+
+  private writable(flag: number) {
+    const h = this.hass!;
+    return house(h).calendars.filter((c) => !isUnavailable(h.states[c.entity]) && (Number(h.states[c.entity]?.attributes.supported_features ?? 0) & flag));
+  }
+
+  private openAdd(e?: Event) {
+    const h = this.hass!;
+    const tz = h.config.time_zone;
+    const today = dayKey(this.now, tz);
+    const hr = Math.min(22, hour24(this.now, tz) + 1);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const cals = this.writable(CAN_CREATE);
+    this.draft = {
+      title: '', calendar: cals[0]?.entity ?? '', allDay: false, date: this.calDay && this.calDay >= today ? this.calDay : today,
+      start: `${pad(hr)}:00`, end: `${pad(hr + 1)}:00`, location: '', error: '', busy: false,
+    };
+    this.openSheet({ kind: 'add' }, e);
+  }
+
+  private async saveDraft() {
+    const d = this.draft!;
+    const fail = (error: string) => { this.draft = { ...d, error, busy: false }; };
+    if (!d.title.trim()) return fail('Give the event a name.');
+    if (!d.calendar) return fail('Pick a calendar.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return fail('Pick a date.');
+    if (!d.allDay && !(d.end > d.start)) return fail('The end time must be after the start.');
+    const data: Record<string, unknown> = { summary: d.title.trim() };
+    if (d.location.trim()) data.location = d.location.trim();
+    if (d.allDay) { data.start_date = d.date; data.end_date = addDays(d.date, 1); }
+    else { data.start_date_time = `${d.date} ${d.start}:00`; data.end_date_time = `${d.date} ${d.end}:00`; }
+    this.draft = { ...d, busy: true, error: '' };
+    try {
+      await this.hass!.callService('calendar', 'create_event', { entity_id: d.calendar, ...data });
+      this.draft = null;
+      this.closeSheet();
+      this.loadEvents();
+      this.loadCalendar(true);
+    } catch (err) {
+      fail(`Couldn’t add it: ${String((err as { message?: string })?.message ?? 'Home Assistant refused').slice(0, 100)}`);
+    }
+  }
+
+  private async deleteEvent(ev: CalEvent) {
+    try {
+      await this.hass!.callWS({ type: 'calendar/event/delete', entity_id: ev.calendar, uid: ev.uid, ...(ev.recurrenceId ? { recurrence_id: ev.recurrenceId } : {}) });
+      this.closeSheet();
+      this.loadEvents();
+      this.loadCalendar(true);
+    } catch {
+      this.closeSheet();
+      this.error = `Couldn’t delete “${tidySummary(ev.summary)}”`;
+    }
+  }
 
   /** Dimming by slide: show the level at once, send at most ~4 a second, and always the last. */
   private dim(entity: string, pct: number, final: boolean) {
@@ -325,6 +439,7 @@ export class FamilyDashPanel extends LitElement {
       ['now', 'Now', mdiHomeOutline],
       ...(house(this.hass).floors.length ? [['rooms', 'Rooms', mdiSofaOutline] as [View, string, string]] : []),
       ['climate', 'Climate', mdiThermometer],
+      ...(house(this.hass).calendars.length ? [['calendar', 'Calendar', mdiCalendarMonthOutline] as [View, string, string]] : []),
       ['security', 'Security', mdiShieldHomeOutline],
       ['media', 'Media', mdiMusicNote],
     ];
@@ -339,8 +454,10 @@ export class FamilyDashPanel extends LitElement {
           .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>` : nothing}
       </nav>
       <main class="enter ${this.view}">
-        ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
+        ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate()
+          : this.view === 'calendar' ? this.renderCalendar() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
       </main>
+      <div class="ver" aria-hidden="true">${__DASH_VERSION__}</div>
       ${this.sleeping ? this.renderNight() : nothing}
       ${this.renderSheet()}
     </div>`;
@@ -470,7 +587,7 @@ export class FamilyDashPanel extends LitElement {
 
     let lastDay = '';
     return html`<section class="card agenda" aria-labelledby="ag">
-      <div class="hd"><h2 id="ag">Today</h2><span>${allToday.length ? `${allToday.length} on the calendar` : ''}</span></div>
+      <div class="hd"><button class="hdlink" @click=${() => this.go('calendar')} aria-label="Today: open the calendar"><h2 id="ag">Today</h2>${icon(mdiChevronRight, 'i chev')}</button><span>${allToday.length ? `${allToday.length} on the calendar` : ''}</span></div>
       ${todays.length ? todays.map(row) : html`<div class="empty"><b>Nothing on the calendar today</b><span>Enjoy the quiet.</span></div>`}
       ${moreToday ? html`<div class="day">${moreToday} more today</div>` : nothing}
       ${later.map((e) => {
@@ -655,6 +772,113 @@ export class FamilyDashPanel extends LitElement {
       </div>`;
   }
 
+  // ---------- calendar ----------
+
+  private renderCalendar(): TemplateResult {
+    const h = this.hass!;
+    const tz = h.config.time_zone;
+    const today = dayKey(this.now, tz);
+    const cals = house(h).calendars;
+    const shown = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
+    const list = (this.calEvents ?? []).filter(shown);
+    const days = rangeDays(this.calRange, today, this.calMonth);
+    /** Events on a day, including ones that started earlier and run into it (end is exclusive). */
+    const onDay = (key: string) => list.filter((e) =>
+      dayKey(e.start, tz) <= key && key <= dayKey(new Date(Math.max(e.start.getTime(), e.end.getTime() - 1)), tz));
+    const color = (id: string) => cals.find((c) => c.entity === id)?.color ?? 'var(--muted)';
+    const toggleCal = (id: string) => {
+      const hidden = this.calHidden.includes(id) ? this.calHidden.filter((x) => x !== id) : [...this.calHidden, id];
+      this.setCal({ hidden: hidden.length >= cals.length ? [] : hidden });
+    };
+    const add = this.canWrite && this.writable(CAN_CREATE).length
+      ? html`<button class="addbtn" @click=${(e: Event) => this.openAdd(e)}>${icon(mdiAdd)}Add event</button>` : nothing;
+
+    const row = (e: CalEvent, key: string) => {
+      const t = clock(e.start, tz);
+      const cont = !e.allDay && dayKey(e.start, tz) < key;
+      return html`<button class="ev" @click=${(ev: Event) => this.openSheet({ kind: 'event', ev: e }, ev)}>
+        ${e.allDay ? html`<div class="when allday">All day</div>` : cont ? html`<div class="when allday">Cont.</div>` : html`<div class="when num">${t.time}<small>${t.ampm}</small></div>`}
+        <div class="what"><b>${tidySummary(e.summary)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
+        <span class="dot" style="background:${color(e.calendar)}"></span>
+      </button>`;
+    };
+    const dayList = (keys: string[], emptyDays: boolean) => {
+      const groups = keys.map((k) => [k, onDay(k)] as const).filter(([, evs]) => emptyDays || evs.length);
+      if (!groups.length) return html`<div class="empty"><b>Nothing on the calendar</b><span>${this.calHidden.length ? 'Some calendars are hidden.' : 'Enjoy the quiet.'}</span></div>`;
+      return html`${groups.map(([k, evs]) => html`<div class="day">${k === today ? 'Today' : k === addDays(today, 1) ? 'Tomorrow' : shortDay(k)}</div>
+        ${evs.length ? evs.map((e) => row(e, k)) : html`<p class="muted nothing">Nothing planned</p>`}`)}`;
+    };
+
+    let body: TemplateResult;
+    if (this.calEvents === null) body = html`<section class="card calbody"><p class="muted">Loading…</p></section>`;
+    else if (this.calRange !== 'month') body = html`<section class="card calbody agenda">${dayList(days, this.calRange !== 'week')}</section>`;
+    else {
+      const first = monthStart(today, this.calMonth);
+      const sel = this.calDay || (this.calMonth === 0 ? today : first);
+      const inMonth = (k: string) => k.slice(0, 7) === first.slice(0, 7);
+      const nav = html`<div class="monthnav">
+        <button aria-label="Previous month" @click=${() => this.setCal({ month: this.calMonth - 1 })}>${icon(mdiChevronLeft)}</button>
+        <b>${monthLabel(first)}</b>
+        <button aria-label="Next month" @click=${() => this.setCal({ month: this.calMonth + 1 })}>${icon(mdiChevronRight)}</button></div>`;
+      body = this.phone
+        ? html`<section class="card calbody agenda">${nav}${dayList(days.filter(inMonth), false)}</section>`
+        : html`<div class="monthwrap">
+          <section class="card month">${nav}
+            <div class="mgrid7" role="grid" aria-label=${monthLabel(first)}>
+              ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => html`<span class="wd" aria-hidden="true">${d}</span>`)}
+              ${days.map((k) => {
+                const evs = onDay(k);
+                return html`<button role="gridcell" class="mday ${inMonth(k) ? '' : 'out'} ${k === today ? 'today' : ''}" aria-selected=${k === sel ? 'true' : 'false'}
+                  aria-label=${`${shortDay(k)}: ${evs.length ? `${evs.length} event${evs.length > 1 ? 's' : ''}` : 'nothing'}`} @click=${() => { this.calDay = k; }}>
+                  <span class="num">${Number(k.slice(8))}</span>
+                  <span class="dots">${evs.slice(0, 3).map((e) => html`<i style="background:${color(e.calendar)}"></i>`)}</span>
+                </button>`;
+              })}
+            </div>
+          </section>
+          <section class="card calbody agenda">${dayList([sel], true)}</section>
+        </div>`;
+    }
+
+    return html`<div class="page-h"><h1>Calendar</h1><div class="pgr">${this.renderGrownUp()}${add}</div></div>
+      <div class="calbar">
+        <div class="seg" role="tablist" aria-label="Range">${CAL_RANGES.map(([r, label]) => html`<button role="tab" aria-selected=${this.calRange === r ? 'true' : 'false'}
+          @click=${() => this.setCal({ range: r })}>${label}</button>`)}</div>
+        ${cals.length > 1 ? html`<div class="calchips" role="group" aria-label="Calendars">
+          <button class="cchip" aria-pressed=${this.calHidden.length ? 'false' : 'true'} @click=${() => this.setCal({ hidden: [] })}>All</button>
+          ${cals.map((c) => html`<button class="cchip" aria-pressed=${this.calHidden.length && !this.calHidden.includes(c.entity) ? 'true' : 'false'}
+            @click=${() => (this.calHidden.length ? toggleCal(c.entity) : this.setCal({ hidden: cals.filter((x) => x.entity !== c.entity).map((x) => x.entity) }))}>
+            <i style="background:${c.color}"></i>${c.label}</button>`)}
+        </div>` : nothing}
+      </div>
+      ${body}`;
+  }
+
+  private sheetAdd(): TemplateResult {
+    const d = this.draft;
+    if (!d) return html``;
+    const set = (patch: Partial<Draft>) => { this.draft = { ...this.draft!, ...patch, error: '' }; };
+    const val = (e: Event) => (e.target as HTMLInputElement).value;
+    const cals = this.writable(CAN_CREATE);
+    if (!cals.length) return html`<p class="muted">None of the calendars here can take new events.</p>`;
+    return html`<form class="addform" @submit=${(e: Event) => { e.preventDefault(); this.saveDraft(); }}>
+      <label class="fld"><span>What</span><input type="text" maxlength="120" .value=${d.title} placeholder="Swim lessons" @input=${(e: Event) => set({ title: val(e) })}></label>
+      ${cals.length > 1 ? html`<div class="fld"><span>Calendar</span><div class="calchips">${cals.map((c) => html`<button type="button" class="cchip" aria-pressed=${d.calendar === c.entity ? 'true' : 'false'}
+        @click=${() => set({ calendar: c.entity })}><i style="background:${c.color}"></i>${c.label}</button>`)}</div></div>` : nothing}
+      <div class="row2">
+        <label class="fld"><span>Day</span><input type="date" .value=${d.date} @input=${(e: Event) => set({ date: val(e) })}></label>
+        <label class="fld chk"><input type="checkbox" .checked=${d.allDay} @change=${(e: Event) => set({ allDay: (e.target as HTMLInputElement).checked })}><span>All day</span></label>
+      </div>
+      ${d.allDay ? nothing : html`<div class="row2">
+        <label class="fld"><span>Starts</span><input type="time" .value=${d.start} @input=${(e: Event) => set({ start: val(e) })}></label>
+        <label class="fld"><span>Ends</span><input type="time" .value=${d.end} @input=${(e: Event) => set({ end: val(e) })}></label>
+      </div>`}
+      <label class="fld"><span>Where <small>(optional)</small></span><input type="text" maxlength="120" .value=${d.location} @input=${(e: Event) => set({ location: val(e) })}></label>
+      ${d.error ? html`<p class="ferr" role="alert">${d.error}</p>` : nothing}
+      <button class="save" type="submit" ?disabled=${d.busy}>${d.busy ? 'Adding…' : 'Add event'}</button>
+    </form>`;
+  }
+
   // ---------- detail sheets ----------
 
   private renderSheet(): TemplateResult | typeof nothing {
@@ -667,6 +891,7 @@ export class FamilyDashPanel extends LitElement {
       case 'forecast': label = 'Forecast'; body = this.sheetForecast(); break;
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
       case 'event': label = tidySummary(s.ev.summary); body = this.sheetEvent(s.ev); break;
+      case 'add': label = 'New event'; body = this.sheetAdd(); break;
       case 'device': label = s.name; body = this.sheetDevice(s.id, s.name); break;
       case 'room': {
         const r = house(this.hass).floors.flatMap((f) => f.rooms).find((x) => x.area === s.area);
@@ -741,6 +966,10 @@ export class FamilyDashPanel extends LitElement {
       ${cal ? html`<p class="erow"><span class="dot" style="background:${cal.color}"></span><span>${cal.label}</span></p>` : nothing}
       ${ev.location ? html`<p class="erow">${icon(mdiMapMarkerOutline)}<span>${ev.location}</span></p>` : nothing}
       ${ev.description ? html`<p class="edesc">${ev.description}</p>` : nothing}
+      ${this.canWrite && ev.uid && this.writable(CAN_DELETE).some((c) => c.entity === ev.calendar)
+        ? html`<hold-button class="del" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold to delete"
+            spoken=${`Delete ${tidySummary(ev.summary)}${ev.recurrenceId ? ', this time only' : ''}, hold`} duration="1200" @confirm=${() => this.deleteEvent(ev)}></hold-button>
+          ${ev.recurrenceId ? html`<p class="muted note">Deletes this one only; the rest of the series stays.</p>` : nothing}` : nothing}
     </div>`;
   }
 

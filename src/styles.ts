@@ -39,7 +39,7 @@ export const styles = css`
   }
 
   /* Navigation: a rail on the tablet, a tab bar on the phone */
-  nav.rail { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) 0; }
+  nav.rail { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; scrollbar-width: none; }
   nav.rail button {
     width: 72px; min-height: 64px; border-radius: var(--r-ctl); display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--muted);
@@ -248,6 +248,51 @@ export const styles = css`
   .mrest { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .mrest .tile.off-line { border-color: var(--line); }
 
+  /* Version, quietly, bottom right */
+  .ver { position: fixed; right: 10px; bottom: 6px; z-index: 4; font-size: 11px; color: var(--muted); opacity: .4; pointer-events: none; font-variant-numeric: tabular-nums; }
+
+  /* Calendar view */
+  .hdlink { display: flex; align-items: center; gap: 2px; min-height: 32px; }
+  .pgr { display: flex; align-items: center; gap: var(--s3); }
+  .addbtn { display: flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 18px 0 14px; border-radius: var(--r-ctl); background: var(--ink); color: var(--bg); font-weight: 600; }
+  .calbar { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+  .calchips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cchip { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font-size: 15px; font-weight: 500; }
+  .cchip i { width: 10px; height: 10px; border-radius: 50%; opacity: .45; }
+  .cchip[aria-pressed='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line), inset 0 0 0 1px var(--line); }
+  .cchip[aria-pressed='true'] i { opacity: 1; }
+  .calbody { min-height: 120px; }
+  .calbody .nothing { font-size: 14px; padding: 6px 0 10px; }
+  .monthwrap { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px; align-items: start; }
+  .monthnav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .monthnav b { font-family: var(--font-head); font-size: 18px; font-weight: 600; }
+  .monthnav button { width: var(--tap); height: var(--tap); border-radius: var(--r-ctl); display: grid; place-items: center; background: var(--well); }
+  .mgrid7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .mgrid7 .wd { text-align: center; font-size: 12px; font-weight: 600; color: var(--muted); padding-bottom: 2px; }
+  .mday { min-height: 56px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 16px; font-weight: 500; }
+  .mday.out { color: var(--muted); opacity: .45; }
+  .mday.today .num { color: var(--lamp-icon); font-weight: 700; }
+  .mday[aria-selected='true'] { background: var(--glow); color: var(--glow-ink); }
+  .mday .dots { display: flex; gap: 3px; height: 6px; }
+  .mday .dots i { width: 6px; height: 6px; border-radius: 50%; }
+
+  /* Add-event form */
+  .addform { display: flex; flex-direction: column; gap: 14px; }
+  .fld { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .fld small { font-weight: 400; }
+  .fld input[type='text'], .fld input[type='date'], .fld input[type='time'] {
+    min-height: var(--tap); padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--well);
+    color: var(--ink); font: inherit; font-size: 17px; font-weight: 500;
+  }
+  .fld input:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+  .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+  .fld.chk { flex-direction: row; align-items: center; gap: 12px; min-height: var(--tap); color: var(--ink); font-size: 16px; cursor: pointer; }
+  .fld.chk input { width: 24px; height: 24px; accent-color: var(--lamp); }
+  .ferr { color: var(--alert); font-weight: 600; }
+  .save { min-height: var(--tap); border-radius: var(--r-ctl); background: var(--ink); color: var(--bg); font-weight: 600; font-size: 16px; }
+  .save:disabled { opacity: .5; cursor: default; }
+  hold-button.del { display: flex; margin-top: 18px; }
+
   /* Detail sheets (inside <dash-modal>) */
   .sh { font-family: var(--font-head); font-size: 15px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; }
   .sh:first-child { margin-top: 4px; }
@@ -305,7 +350,7 @@ export const styles = css`
     :host { --tap: 48px; }
     .shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     nav.rail {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; flex-direction: row; justify-content: space-around;
+      position: fixed; left: 0; right: 0; bottom: 0; top: auto; height: auto; overflow: visible; z-index: 5; flex-direction: row; justify-content: space-around;
       padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line);
     }
     nav.rail .spacer, nav.rail .grade { display: none; }
@@ -365,6 +410,14 @@ export const styles = css`
     .brow .bar { width: 64px; }
     .seg button { padding: 0 14px; }
     nav.rail button { font-size: 12px; }
+    .ver { bottom: calc(80px + env(safe-area-inset-bottom)); }
+    .monthwrap { grid-template-columns: minmax(0, 1fr); }
+    .page-h { flex-wrap: wrap; }
+    .calbar { flex-direction: column; align-items: stretch; }
+    .cchip { min-height: 40px; padding: 0 12px; font-size: 14px; }
+  }
+  @container (max-width: 360px) {
+    nav.rail button { font-size: 0; gap: 0; }
   }
   @container (min-width: 761px) and (max-width: 1100px) {
     .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -417,6 +470,9 @@ export const styles = css`
       .warm { gap: 8px 14px; }
       .wcell .c { font-size: 19px; }
       .page-h h1 { font-size: 28px; }
+      .mday { min-height: 56px; gap: 2px; }
+      .monthnav { margin-bottom: 2px; }
+      .monthnav button { height: 44px; }
       .rgrid { grid-auto-rows: 224px; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .room { padding: 12px 14px; }
       .room > .rhead { margin-bottom: 4px; }

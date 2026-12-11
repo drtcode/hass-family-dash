@@ -333,6 +333,88 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   await page.close();
 }
 
+// 18. Calendar view: ranges, month grid, filters (remembered)
+{
+  const { page } = await open('?sun=up&sample=1&now=2026-12-11T07:42:00Z');
+  const p = panel(page);
+  await p.locator('button.hdlink').click();
+  await page.waitForTimeout(500);
+  check('Now → Today opens the Calendar view', await p.locator('h1', { hasText: 'Calendar' }).count() === 1);
+  await p.getByRole('tab', { name: 'Today', exact: true }).click();
+  await page.waitForTimeout(400);
+  const today = await p.locator('.calbody button.ev').allTextContents();
+  check('Today range: only today', today.length === 4 && !today.some((t) => t.includes('Dentist')), String(today.length));
+  await p.getByRole('tab', { name: 'Month' }).click();
+  await page.waitForTimeout(400);
+  check('Month grid: whole weeks', await p.locator('.mday').count() === 35);
+  await p.locator('.mday[aria-label^="Sun, Dec 13"]').click();
+  await page.waitForTimeout(200);
+  check('Tapping a day lists it', (await p.locator('.monthwrap .calbody').textContent()).includes('Birthday party'));
+  await p.getByRole('tab', { name: 'Week' }).click();
+  await page.waitForTimeout(400);
+  await p.locator('.cchip', { hasText: 'Family' }).click();
+  await page.waitForTimeout(400);
+  const fam = await p.locator('.calbody').textContent();
+  check('Filter: only Family shows', fam.includes('Swim lessons') && !fam.includes('Organics'), '');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.evaluate(() => { window.dash.el.view = 'calendar'; });
+  await page.waitForTimeout(600);
+  const again = await p.locator('.cchip[aria-pressed="true"]').allTextContents();
+  check('Filters are remembered', again.length === 1 && again[0].includes('Family'), again.join(','));
+  await page.evaluate(() => localStorage.removeItem('family-dash-calendar'));
+  await page.close();
+}
+
+// 19. Add and delete events (grown-ups only)
+{
+  const ws = [];
+  const { page, calls } = await open('?sun=up&sample=1&view=calendar');
+  page.on('console', (m) => { if (m.text().startsWith('[mock] callWS')) ws.push(m.text()); });
+  const p = panel(page);
+  await p.getByRole('button', { name: 'Add event' }).first().click();
+  await page.waitForTimeout(300);
+  await p.locator('dash-modal button.save').click();
+  await page.waitForTimeout(200);
+  check('Add: a name is required', (await p.locator('.ferr').textContent()).includes('name'));
+  await p.locator('dash-modal input[type="text"]').first().fill('Test picnic');
+  await p.locator('dash-modal input[type="time"]').first().fill('10:00');
+  await p.locator('dash-modal input[type="time"]').nth(1).fill('11:30');
+  await p.locator('dash-modal button.save').click();
+  await page.waitForTimeout(800);
+  check('Add calls calendar.create_event', calls.some((c) => c.includes('create_event') && c.includes('Test picnic') && c.includes('10:00:00')), calls.at(-1));
+  check('New event shows on the calendar', (await p.locator('.calbody').textContent()).includes('Test picnic'));
+  await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
+  await page.waitForTimeout(300);
+  await hold(page, p.locator('dash-modal hold-button.del button'), 500);
+  check('Delete: a short hold does nothing', ws.length === 0);
+  await hold(page, p.locator('dash-modal hold-button.del button'), 1600);
+  await page.waitForTimeout(500);
+  check('Delete calls calendar/event/delete with the uid', ws.some((w) => w.includes('calendar/event/delete') && w.includes('sample-swim')), ws.join(' | '));
+  check('Deleted event is gone', !(await p.locator('.calbody').textContent()).includes('Swim lessons'));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&sample=1&view=calendar&user=kiosk');
+  const p = panel(page);
+  check('kid-safe: no Add event', !(await p.getByRole('button', { name: 'Add event' }).count()));
+  await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
+  await page.waitForTimeout(300);
+  check('kid-safe: no Delete', !(await p.locator('dash-modal hold-button.del').count()));
+  await page.keyboard.press('Escape');
+  await hold(page, p.locator('.grown hold-button button'), 4400);
+  check('grown-up: Add event appears', await p.getByRole('button', { name: 'Add event' }).count() === 1);
+  await page.close();
+}
+
+// 20. Version, quietly, bottom right
+{
+  const { page } = await open('?sun=up');
+  const v = panel(page).locator('.ver');
+  const b = await v.boundingBox();
+  check('Version shows bottom right', /^v\d+\.\d+\.\d+/.test(await v.textContent()) && b.x > 1100 && b.y > 760, await v.textContent());
+  await page.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

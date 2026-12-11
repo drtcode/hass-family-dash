@@ -82,7 +82,7 @@ function sampleFamilyEvents() {
   const local = (dayOff: number, h: number, m: number) =>
     new Date(zonedMidnight(dayKey(new Date(NOW.getTime() + dayOff * 86_400_000), tz), tz).getTime() + (h * 60 + m) * 60_000).toISOString();
   const ev = (d: number, h: number, m: number, mins: number, summary: string, location?: string) =>
-    ({ summary, location, start: { dateTime: local(d, h, m) }, end: { dateTime: new Date(Date.parse(local(d, h, m)) + mins * 60_000).toISOString() } });
+    ({ summary, location, uid: `sample-${d}-${h}-${m}`, start: { dateTime: local(d, h, m) }, end: { dateTime: new Date(Date.parse(local(d, h, m)) + mins * 60_000).toISOString() } });
   return [
     ev(0, 8, 15, 30, 'School drop-off', 'Sample event'),
     { ...ev(0, 15, 30, 60, 'Swim lessons', 'Sample event'), description: 'Bring goggles and a towel.', uid: 'sample-swim' },
@@ -156,6 +156,16 @@ async function boot() {
       const id = String(data.entity_id);
       console.info('[mock] callService', domain, service, data);
       await new Promise((r) => setTimeout(r, 250));
+      if (domain === 'calendar' && service === 'create_event') {
+        const allDay = !!data.start_date;
+        const iso = (v: unknown) => new Date(String(v).replace(' ', 'T') + 'Z').toISOString(); // the harness runs on GMT
+        (cal[id] ??= []).push({
+          summary: data.summary, location: data.location, uid: `added-${Date.now()}`,
+          start: allDay ? { date: data.start_date } : { dateTime: iso(data.start_date_time) },
+          end: allDay ? { date: data.end_date } : { dateTime: iso(data.end_date_time) },
+        });
+        return [];
+      }
       if (domain === 'shell_command') return { response: q.get('update_ok') === '1' ? { returncode: 0, stdout: 'Installed', stderr: '' } : { returncode: 6, stdout: 'Signature check FAILED for ' + data.version + '. Nothing installed.', stderr: '' } };
       if (service === 'turn_on' && domain === 'light' && data.brightness_pct != null) set({ [id]: { state: 'on', attributes: { ...states[id].attributes, brightness: Math.round(Number(data.brightness_pct) * 2.55) } } });
       else if (service === 'turn_on' && domain !== 'scene') set({ [id]: { state: 'on' } });
@@ -173,6 +183,15 @@ async function boot() {
       const id = path.split('?')[0].replace('calendars/', '');
       if (!(id in cal)) throw new Error('400');
       return cal[id] as T;
+    },
+    async callWS<T>(msg: Record<string, unknown>): Promise<T> {
+      console.info('[mock] callWS', JSON.stringify(msg));
+      if (msg.type === 'calendar/event/delete') {
+        const list = cal[String(msg.entity_id)] as Array<{ uid?: string }> | undefined;
+        if (!list) throw new Error('not found');
+        cal[String(msg.entity_id)] = list.filter((e) => e.uid !== msg.uid);
+      }
+      return null as T;
     },
     connection: {
       async subscribeMessage<T>(cb: (m: T) => void, msg: Record<string, unknown>) {

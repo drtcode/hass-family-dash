@@ -70,3 +70,52 @@ export function zonedMidnight(date: string, tz: string): Date {
   const offsetMin = (Number(p.hour) % 24) * 60 + Number(p.minute) - 12 * 60;
   return new Date(Date.parse(date + 'T00:00:00Z') - offsetMin * 60_000);
 }
+
+// ---------- calendar days ("2026-12-10" keys; plain date arithmetic, no time zone) ----------
+
+const utc = (key: string) => new Date(key + 'T00:00:00Z');
+const keyOf = (d: Date) => d.toISOString().slice(0, 10);
+
+export function addDays(key: string, n: number): string {
+  const d = utc(key);
+  d.setUTCDate(d.getUTCDate() + n);
+  return keyOf(d);
+}
+
+/** 0 = Sunday … 6 = Saturday */
+export const weekday = (key: string) => utc(key).getUTCDay();
+
+/** The Sunday that starts the week holding `key`. */
+export const weekStart = (key: string) => addDays(key, -weekday(key));
+
+/** "2026-12-01" for any day in December 2026, moved by `months`. */
+export function monthStart(key: string, months = 0): string {
+  const d = utc(key.slice(0, 8) + '01');
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return keyOf(d);
+}
+
+/** Whole weeks (Sunday first) covering the month that holds `key`. */
+export function monthGrid(key: string): string[][] {
+  const first = monthStart(key);
+  const next = monthStart(key, 1);
+  const weeks: string[][] = [];
+  for (let d = weekStart(first); d < next; d = addDays(d, 7)) weeks.push(Array.from({ length: 7 }, (_, i) => addDays(d, i)));
+  return weeks;
+}
+
+/** "December 2026" */
+export const monthLabel = (key: string) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(utc(key));
+
+/** "Thu, Dec 10" */
+export const shortDay = (key: string) =>
+  new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(utc(key));
+
+/** The days a calendar range shows, from today. */
+export type CalRange = 'today' | '3days' | 'week' | 'month';
+export function rangeDays(range: CalRange, today: string, monthOffset = 0): string[] {
+  if (range === 'month') return monthGrid(monthStart(today, monthOffset)).flat();
+  const n = range === 'today' ? 1 : range === '3days' ? 3 : 7;
+  return Array.from({ length: n }, (_, i) => addDays(today, i));
+}
