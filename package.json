@@ -1,0 +1,24 @@
+{
+  "name": "family-dash",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build && cp deploy/loader.js dist/",
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "test:ui": "node scripts/interact.mjs",
+    "package": "node scripts/package.mjs",
+    "shots": "node scripts/shots.mjs",
+    "sign": "node scripts/sign.mjs"
+  },
+  "dependencies": {
+    "@mdi/js": "7.4.47",
+    "lit": "3.2.1"
+  },
+  "devDependencies": {
+    "typescript": "5.6.3",
+    "vite": "6.0.7"
+  }
+}

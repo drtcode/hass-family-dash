@@ -1,0 +1,163 @@
+// Local development only (never in dash.js): a mock `hass` built from a
+// read-only snapshot of the house (fixtures/, kept out of git).
+// URL options:
+//   ?tz=Etc/GMT        the house time zone (default GMT)
+//   ?user=kiosk        kid-safe profile (default: an adult)
+//   ?now=ISO           freeze the clock (screenshots)
+//   ?sun=up|down       override sun.sun
+//   ?sample=1          pretend the family calendars are back, with sample events
+//   ?view=rooms|climate|security|media
+//   ?update=v9.9.9     a signed update is available (shown to admins)
+//   ?config=0          no house settings at all: everything discovered
+//   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
+//   ?playing=1         sample media playing on two players
+import '../panel';
+import type { Hass, HassEntity } from '../types';
+import { dayKey, zonedMidnight } from '../time';
+// Your own settings if present (house.config.json is never committed), else the example.
+const settings = import.meta.glob(['../../house.config.json', '../../house.example.json'], { eager: true, import: 'default' });
+const house = settings['../../house.config.json'] ?? settings['../../house.example.json'];
+
+const q = new URLSearchParams(location.search);
+if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
+const TZ = q.get('tz') ?? 'Etc/GMT';
+const NOW = q.get('now') ? new Date(q.get('now')!) : new Date();
+
+async function json<T>(path: string, fallback: T): Promise<T> {
+  try { const r = await fetch(path); return r.ok ? await r.json() : fallback; } catch { return fallback; }
+}
+
+function at(hoursFromNow: number, minute = 0): Date {
+  const d = new Date(NOW);
+  d.setMinutes(minute, 0, 0);
+  d.setTime(d.getTime() + hoursFromNow * 3_600_000);
+  return d;
+}
+
+type Fc = { datetime: string; condition?: string; temperature: number; templow?: number };
+/** A real forecast (weather.get_forecasts), moved in time so it starts at the frozen clock. */
+async function forecast(kind: 'hourly' | 'daily'): Promise<Fc[]> {
+  const r = await json<any>(`/fixtures/forecast_${kind}.json`, null);
+  const list: Fc[] = r ? (Object.values(r.service_response ?? {})[0] as any)?.forecast ?? [] : [];
+  if (!list.length) return [];
+  const anchor = kind === 'hourly' ? at(1) : at(0);
+  const shift = Math.round((anchor.getTime() - Date.parse(list[0].datetime)) / (kind === 'hourly' ? 3_600_000 : 86_400_000))
+    * (kind === 'hourly' ? 3_600_000 : 86_400_000);
+  return list.map((f) => ({ ...f, datetime: new Date(Date.parse(f.datetime) + shift).toISOString() }));
+}
+
+interface RegFixture {
+  floors: Array<{ floor_id: string; name: string; areas: string[] }>;
+  areas: Array<{ area_id: string; name: string }>;
+  entities: Record<string, [string | null, string | null]>;
+  devices: Record<string, { name: string; area_id: string | null }>;
+}
+// The template API can't read entity categories; these are the config/diagnostic
+// entities the frontend would mark (and the panel would skip).
+const CATEGORY = /_disable_|connect_zwa_2_led$/;
+
+/** The registries the frontend keeps on `hass`, shaped as it does. */
+function registries(r: RegFixture | null): Partial<Hass> {
+  if (!r) return {};
+  const floorOf: Record<string, string> = {};
+  for (const f of r.floors) for (const a of f.areas) floorOf[a] = f.floor_id;
+  return {
+    floors: Object.fromEntries(r.floors.map((f, i) => [f.floor_id, { floor_id: f.floor_id, name: f.name, level: i }])),
+    areas: Object.fromEntries(r.areas.map((a) => [a.area_id, { area_id: a.area_id, name: a.name, floor_id: floorOf[a.area_id] ?? null }])),
+    devices: Object.fromEntries(Object.entries(r.devices).map(([id, d]) => [id, { id, name: d.name, area_id: d.area_id }])),
+    entities: Object.fromEntries(Object.entries(r.entities).map(([id, [area, device]]) => [id, {
+      entity_id: id, area_id: area, device_id: device, entity_category: CATEGORY.test(id) ? 'config' : null,
+    }])),
+  };
+}
+
+function sampleFamilyEvents() {
+  const tz = TZ;
+  const local = (dayOff: number, h: number, m: number) =>
+    new Date(zonedMidnight(dayKey(new Date(NOW.getTime() + dayOff * 86_400_000), tz), tz).getTime() + (h * 60 + m) * 60_000).toISOString();
+  const ev = (d: number, h: number, m: number, mins: number, summary: string, location?: string) =>
+    ({ summary, location, start: { dateTime: local(d, h, m) }, end: { dateTime: new Date(Date.parse(local(d, h, m)) + mins * 60_000).toISOString() } });
+  return [
+    ev(0, 8, 15, 30, 'School drop-off', 'Sample event'),
+    ev(0, 15, 30, 60, 'Swim lessons', 'Sample event'),
+    ev(0, 17, 30, 45, 'Piano practice', 'Sample event'),
+    ev(0, 19, 0, 30, 'Bath and stories', 'Sample event'),
+    ev(1, 9, 30, 60, 'Dentist check-up', 'Sample event'),
+    ev(2, 10, 0, 120, 'Birthday party', 'Sample event'),
+  ];
+}
+
+async function boot() {
+  const list = await json<HassEntity[]>('/fixtures/states.json', []);
+  const states: Record<string, HassEntity> = Object.fromEntries(list.map((e) => [e.entity_id, e]));
+  if (q.get('update')) states['sensor.family_dash_latest'] = { entity_id: 'sensor.family_dash_latest', state: q.get('update')!, attributes: {}, last_changed: '', last_updated: '' };
+  if (q.get('sun')) states['sun.sun'] = { ...states['sun.sun'], state: q.get('sun') === 'up' ? 'above_horizon' : 'below_horizon' };
+  const sample = q.get('sample') === '1';
+  if (sample) states['calendar.family'] = { ...states['calendar.family'], state: 'off' };
+  if (q.get('playing') === '1') {
+    const lr = states['media_player.living_room_tv'];
+    states['media_player.living_room_tv'] = { ...lr, state: 'playing', attributes: { ...lr.attributes, media_title: 'Sample show', media_series_title: 'Season 2 · Episode 4', app_name: 'Sample app', volume_level: 0.32, supported_features: 24381 | 1 | 16384 } };
+    const pr = states['media_player.playroom'];
+    states['media_player.playroom'] = { ...pr, state: 'paused', attributes: { ...pr.attributes, media_title: 'Sample song', media_artist: 'Sample artist', app_name: 'Spotify', volume_level: 0.4 } };
+  }
+
+  const cal: Record<string, unknown[]> = {
+    'calendar.garbage_schedule': await json('/fixtures/cal_garbage_schedule.json', []),
+    'calendar.automation_calendar': await json('/fixtures/cal_automation_calendar.json', []),
+    'calendar.family': sample ? sampleFamilyEvents() : [],
+  };
+  const hourly = await forecast('hourly');
+  const daily = await forecast('daily');
+  const reg = q.get('rooms') === '0' ? {} : registries(await json<RegFixture | null>('/fixtures/registry.json', null));
+
+  const el = document.createElement('family-dash-panel');
+  const set = (patch: Record<string, Partial<HassEntity>>) => {
+    for (const [id, p] of Object.entries(patch)) {
+      const iso = new Date().toISOString();
+      states[id] = { ...states[id], ...p, last_changed: iso, last_updated: iso } as HassEntity;
+    }
+    el.hass = { ...hass, states: { ...states } };
+  };
+
+  const hass: Hass = {
+    states,
+    ...reg,
+    user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false } : { id: 'd', name: 'Admin', is_admin: true },
+    config: { time_zone: TZ, unit_system: { temperature: '°C' } },
+    async callService(domain, service, data = {}) {
+      const id = String(data.entity_id);
+      console.info('[mock] callService', domain, service, data);
+      await new Promise((r) => setTimeout(r, 250));
+      if (domain === 'shell_command') return { response: q.get('update_ok') === '1' ? { returncode: 0, stdout: 'Installed', stderr: '' } : { returncode: 6, stdout: 'Signature check FAILED for ' + data.version + '. Nothing installed.', stderr: '' } };
+      if (service === 'turn_on' && domain !== 'scene') set({ [id]: { state: 'on' } });
+      else if (service === 'turn_off') set({ [id]: { state: 'off' } });
+      else if (domain === 'scene') set({ [id]: { state: new Date().toISOString() } });
+      else if (domain === 'lock') set({ [id]: { state: service === 'lock' ? 'locked' : 'unlocked' } });
+      else if (service === 'media_play_pause') set({ [id]: { state: states[id].state === 'playing' ? 'paused' : 'playing' } });
+      else if (service === 'volume_set') set({ [id]: { attributes: { ...states[id].attributes, volume_level: data.volume_level } } });
+      else if (service === 'set_temperature') set({ [id]: { attributes: { ...states[id].attributes, temperature: data.temperature } } });
+      return [];
+    },
+    async callApi<T>(_m: string, path: string): Promise<T> {
+      const id = path.split('?')[0].replace('calendars/', '');
+      if (!(id in cal)) throw new Error('400');
+      return cal[id] as T;
+    },
+    connection: {
+      async subscribeMessage<T>(cb: (m: T) => void, msg: Record<string, unknown>) {
+        if (msg.type === 'weather/subscribe_forecast') {
+          setTimeout(() => cb({ forecast: msg.forecast_type === 'hourly' ? hourly : daily } as T), 50);
+        }
+        return async () => {};
+      },
+    },
+  };
+
+  el.panel = { config: q.get('config') === '0' ? undefined : (house as any) };
+  el.hass = hass;
+  document.body.appendChild(el);
+  if (q.get('view')) (el as any).view = q.get('view');
+  (window as any).dash = { el, set, states };
+}
+
+boot();

@@ -1,0 +1,20 @@
+node_modules/
+dist/
+shots/
+# Real data from the house stays out of git
+fixtures/*.json
+security/out/
+security/*.log
+install/
+
+# Private to this house: never in the public repo
+house.config.json
+INVENTORY.md
+NeedsDave.md
+PLAN.md
+SECURITY_REVIEW_PLAN.md
+SECURITY_REVIEW_REPORT.md
+deploy/family_dash.yaml
+security/
+install/
+family-dash-install.zip

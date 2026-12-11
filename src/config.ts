@@ -1,0 +1,64 @@
+// House settings. Everything is optional: devices are discovered from Home
+// Assistant's own registries (areas, floors, devices), and these settings only
+// override what discovery can't know. They reach the panel from Home Assistant
+// (panel_custom `config:`), so dash.js itself carries no details of any house.
+
+export interface PersonCfg { entity?: string; name?: string; color?: string }
+export interface CalendarCfg { entity: string; color?: string; label?: string; chore?: boolean }
+export interface ControlCfg { entity: string; name?: string }
+/** A list entry: an entity id, or an id with a display name. */
+export type Ref = string | ControlCfg;
+
+const make = () => ({
+  /** Who's home. Unset: every person.* except kid-safe users. Kids can be listed by name, without an entity. */
+  people: undefined as PersonCfg[] | undefined,
+  /** HA user names that get the kid-safe profile (the wall tablet). */
+  kidSafeUsers: [] as string[],
+  /** How long a grown-up's hold unlocks protected controls. */
+  grownUpSeconds: 120,
+  /** Unset: the first weather.* entity. */
+  weather: undefined as string | undefined,
+  /** Unset: every calendar.* (garbage/recycling calendars become chore reminders). */
+  calendars: undefined as CalendarCfg[] | undefined,
+  /** Lists below, when set, pick and order what's shown. Unset: discovered. */
+  scenes: undefined as Ref[] | undefined,
+  /** The Lights card on Now. Unset: lights that are in a room. Every light and switch is in Rooms either way. */
+  lights: undefined as Ref[] | undefined,
+  climate: undefined as Ref[] | undefined,
+  leaks: undefined as Ref[] | undefined,
+  cameras: undefined as Ref[] | undefined,
+  media: undefined as Ref[] | undefined,
+  /** Unset: the first lock.*, with the door sensor and jam sensor of the same device. */
+  frontDoor: undefined as { lock: string; contact?: string; jammed?: string; battery?: string } | undefined,
+  /** Display names by entity id (or area id), wherever the entity appears. */
+  names: {} as Record<string, string>,
+  /** Entity ids, area ids or patterns like "media_player.*_group" to leave out everywhere. */
+  hide: [] as string[],
+  /** Wall tablet at night: dim to a clock after this much idle time (kid-safe users only). */
+  night: { fromHour: 21, toHour: 6, idleMinutes: 3 },
+  /** Signed updates (deploy/updater.json): the sensor holding the newest signed release tag. */
+  updateSensor: 'sensor.family_dash_latest',
+  /** Battery sensors under this % raise an info item. */
+  lowBattery: 40,
+});
+
+export const config = make();
+export type DashConfig = ReturnType<typeof make>;
+
+let version = 0;
+/** Bumps whenever settings change, so cached discovery is rebuilt. */
+export const configVersion = () => version;
+
+/**
+ * House settings from Home Assistant: panel_custom's `config:` block reaches the
+ * panel as `panel.config`, served only to logged-in users. Top-level keys
+ * replace the defaults above.
+ */
+export function applyConfig(over: Partial<DashConfig> | undefined): void {
+  Object.assign(config, make());
+  version++;
+  if (!over || typeof over !== 'object') return;
+  for (const [k, v] of Object.entries(over)) {
+    if (k in config && v != null) (config as any)[k] = v;
+  }
+}

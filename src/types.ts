@@ -1,0 +1,55 @@
+// The slice of Home Assistant's frontend `hass` object this panel uses.
+// panel_custom hands the element a live `hass` on every state change.
+
+export interface HassEntity {
+  entity_id: string;
+  state: string;
+  attributes: Record<string, any>;
+  last_changed: string;
+  last_updated: string;
+}
+
+export interface HassUser {
+  id: string;
+  name: string;
+  is_admin: boolean;
+}
+
+// Registry entries the frontend keeps on `hass` (HA 2024.4+). Optional, so
+// the panel still works (without rooms) on older versions.
+export interface EntityReg { entity_id: string; name?: string | null; device_id?: string | null; area_id?: string | null; hidden?: boolean; entity_category?: string | null }
+export interface DeviceReg { id: string; name?: string | null; name_by_user?: string | null; area_id?: string | null }
+export interface AreaReg { area_id: string; name: string; floor_id?: string | null }
+export interface FloorReg { floor_id: string; name: string; level?: number | null }
+
+export interface Hass {
+  states: Record<string, HassEntity>;
+  entities?: Record<string, EntityReg>;
+  devices?: Record<string, DeviceReg>;
+  areas?: Record<string, AreaReg>;
+  floors?: Record<string, FloorReg>;
+  user?: HassUser;
+  config: { time_zone: string; unit_system: { temperature: string } };
+  callService(domain: string, service: string, data?: Record<string, unknown>, target?: unknown, notifyOnError?: boolean, returnResponse?: boolean): Promise<any>;
+  callApi<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
+  connection: {
+    subscribeMessage<T>(cb: (msg: T) => void, msg: Record<string, unknown>): Promise<() => Promise<void>>;
+  };
+}
+
+export interface Forecast {
+  datetime: string;
+  condition?: string;
+  temperature: number;
+  templow?: number;
+  precipitation_probability?: number;
+}
+
+export interface CalEvent {
+  calendar: string;
+  summary: string;
+  start: Date;
+  end: Date;
+  allDay: boolean;
+  location?: string;
+}
