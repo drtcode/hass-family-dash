@@ -5,7 +5,8 @@
 //   npm run sign -- v0.3.0 --file dist/dash.js --out dash.js.sig     sign a local file, no upload
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { keyFromPassphrase, signRelease, verifyRelease } from './signkey.mjs';
 
 const args = process.argv.slice(2);
@@ -63,6 +64,7 @@ const sig = signRelease(privateKey, version, sha);
 if (!verifyRelease(cfg.pubkey, version, sha, sig)) throw new Error('Self-check failed.');
 
 const out = opt('--out') ?? 'dist/dash.js.sig';
+mkdirSync(dirname(out), { recursive: true }); // a fresh clone has no dist/
 writeFileSync(out, sig + '\n');
 console.log(`Signed: ${out}`);
 if (!opt('--file') && !args.includes('--no-upload')) {
