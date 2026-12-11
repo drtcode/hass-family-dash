@@ -69,14 +69,19 @@ else
   echo "Kept your packages/family_dash.yaml."
 fi
 
-if ! grep -Eq '^[[:space:]]+packages:[[:space:]]*!include_dir_named[[:space:]]+packages' "$CONFIG/configuration.yaml"; then
+# Either form works: both files listed by name (recommended), or the whole packages folder.
+named() { grep -Eq "^[[:space:]]+$1:[[:space:]]*!include[[:space:]]+packages/$1\.yaml" "$CONFIG/configuration.yaml"; }
+folder() { grep -Eq '^[[:space:]]+packages:[[:space:]]*!include_dir_named[[:space:]]+packages' "$CONFIG/configuration.yaml"; }
+if ! { folder || { named family_dash && named family_dash_updater; }; }; then
   cat <<'MSG'
 
-One manual step: configuration.yaml doesn't load packages yet. Add this (merge it into an existing
-`homeassistant:` block if you have one), then run this installer again:
+One manual step: configuration.yaml doesn't load the dashboard's packages yet. Add this at the end
+(or merge it into an existing `homeassistant:` block), then run this installer again:
 
 homeassistant:
-  packages: !include_dir_named packages
+  packages:
+    family_dash: !include packages/family_dash.yaml
+    family_dash_updater: !include packages/family_dash_updater.yaml
 MSG
   exit 5
 fi

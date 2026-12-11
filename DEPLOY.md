@@ -28,10 +28,12 @@ one and restart, then updates come from the dashboard.
 1. `npm run build && npm run package`
 2. Copy `dist/dash.js` and `dist/loader.js` to `/config/www/family-dash/`.
 3. Copy `deploy/family_dash.yaml` to `/config/packages/family_dash.yaml`.
-4. If `configuration.yaml` doesn't load packages yet, add:
+4. If `configuration.yaml` doesn't load them yet, add (this loads only the dashboard's two files):
    ```yaml
    homeassistant:
-     packages: !include_dir_named packages
+     packages:
+       family_dash: !include packages/family_dash.yaml
+       family_dash_updater: !include packages/family_dash_updater.yaml
    ```
 5. Developer tools → YAML → **Check configuration**, then restart Home Assistant once.
 6. **Home** appears in the sidebar, at `/family`.
