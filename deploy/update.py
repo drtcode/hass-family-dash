@@ -63,7 +63,7 @@ def main():
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE, "w") as f:
         f.write(version + "\n")
-    print(f"Installed {version} (sha256 {sha[:12]}…).")
+    print(f"Installed {version} (sha256 {sha[:12]}...).")
 
 
 main()

@@ -5,7 +5,25 @@ The dashboard is one file, `dash.js`, plus a tiny `loader.js`. Home Assistant se
 Assistant package, not in the bundle, because anything under `/local/` can be fetched without
 logging in. `dash.js` holds no entity ids or names.
 
-## First install (Samba or SSH add-on)
+## Install from GitHub (one command)
+
+You need: HA's **Terminal & SSH** add-on, your public key (`npm run sign -- --pubkey`), and at least one signed
+release (see Signed updates below). In the add-on's terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- OWNER/REPO PUBKEY COMMIT
+```
+
+`COMMIT` pins the installer files to a commit you've checked. The installer:
+1. Puts `update.py` (holding your public key), its package and `loader.js` in place.
+2. Adds a panel package with no house settings, unless you already have one.
+3. Checks the config and restarts HA.
+4. Asks HA to install your newest signed release. HA checks the signature itself.
+
+Running it again is safe. Afterwards, copy your own `family_dash.yaml` (from `npm run package`) over the empty
+one and restart, then updates come from the dashboard.
+
+## Manual install (Samba or SSH add-on)
 
 1. `npm run build && npm run package`
 2. Copy `dist/dash.js` and `dist/loader.js` to `/config/www/family-dash/`.
@@ -43,7 +61,7 @@ signature but never make one.
    ```
 3. `npm run build && npm run package`, then copy:
    - `dist/family_dash_update.py` → `/config/family_dash/update.py` (not under `www`)
-   - `deploy/family_dash.yaml` → `/config/packages/`
+   - `dist/family_dash_updater.yaml` and `deploy/family_dash.yaml` → `/config/packages/`
    - then restart HA once.
 
 **Each release**
