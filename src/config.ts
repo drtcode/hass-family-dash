@@ -6,6 +6,7 @@
 export interface PersonCfg { entity?: string; name?: string; color?: string }
 export interface CalendarCfg { entity: string; color?: string; label?: string; chore?: boolean }
 export interface ControlCfg { entity: string; name?: string }
+export type { ApplianceCfg } from './appliances.ts';
 /** A list entry: an entity id, or an id with a display name. */
 export type Ref = string | ControlCfg;
 
@@ -42,6 +43,12 @@ const make = () => ({
   updateSensor: 'sensor.family_dash_latest',
   /** Battery sensors under this % raise an info item. */
   lowBattery: 40,
+  /** Unset: discovered. Add or rename appliances by device (or any of its entities): `{ device, kind, name }`. */
+  appliances: undefined as import('./appliances.ts').ApplianceCfg[] | undefined,
+  /** A fridge or freezer door open this long raises an alert. */
+  fridgeDoorMinutes: 2,
+  /** An oven or cooktop on this long raises an alert (also when everyone is away). */
+  cooktopAlertMinutes: 120,
 });
 
 export const config = make();

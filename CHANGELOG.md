@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.0
+- Appliances: washers, dryers, dishwashers, fridges, freezers, ovens, cooktops and hoods, from any brand, as one tile in their room.
+- Tap an appliance: status, program, progress, time left, door, temperatures; start, pause, stop where remote start is on.
+- Ovens preheat only in adult mode (hold 1.2 s); cooktops are never turned on from the dashboard.
+- Alerts: fridge or freezer door open, freezer too warm, an appliance error, an oven on with nobody home or for 2 h.
+- Now's strip: alerts, then running appliances (least time left first), then finished ones; **+N more** opens the rest.
+- Fixed: Rooms opened on "Other rooms" when the house had rooms without a floor.
+
 ## v0.6.0
 - Adult PINs on the kid-safe tablet: tap **PIN**, pick a name, enter 4 digits. The 4 s hold still works too.
 - First PIN needs a grown-up's 4 s hold; in adult mode, **PINs** changes or clears anyone's PIN and resets wrong tries.

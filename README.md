@@ -28,7 +28,7 @@ releases, and setting up a Windows wall tablet.
 | View | What it does |
 |---|---|
 | **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; forecast; scenes; lights. Tap batteries, the forecast or an event for details |
-| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size; tap a room's name or **+N more** for everything in it |
+| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size; tap a room's name or **+N more** for everything in it |
 | **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up holds the button |
 | **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen). Grown-ups can add events and delete them (hold 1.2 s), on calendars that allow it. Tap **Today** on Now to get here |
 | **Security** | Front door lock (hold to lock or unlock), door contact, leak sensors, camera snapshots; tap one for the live view |
@@ -54,6 +54,13 @@ Also built in:
   nobody is touching it, to pick up a new release.
 - **Version:** the running version sits in light grey at the bottom right.
 - **Short screens:** at about 617px tall (a 1080p tablet at 175% scaling) Now still fits without scrolling.
+- **Appliances:** washers, dryers, dishwashers, fridges, freezers, ovens, cooktops and hoods, whatever the brand
+  (Home Connect, Whirlpool, LG ThinQ, SmartThings, Miele and others). Each is one tile in its room: time left
+  while running, **Done** for two hours (or until the door opens), red when it needs someone. Tap for program,
+  progress, door and temperatures, plus start, pause and stop (hold 1.2 s) where the appliance allows remote
+  start. Kids can look but not start or stop. Ovens preheat only in adult mode; cooktops never turn on from here.
+  Running and finished appliances, an open fridge door, a warm freezer, or an oven left on also show on Now's
+  strip (three chips at most; **+N more** opens the rest).
 
 ## Development
 
@@ -76,7 +83,8 @@ forecasts). It's never committed, so the harness and UI checks need your own sna
 Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?sample=1`
 (sample family events), `?playing=1` (sample media), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality), `?busy=1` (a room with more
-controls than its card shows), `?served=v9.9.9` (a newer install on the server),
+controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
+`?pins=1` (an adult already has a PIN), `?adultms=2000` (adult mode ends sooner),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA).
 
@@ -113,6 +121,8 @@ Rooms). Settings only override what discovery can't know:
 | `names` | HA's names in sentence case; room names dropped inside rooms ("Lamp") | `{ "entity_or_area_id": "Name" }` |
 | `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group` |
 | `night`, `grownUpSeconds`, `lowBattery` | 21–6 h after 3 idle min; 120 s; 40 % | numbers (`grownUpSeconds`: adult mode ends after this long without a touch) |
+| `appliances` | devices that look like appliances (by name, model and integration) | `[{ "device": "…", "kind": "dryer", "name": "Dryer" }]` to add or rename one (`entity` works in place of `device`); `hide` takes a device id |
+| `fridgeDoorMinutes`, `cooktopAlertMinutes` | 2; 120 | when an open fridge door or an oven left on raises an alert |
 | `updateSensor` | `sensor.family_dash_latest` | the sensor holding the newest signed release |
 
 List entries can be plain ids or `{ "entity": "…", "name": "…" }`.

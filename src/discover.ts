@@ -4,6 +4,7 @@
 
 import { config, configVersion, type CalendarCfg, type ControlCfg, type PersonCfg, type Ref } from './config.ts';
 import type { Hass, HassEntity } from './types.ts';
+import { findAppliances, type Appliance } from './appliances.ts';
 
 export interface Item { entity: string; name: string; area?: string }
 export interface CameraItem extends Item { motion?: string }
@@ -18,6 +19,7 @@ export interface Room {
   voc?: string;              // sensor.* volatile_organic_compounds(_parts)
   media: Item[];
   leaks: Item[];
+  appliances: Appliance[];
 }
 export interface Floor { id: string; name: string; rooms: Room[]; level?: number | null; icon?: string | null }
 
@@ -33,6 +35,7 @@ export interface House {
   media: Item[];
   door?: Door;
   floors: Floor[];
+  appliances: Appliance[];
   /** Whether the registries were there to group by room. */
   hasRooms: boolean;
 }
@@ -215,14 +218,19 @@ function build(h: Hass): House {
   const rooms = new Map<string, Room>();
   const room = (a: string): Room => {
     let r = rooms.get(a);
-    if (!r) { r = { area: a, name: roomLabel(a) ?? a, toggles: [], media: [], leaks: [] }; rooms.set(a, r); }
+    if (!r) { r = { area: a, name: roomLabel(a) ?? a, toggles: [], media: [], leaks: [], appliances: [] }; rooms.set(a, r); }
     return r;
   };
   const leakDevices = new Set(Object.keys(h.states).filter((id) => dc(h.states[id]) === 'moisture').map(deviceOf).filter(Boolean));
+  // Appliances keep their own switches, sensors and buttons: they show as one tile.
+  const appliances = hasRooms ? findAppliances(h, (n) => sentence(n, keep)).filter((x) => !config.hide.some((p) => hiddenBy(p, x.id, x.area))) : [];
+  const applianceDevices = new Set(appliances.map((x) => x.id));
   if (hasRooms) {
     for (const id of sorted(all)) {
       const a = areaOf(id);
       if (!a) continue;
+      const dv = deviceOf(id);
+      if (dv && applianceDevices.has(dv)) continue;
       const d = domain(id);
       const e = h.states[id];
       if (TOGGLE.has(d)) room(a).toggles.push({ entity: id, name: inRoom(id, a), area: a });
@@ -235,7 +243,10 @@ function build(h: Hass): House {
       else if (d === 'binary_sensor' && dc(e) === 'moisture') room(a).leaks.push({ entity: id, name: inRoom(id, a), area: a });
     }
   }
-  const useful = (r: Room) => r.toggles.length || r.climate || r.temperature || r.media.length || r.leaks.length || r.pm25 || r.voc;
+  const OTHER = '_appliances';
+  for (const x of appliances) room(x.area && h.areas?.[x.area] ? x.area : OTHER).appliances.push(x);
+  if (rooms.has(OTHER)) rooms.get(OTHER)!.name = 'Appliances';
+  const useful = (r: Room) => r.toggles.length || r.climate || r.temperature || r.media.length || r.leaks.length || r.pm25 || r.voc || r.appliances.length;
   const floors: Floor[] = [];
   const placed = new Set<string>();
   for (const [fid, f] of Object.entries(h.floors ?? {})) {
@@ -245,10 +256,11 @@ function build(h: Hass): House {
     list.forEach((r) => placed.add(r.area));
     if (list.length) floors.push({ id: fid, name: config.names[fid] ?? sentence(f.name, keep), rooms: list, level: f.level, icon: f.icon });
   }
-  const loose = [...rooms.values()].filter((r) => !placed.has(r.area) && useful(r));
-  if (loose.length) floors.push({ id: '', name: floors.length ? 'Other rooms' : 'Rooms', rooms: loose });
+  const loose = [...rooms.values()].filter((r) => !placed.has(r.area) && useful(r))
+    .sort((x, y) => Number(x.area === OTHER) - Number(y.area === OTHER)); // appliances with no room go last
+  if (loose.length) floors.push({ id: '_other', name: floors.length ? 'Other rooms' : 'Rooms', rooms: loose });
 
-  return { weather, people, calendars, scenes, lights, climate, leaks, cameras, media, door, floors, hasRooms };
+  return { weather, people, calendars, scenes, lights, climate, leaks, cameras, media, door, floors, appliances, hasRooms };
 }
 
 /** The room an entity is in, as the dashboard names it ("Laundry room"). */

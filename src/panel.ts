@@ -5,10 +5,11 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiAccountChildOutline, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
-import { house, type Room } from './discover';
+import { house, type Item, type Room } from './discover';
+import { active, applianceActions, applianceVM, duration, remoteOk, said, type Appliance, type ApplianceAction, type ApplianceVM } from './appliances';
 import { floorIcon } from './icons';
 import { arm as armExit } from './kiosk-guard';
 import { injectFonts } from './fonts';
@@ -20,7 +21,7 @@ import {
   clearPin, emptyRecord, failed, hashPin, lockedFor, parseRecord, PIN_KEY, PIN_LEN, setPin, succeeded, verifyPin, type PinRecord,
 } from './pin';
 import {
-  adults, air, alerts, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
+  adults, air, alerts, APPLIANCE_ICON, applianceChips, type AlertVM, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
   tidySummary, weatherInfo, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { styles } from './styles';
@@ -35,7 +36,7 @@ type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
 type Sheet =
   | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
   | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
-  | { kind: 'add' } | { kind: 'pin' };
+  | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' };
 
 /** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
 interface Pad { step: 'pick' | 'hold' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
@@ -641,22 +642,48 @@ export class FamilyDashPanel extends LitElement {
     }
   }
 
-  private renderStrip(): TemplateResult {
-    const list = alerts(this.hass!, this.now, this.events);
+  /**
+   * Everything the strip could say, most urgent first: alerts (appliance trouble
+   * included), running appliances (least time left first), done ones, the update,
+   * then batteries and chores.
+   */
+  private stripItems(): AlertVM[] {
+    const h = this.hass!;
+    const base = alerts(h, this.now, this.events);
+    const urgent = base.filter((a) => a.level === 'alert');
+    const appl = applianceChips(h, this.now).filter((c) => !urgent.some((u) => u.id === c.id));
     const up = this.availableUpdate;
-    const at = () => { const i = list.findIndex((x) => x.level !== 'alert'); return i < 0 ? list.length : i; }; // after urgent items
-    if (up && !this.updating) list.splice(at(), 0, { id: 'update', level: 'info', icon: mdiUpdate, title: `Update ${up} ready`, detail: `You have ${__DASH_VERSION__}. Signed by you.`, action: { label: 'Hold to update', hold: true, domain: '', service: '', entity: up } });
-    if (this.updating) list.splice(at(), 0, { id: 'update', level: 'info', icon: mdiUpdate, title: this.updating });
-    if (this.error) list.unshift({ id: 'err', level: 'alert', icon: mdiLightbulbOutline, title: this.error, detail: 'Try again in a moment' });
+    const update: AlertVM[] = this.updating ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: this.updating }]
+      : up ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: `Update ${up} ready`, detail: `You have ${__DASH_VERSION__}. Signed by you.`, action: { label: 'Hold to update', hold: true, domain: '', service: '', entity: up } }] : [];
+    const err: AlertVM[] = this.error ? [{ id: 'err', level: 'alert', icon: mdiLightbulbOutline, title: this.error, detail: 'Try again in a moment' }] : [];
+    return [...err, ...urgent, ...appl, ...update, ...base.filter((a) => a.level !== 'alert')];
+  }
+
+  private renderChip(a: AlertVM): TemplateResult {
+    if (a.id === 'batteries') {
+      return html`<button class="chip ${a.level} more" @click=${(e: Event) => this.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
+        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
+    }
+    if (a.appliance && !a.action) {
+      return html`<button class="chip ${a.level} more" @click=${(e: Event) => this.openSheet({ kind: 'appliance', id: a.appliance! }, e)}>
+        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
+    }
+    return html`<div class="chip ${a.level}">
+      ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
+      ${a.action ? html`<hold-button label=${a.action.label} @confirm=${() => (a.id === 'update' ? this.applyUpdate(a.action!.entity) : this.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
+    </div>`;
+  }
+
+  private renderStrip(): TemplateResult {
+    const list = this.stripItems();
     if (!list.length) return html`<div class="allclear" role="status"><i></i>All clear: doors, water and batteries are fine.</div>`;
+    // Three chips at most; on overflow the third says "+N more" and opens the whole list.
+    const shown = list.length > 3 ? list.slice(0, 2) : list;
+    const more = list.length - shown.length;
     return html`<div class="strip" role="status">
-      ${list.slice(0, 3).map((a) => a.id === 'batteries'
-        ? html`<button class="chip ${a.level} more" @click=${(e: Event) => this.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
-            ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`
-        : html`<div class="chip ${a.level}">
-        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
-        ${a.action ? html`<hold-button label=${a.action.label} @confirm=${() => (a.id === 'update' ? this.applyUpdate(a.action!.entity) : this.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
-      </div>`)}
+      ${shown.map((a) => this.renderChip(a))}
+      ${more ? html`<button class="chip info more smore" @click=${(e: Event) => this.openSheet({ kind: 'strip' }, e)} aria-label=${`${more} more notices`}>
+        ${icon(mdiBellOutline)}<b>+${more} more</b><span class="d">${list.slice(2).map((a) => a.title).join(' · ')}</span>${icon(mdiChevronRight, 'i chev')}</button>` : nothing}
     </div>`;
   }
 
@@ -812,30 +839,43 @@ export class FamilyDashPanel extends LitElement {
     const wet = r.leaks.filter((l) => h.states[l.entity]?.state === 'on');
     const playing = r.media.filter((m) => ['playing', 'paused', 'on'].includes(h.states[m.entity]?.state ?? ''));
     const media = r.media.filter((m) => !isUnavailable(h.states[m.entity])).sort((a, b) => Number(playing.includes(b)) - Number(playing.includes(a)));
-    const toggles = full ? r.toggles : r.toggles.slice(0, ROOM_TOGGLES);
+    // Busy appliances take the first places on a card that is short of room; idle ones come after the switches.
+    const apps = r.appliances.map((a) => ({ a, vm: applianceVM(h, a, this.now) }));
+    const ctls: Array<Item | { a: Appliance; vm: ApplianceVM }> = [...apps.filter((x) => active(x.vm)), ...r.toggles, ...apps.filter((x) => !active(x.vm))];
+    const toggles = full ? ctls : ctls.slice(0, ROOM_TOGGLES);
     // Room for "+N more" on an equal-size card: no media line when controls are cut.
-    const shownMedia = full ? media : media.slice(0, r.toggles.length > ROOM_TOGGLES ? 0 : toggles.length > 2 ? 1 : 2);
-    const hidden = r.toggles.length - toggles.length + media.length - shownMedia.length;
+    const shownMedia = full ? media : media.slice(0, ctls.length > ROOM_TOGGLES ? 0 : toggles.length > 2 ? 1 : 2);
+    const hidden = ctls.length - toggles.length + media.length - shownMedia.length;
     const readings = html`<span class="rt num">${c?.heating ? icon(mdiFire, 'i flame') : nothing}${temp != null ? `${temp}°` : ''}${hum != null ? html`<em class="hum">${icon(mdiWaterPercent)}${hum}%</em>` : nothing}${aq.map((a) => html`<em class="aq" aria-label=${`${a.kind === 'pm25' ? 'Fine particles (PM2.5)' : 'Volatile organic compounds'} ${a.value} ${a.unit}${a.high ? ', high' : ''}`}>${icon(a.kind === 'pm25' ? mdiBlur : mdiMolecule)}${a.value}${a.high ? html`<small>High</small>` : nothing}</em>`)}</span>`;
     const open = (e: Event) => this.openSheet({ kind: 'room', area: r.area }, e);
     const body = html`
       ${wet.length ? html`<p class="rwarn">${icon(mdiWater)}Water detected</p>` : nothing}
-      ${!full && (r.toggles.length || media.length) ? nothing : r.leaks.filter((l) => !wet.includes(l)).map((l) =>
+      ${!full && (ctls.length || media.length) ? nothing : r.leaks.filter((l) => !wet.includes(l)).map((l) =>
         html`<p class="rmedia">${icon(mdiWater)}<span><b>${l.name}</b> · ${isUnavailable(h.states[l.entity]) ? 'Offline' : 'Dry'}</span></p>`)}
-      ${toggles.length ? html`<div class="rtog ${full ? 'full' : ''}">${toggles.map((t) => this.renderToggle(t.entity, t.name))}</div>` : nothing}
+      ${toggles.length ? html`<div class="rtog ${full ? 'full' : ''}">${toggles.map((t) => ('a' in t ? this.renderAppliance(t.a, t.vm) : this.renderToggle(t.entity, t.name)))}</div>` : nothing}
       ${shownMedia.map((m) => {
         const e = h.states[m.entity];
         const live = playing.includes(m);
         const what = live ? e.attributes.media_title ?? (e.state === 'on' ? 'On' : e.state === 'paused' ? 'Paused' : 'Playing') : e.state === 'idle' ? 'Idle' : 'Off';
         return html`<p class="rmedia ${live ? 'live' : ''}">${icon(mediaKind(e, m.name) === 'device' ? mdiTelevision : mdiSpeaker)}<span><b>${m.name}</b> · ${what}</span></p>`;
       })}
-      ${(full || (!r.toggles.length && !media.length)) && c && !c.unavailable ? html`<p class="muted rnote">${c.off ? 'Heat off' : c.target != null ? `Set to ${c.target}°` : ''}</p>` : nothing}`;
+      ${(full || (!ctls.length && !media.length)) && c && !c.unavailable ? html`<p class="muted rnote">${c.off ? 'Heat off' : c.target != null ? `Set to ${c.target}°` : ''}</p>` : nothing}`;
     if (full) return html`<div class="roomsheet"><div class="rsum">${readings}</div>${body}</div>`;
     return html`<section class="card room" aria-label=${r.name}>
       <button class="hd rhead" @click=${open} aria-label=${`${r.name}: everything in the room`}><h2>${r.name}</h2>${readings}</button>
       ${body}
       ${hidden > 0 ? html`<button class="rmore" @click=${open}>+${hidden} more${icon(mdiChevronRight, 'i chev')}</button>` : nothing}
     </section>`;
+  }
+
+  /** An appliance tile: what it's doing at a glance; a tap opens everything about it. */
+  private renderAppliance(a: Appliance, vm: ApplianceVM): TemplateResult {
+    return html`<button class="tile appl ${vm.status}" aria-label=${`${a.name}: ${vm.line}`} @click=${(e: Event) => this.openSheet({ kind: 'appliance', id: a.id }, e)}>
+      ${icon(APPLIANCE_ICON[a.kind])}<span>${a.name}<small class="num">${vm.status === 'done' ? html`${icon(mdiCheck, 'i ck')}Done` : vm.line}</small></span></button>`;
+  }
+
+  private async runSteps(act: ApplianceAction) {
+    for (const st of act.steps) await this.call(st.domain, st.service, st.entity, st.data);
   }
 
   private renderRooms(): TemplateResult {
@@ -1000,6 +1040,12 @@ export class FamilyDashPanel extends LitElement {
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
       case 'event': label = tidySummary(s.ev.summary); body = this.sheetEvent(s.ev); break;
       case 'add': label = 'New event'; body = this.sheetAdd(); break;
+      case 'strip': label = 'Notices'; body = html`<div class="strip col">${this.stripItems().map((a) => this.renderChip(a))}</div>`; break;
+      case 'appliance': {
+        const a = house(this.hass).appliances.find((x) => x.id === s.id);
+        if (!a) return nothing;
+        label = a.name; body = this.sheetAppliance(a); break;
+      }
       case 'pin': label = this.pad?.step === 'manage' ? 'PINs' : 'Adult mode'; body = this.sheetPin(); break;
       case 'device': label = s.name; body = this.sheetDevice(s.id, s.name); break;
       case 'room': {
@@ -1009,6 +1055,47 @@ export class FamilyDashPanel extends LitElement {
       }
     }
     return html`<dash-modal open label=${label} @close=${this.closeSheet}>${body}</dash-modal>`;
+  }
+
+  private sheetAppliance(a: Appliance): TemplateResult {
+    const h = this.hass!;
+    const vm = applianceVM(h, a, this.now);
+    const tz = h.config.time_zone;
+    const acts = this.kidSafe ? [] : applianceActions(h, a, vm, true); // kid-safe: look, don't touch
+    const could = applianceActions(h, a, vm, true).length > 0;
+    const r = a.roles;
+    const sel = r.programSelect ? h.states[r.programSelect] : undefined;
+    const options: string[] = Array.isArray(sel?.attributes.options) ? sel!.attributes.options : [];
+    const busy = vm.status === 'running' || vm.status === 'paused';
+    const head = vm.status === 'running' ? (vm.minutes != null ? `Running · ${duration(vm.minutes)} left` : vm.line)
+      : vm.status === 'attention' ? vm.reason ?? 'Needs attention' : vm.status === 'idle' && (a.kind === 'fridge' || a.kind === 'freezer') ? 'All good'
+      : ({ done: 'Done', paused: 'Paused', idle: 'Ready', off: 'Off', unavailable: 'Offline' } as Record<string, string>)[vm.status] ?? vm.line;
+    const facts: Array<[string, string]> = [];
+    if (vm.program) facts.push(['Program', vm.program]);
+    if (vm.phase) facts.push(['Now', vm.phase]);
+    if (vm.endsAt) { const c = clock(vm.endsAt, tz); facts.push(['Ends', `${c.time} ${c.ampm}`]); }
+    if (vm.door) facts.push(['Door', vm.door.open ? `Open ${since(vm.door.since, this.now, tz)}` : 'Closed']);
+    for (const t of vm.temps) facts.push([t.label, `${t.value}${t.unit.startsWith('°') ? t.unit : ` ${t.unit}`}`]);
+    const any = r.status ?? r.power ?? r.door ?? r.temps[0] ?? Object.keys(h.entities ?? {}).find((id) => h.entities![id].device_id === a.id);
+    const shown = new Set([r.status, r.door, r.remaining, r.ends, r.progress, r.program, r.phase, ...r.temps]);
+    const readings = any ? deviceDetails(h, any, a.name).readings.filter((x) => !shown.has(x.entity)) : [];
+    const list = this.showAll ? readings : readings.slice(0, 12);
+    return html`<div class="devsheet appsheet">
+      ${a.area ? html`<p class="muted">${house(h).floors.flatMap((f) => f.rooms).find((x) => x.area === a.area)?.name ?? ''}</p>` : nothing}
+      <div class="astat ${vm.status}">${icon(APPLIANCE_ICON[a.kind])}<b>${head}</b></div>
+      ${vm.progress != null ? html`<div class="prog" role="progressbar" aria-valuenow=${vm.progress} aria-valuemin="0" aria-valuemax="100"><i style="width:${vm.progress}%"></i></div>` : nothing}
+      ${facts.length ? html`<dl class="facts">${facts.map(([k, v]) => html`<div><dt>${k}</dt><dd class="num">${v}</dd></div>`)}</dl>` : nothing}
+      ${!this.kidSafe && sel && options.length && !busy && remoteOk(h, a) ? html`<label class="fld"><span>Program</span>
+        <select @change=${(e: Event) => this.call('select', 'select_option', r.programSelect!, { option: (e.target as HTMLSelectElement).value })}>
+          ${options.map((o) => html`<option value=${o} ?selected=${sel!.state === o}>${said(o)}</option>`)}</select></label>` : nothing}
+      ${acts.length ? html`<div class="aacts">${acts.map((x) => x.hold
+        ? html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label=${x.label} @confirm=${() => this.runSteps(x)}></hold-button>`
+        : html`<button class="gbtn big" @click=${() => this.runSteps(x)}>${x.label}</button>`)}</div>`
+        : this.kidSafe && could ? html`<p class="muted">Starting and stopping need a grown-up.</p>` : nothing}
+      ${r.start && !remoteOk(h, a) && vm.status !== 'unavailable' && a.kind !== 'cooktop' ? html`<p class="muted">To start it from here, turn on remote start on the appliance.</p>` : nothing}
+      ${list.length ? html`<h3 class="sh">Readings</h3><dl class="facts readings">${list.map((x) => html`<div><dt>${x.name}</dt><dd class="num">${x.value}</dd></div>`)}</dl>
+        ${readings.length > 12 && !this.showAll ? html`<button class="tile showall" @click=${() => { this.showAll = true; }}>Show all ${readings.length}</button>` : nothing}` : nothing}
+    </div>`;
   }
 
   private sheetPin(): TemplateResult {

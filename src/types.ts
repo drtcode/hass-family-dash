@@ -17,8 +17,8 @@ export interface HassUser {
 
 // Registry entries the frontend keeps on `hass` (HA 2024.4+). Optional, so
 // the panel still works (without rooms) on older versions.
-export interface EntityReg { entity_id: string; name?: string | null; device_id?: string | null; area_id?: string | null; hidden?: boolean; entity_category?: string | null }
-export interface DeviceReg { id: string; name?: string | null; name_by_user?: string | null; area_id?: string | null }
+export interface EntityReg { entity_id: string; name?: string | null; device_id?: string | null; area_id?: string | null; hidden?: boolean; entity_category?: string | null; platform?: string; translation_key?: string | null }
+export interface DeviceReg { id: string; name?: string | null; name_by_user?: string | null; area_id?: string | null; manufacturer?: string | null; model?: string | null }
 export interface AreaReg { area_id: string; name: string; floor_id?: string | null; icon?: string | null }
 export interface FloorReg { floor_id: string; name: string; level?: number | null; icon?: string | null }
 

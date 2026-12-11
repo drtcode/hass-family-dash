@@ -548,6 +548,59 @@ async function type(page, digits) {
 }
 check('PIN: never in the console', !logs.some((l) => l.includes(PIN) || l.includes(NEW_PIN)));
 
+// 23. Appliances (synthetic: ?appliances=1)
+{
+  const { page, calls } = await open('?sun=up&appliances=1&view=rooms');
+  const p = panel(page);
+  const kitchen = p.locator('section.room', { hasText: 'Sample kitchen' });
+  check('Appliance: tile in its room card', await kitchen.locator('button.tile.appl', { hasText: 'Dishwasher' }).count() === 1);
+  check('Appliance: running shows time left', (await kitchen.locator('button.tile.appl.running').textContent()).includes('38 min'));
+  await kitchen.locator('button.tile.appl', { hasText: 'Dishwasher' }).click();
+  await page.waitForTimeout(400);
+  check('Appliance: tap opens its sheet', (await p.locator('dash-modal').getAttribute('label')) === 'Dishwasher');
+  check('Appliance: sheet shows status and program', /Running · 38 min left/.test(await p.locator('dash-modal .astat').textContent()) && (await p.locator('dash-modal .facts').first().textContent()).includes('Eco 50'));
+  await hold(page, p.locator('dash-modal hold-button button', { hasText: 'stop' }), 1500);
+  check('Appliance: adult stop presses the stop button', calls.some((c) => c.includes('button press') && c.includes('sample_dw_stop')), calls.at(-1));
+  await page.evaluate(() => window.dash.set({ 'sensor.sample_dw_operation_state': { state: 'ready' } }));
+  await page.waitForTimeout(400);
+  await hold(page, p.locator('dash-modal hold-button button', { hasText: 'start' }), 1500);
+  check('Appliance: adult start presses the start button', calls.some((c) => c.includes('button press') && c.includes('sample_dw_start')), calls.at(-1));
+  await page.keyboard.press('Escape');
+  const laundry = p.locator('section.room', { hasText: 'Sample laundry' });
+  await laundry.locator('button.tile.appl', { hasText: 'Dryer' }).click();
+  await page.waitForTimeout(300);
+  check('Appliance: remote start off explains, no start', (await p.locator('dash-modal').textContent()).includes('remote start') && !(await p.locator('dash-modal hold-button').count()));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&appliances=1&view=rooms&user=kiosk');
+  const p = panel(page);
+  await p.locator('section.room', { hasText: 'Sample kitchen' }).locator('button.tile.appl', { hasText: 'Dishwasher' }).click();
+  await page.waitForTimeout(300);
+  check('Appliance: kid-safe, no start or stop', !(await p.locator('dash-modal hold-button').count()) && (await p.locator('dash-modal').textContent()).includes('need a grown-up'));
+  await page.close();
+}
+for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
+  const { page } = await open('?sun=up&appliances=1&sidebar=hidden&user=kiosk', vp);
+  const p = panel(page);
+  const chips = await p.locator('.strip > .chip').count();
+  check(`Strip: 3 chips at most (${vp.width})`, chips <= 3, String(chips));
+  if (vp.width === 1097) check('Now still fits 1097×617 with appliances', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+  if (vp.width !== 1280) { await page.close(); continue; }
+  check('Strip: "+N more" on overflow', /\+\d+ more/.test(await p.locator('.strip .smore').textContent()));
+  await p.locator('.strip .smore').click();
+  await page.waitForTimeout(300);
+  const items = await p.locator('dash-modal .chip b').allTextContents();
+  const at = (re) => items.findIndex((t) => re.test(t));
+  check('Strip: fridge door alert shows', at(/^Fridge: door open/) >= 0, items.join(' | '));
+  check('Strip: washer done shows', at(/^Washer done/) >= 0);
+  check('Strip: alerts, then running, then done', at(/^Fridge/) < at(/^Dishwasher/) && at(/^Dishwasher/) < at(/^Washer done/), items.join(' | '));
+  await p.locator('dash-modal .chip', { hasText: 'Washer done' }).click();
+  await page.waitForTimeout(300);
+  check('Strip: a chip opens its appliance', (await p.locator('dash-modal').getAttribute('label')) === 'Washer');
+  await page.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

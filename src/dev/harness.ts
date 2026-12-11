@@ -17,6 +17,7 @@
 //   ?served=v9.9.9     the server has a newer dash.js installed (the screen reloads when idle)
 //   ?pins=1            the first adult already has a PIN (the test PIN below); user data persists per tab
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
+//   ?appliances=1      synthetic appliances: dishwasher running, washer done, dryer idle, fridge door open, oven on
 import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
@@ -145,6 +146,54 @@ async function boot() {
       states[id] = { entity_id: id, state: i % 2 ? 'on' : 'off', attributes: { friendly_name: `Sample light ${i}`, supported_color_modes: ['brightness'], brightness: 128 }, last_changed: '', last_updated: '' };
       reg.entities[id] = { entity_id: id, area_id: 'living_room' };
     }
+  }
+  if (q.get('appliances') === '1' && reg.entities && reg.devices && reg.areas && reg.floors) {
+    const floor = Object.keys(reg.floors)[0];
+    reg.areas['sample_kitchen'] = { area_id: 'sample_kitchen', name: 'Sample kitchen', floor_id: floor };
+    reg.areas['sample_laundry'] = { area_id: 'sample_laundry', name: 'Sample laundry', floor_id: floor };
+    const ago = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString();
+    type E = [string, string, Record<string, unknown>?, { tk?: string; changed?: string }?];
+    const dev = (id: string, name: string, platform: string | undefined, area: string | null, ents: E[], manufacturer?: string) => {
+      reg.devices![id] = { id, name, area_id: area, manufacturer, model: name };
+      for (const [eid, state, attributes = {}, x = {}] of ents) {
+        states[eid] = { entity_id: eid, state, attributes: { friendly_name: `${name} ${eid.split('.')[1].replace(/^sample_\w+?_/, '').replace(/_/g, ' ')}`, ...attributes }, last_changed: x.changed ?? ago(45), last_updated: x.changed ?? ago(45) };
+        reg.entities![eid] = { entity_id: eid, device_id: id, area_id: null, platform, translation_key: x.tk ?? null };
+      }
+    };
+    dev('sample_dw', 'Dishwasher', 'home_connect', 'sample_kitchen', [
+      ['sensor.sample_dw_operation_state', 'run', {}, { tk: 'operation_state', changed: ago(50) }],
+      ['sensor.sample_dw_program_finish_time', new Date(NOW.getTime() + 38 * 60_000).toISOString(), { device_class: 'timestamp' }, { tk: 'program_finish_time' }],
+      ['sensor.sample_dw_program_progress', '57', { unit_of_measurement: '%' }, { tk: 'program_progress' }],
+      ['select.sample_dw_selected_program', 'dishcare_dishwasher_program_eco_50', { options: ['dishcare_dishwasher_program_eco_50', 'dishcare_dishwasher_program_auto_2', 'dishcare_dishwasher_program_quick_45'] }, { tk: 'selected_program' }],
+      ['binary_sensor.sample_dw_door', 'off', { device_class: 'door' }],
+      ['binary_sensor.sample_dw_remote_start', 'on', {}, { tk: 'remote_start' }],
+      ['button.sample_dw_start_program', 'unknown', {}, { tk: 'start_program' }],
+      ['button.sample_dw_stop_program', 'unknown', {}, { tk: 'stop_program' }],
+    ], 'Bosch');
+    dev('sample_washer', 'Washer', 'whirlpool', 'sample_laundry', [
+      ['sensor.sample_washer_machine_state', 'complete', {}, { tk: 'washer_state', changed: ago(20) }],
+      ['sensor.sample_washer_time_remaining', '0', { device_class: 'duration', unit_of_measurement: 'min' }],
+      ['binary_sensor.sample_washer_door', 'off', { device_class: 'door' }, { changed: ago(95) }],
+    ], 'Maytag');
+    dev('sample_dryer', 'Dryer', 'smartthings', 'sample_laundry', [
+      ['sensor.sample_dryer_machine_state', 'stop'],
+      ['sensor.sample_dryer_job_state', 'none'],
+      ['binary_sensor.sample_dryer_remote_control', 'off'],
+      ['button.sample_dryer_start', 'unknown'],
+    ], 'Samsung');
+    dev('sample_fridge', 'Fridge', 'lg_thinq', 'sample_kitchen', [
+      ['binary_sensor.sample_fridge_door', 'on', { device_class: 'door' }, { changed: ago(3) }],
+      ['sensor.sample_fridge_fridge_temperature', '4', { device_class: 'temperature', unit_of_measurement: '°C' }],
+      ['sensor.sample_fridge_freezer_temperature', '-18', { device_class: 'temperature', unit_of_measurement: '°C' }],
+    ], 'LG');
+    dev('sample_oven', 'Wall oven', undefined, null, [
+      ['switch.sample_oven_power', 'on', {}, { changed: ago(25) }],
+      ['sensor.sample_oven_status', 'preheating', {}, { changed: ago(25) }],
+      ['sensor.sample_oven_temperature', '165', { device_class: 'temperature', unit_of_measurement: '°C' }],
+      ['number.sample_oven_setpoint', '180', { unit_of_measurement: '°C' }],
+      ['button.sample_oven_start', 'unknown'],
+      ['button.sample_oven_stop', 'unknown'],
+    ]);
   }
   // HA listens for this on home-assistant-main; here it is only logged.
   window.addEventListener('hass-toggle-menu', (e) => console.info('[mock] hass-toggle-menu', JSON.stringify((e as CustomEvent).detail)));

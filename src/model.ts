@@ -3,10 +3,19 @@ import {
   mdiLockAlertOutline, mdiTrashCanOutline, mdiWater, mdiWeatherCloudy, mdiWeatherFog, mdiWeatherHail,
   mdiWeatherLightning, mdiWeatherLightningRainy, mdiWeatherNight, mdiWeatherNightPartlyCloudy,
   mdiWeatherPartlyCloudy, mdiWeatherPouring, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSnowyRainy,
-  mdiWeatherSunny, mdiWeatherWindy, mdiWeatherWindyVariant,
+  mdiWeatherSunny, mdiWeatherWindy, mdiWeatherWindyVariant, mdiWashingMachine, mdiTumbleDryer, mdiDishwasher, mdiFridgeOutline,
+  mdiStove, mdiMicrowave, mdiGasBurner, mdiFan, mdiPowerPlugOutline,
 } from '@mdi/js';
 import { config } from './config.ts';
 import { house, PALETTE, roomOf } from './discover.ts';
+import { applianceVM, duration, type ApplianceVM, type Kind } from './appliances.ts';
+
+/** Appliance icons, imported one by one (the bundle stays small). */
+export const APPLIANCE_ICON: Record<Kind, string> = {
+  washer: mdiWashingMachine, washer_dryer: mdiWashingMachine, dryer: mdiTumbleDryer, dishwasher: mdiDishwasher,
+  fridge: mdiFridgeOutline, freezer: mdiFridgeOutline, oven: mdiStove, speed_oven: mdiMicrowave, cooktop: mdiGasBurner,
+  range_hood: mdiFan, other: mdiPowerPlugOutline,
+};
 import { dayOffset, since } from './time.ts';
 import type { CalEvent, Hass, HassEntity } from './types.ts';
 
@@ -98,6 +107,8 @@ export interface AlertVM {
   title: string;
   detail?: string;
   action?: { label: string; hold: boolean; domain: string; service: string; entity: string };
+  /** Tapping the chip opens this appliance. */
+  appliance?: string;
 }
 
 export function alerts(h: Hass, now: Date, events: CalEvent[]): AlertVM[] {
@@ -121,6 +132,20 @@ export function alerts(h: Hass, now: Date, events: CalEvent[]): AlertVM[] {
     });
   }
 
+  // Appliances that need someone: errors, open fridge doors, warm freezers, an oven left on.
+  const away = H.people.length > 0 && people(h).every((p) => p.away);
+  for (const a of H.appliances) {
+    const vm = applianceVM(h, a, now);
+    const heats = ['oven', 'speed_oven', 'cooktop'].includes(a.kind);
+    const onFor = vm.changed ? (now.getTime() - Date.parse(vm.changed)) / 60_000 : 0;
+    if (vm.status === 'attention') {
+      const door = vm.reason === 'Door open' && vm.door;
+      out.push({ id: `appl:${a.id}`, level: 'alert', icon: APPLIANCE_ICON[a.kind], title: `${a.name}: ${(vm.reason ?? 'needs attention').toLowerCase()}`, detail: door ? since(vm.door!.since, now, tz) : vm.temps.filter((t) => t.warm).map((t) => `${t.label} ${t.value}°`).join(' · ') || undefined, appliance: a.id });
+    } else if (heats && vm.status === 'running' && (away || onFor >= config.cooktopAlertMinutes)) {
+      out.push({ id: `appl:${a.id}`, level: 'alert', icon: APPLIANCE_ICON[a.kind], title: away ? `${a.name} on, nobody home` : `${a.name} on for ${duration(Math.round(onFor))}`, appliance: a.id });
+    }
+  }
+
   const low = Object.values(h.states).filter((e) =>
     e.attributes.device_class === 'battery' && e.attributes.unit_of_measurement === '%' && Number(e.state) < config.lowBattery);
   if (low.length) {
@@ -139,6 +164,26 @@ export function alerts(h: Hass, now: Date, events: CalEvent[]): AlertVM[] {
     out.push({ id: 'chore', level: 'info', icon: mdiTrashCanOutline, title: off === 0 ? `${what} day today` : `${what} day tomorrow`, detail: tidySummary(chore.summary) });
   }
   return out;
+}
+
+/** Appliance news for the strip: running (least time left first), then done. */
+export function applianceChips(h: Hass, now: Date): AlertVM[] {
+  const vms = house(h).appliances.map((a) => applianceVM(h, a, now));
+  const running = vms.filter((v) => v.status === 'running' && !['fridge', 'freezer', 'range_hood'].includes(v.kind))
+    .sort((a, b) => (a.minutes ?? 1e9) - (b.minutes ?? 1e9));
+  const done = vms.filter((v) => v.status === 'done');
+  const chip = (v: ApplianceVM): AlertVM => ({
+    id: `appl:${v.id}`, level: 'info', icon: APPLIANCE_ICON[v.kind], appliance: v.id,
+    title: v.status === 'done' ? `${v.name} done` : v.minutes != null ? `${v.name} · ${duration(v.minutes)}` : `${v.name} running`,
+    detail: v.status === 'done' ? ago(v.changed, now) : v.program ?? v.phase,
+  });
+  return [...running, ...done].map(chip);
+}
+
+function ago(iso: string | undefined, now: Date): string | undefined {
+  if (!iso) return undefined;
+  const m = Math.round((now.getTime() - Date.parse(iso)) / 60_000);
+  return m < 1 ? 'Just now' : `${duration(m)} ago`;
 }
 
 /** "Laundry Room Leak Sensor Battery" -> "Laundry room leak sensor" */

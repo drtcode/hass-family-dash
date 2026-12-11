@@ -53,6 +53,13 @@ const shots = [
   ['tablet-real-adult-mode', 1097, 617, `?now=${morning}&sun=up&view=climate&user=kiosk&sidebar=hidden`, 'grownup'],
   ['tablet-real-pins-manage', 1097, 617, `?now=${morning}&sun=up&view=climate&user=kiosk&pins=1&sidebar=hidden`, 'pins'],
   ['phone-pin-pad', 390, 844, `?now=${morning}&sun=up&view=climate&user=kiosk&pins=1`, 'pin'],
+  ['tablet-appliances-rooms', 1280, 800, `?now=${evening}&sun=down&view=rooms&appliances=1`],
+  ['tablet-real-appliances-now', 1097, 617, `?now=${evening}&sun=down&appliances=1&sidebar=hidden&user=kiosk`],
+  ['tablet-real-appliances-rooms', 1097, 617, `?now=${evening}&sun=down&view=rooms&appliances=1&sidebar=hidden`],
+  ['tablet-real-sheet-dishwasher', 1097, 617, `?now=${evening}&sun=down&view=rooms&appliances=1&sidebar=hidden`, 'dishwasher'],
+  ['tablet-real-sheet-notices', 1097, 617, `?now=${evening}&sun=down&appliances=1&sidebar=hidden`, 'notices'],
+  ['phone-appliances-now', 390, 844, `?now=${morning}&sun=up&appliances=1`],
+  ['phone-sheet-dishwasher', 390, 844, `?now=${morning}&sun=up&view=rooms&appliances=1`, 'dishwasher'],
 ];
 
 mkdirSync('shots', { recursive: true });
@@ -67,6 +74,8 @@ const sheets = {
   month: (p) => p.getByRole('tab', { name: 'Month' }).click(),
   add: (p) => p.getByRole('button', { name: 'Add event' }).first().click(),
   room: (p) => p.locator('section.room', { hasText: 'Living room' }).locator('button.rhead').click(),
+  dishwasher: (p) => p.locator('button.tile.appl', { hasText: 'Dishwasher' }).first().click(),
+  notices: (p) => p.locator('.strip .smore').click(),
   pin: async (p) => { await p.locator('.grown .gbtn').first().click(); if (await p.locator('dash-modal .adult').count()) await p.locator('dash-modal .adult').first().click(); },
   grownup: async (p, page) => {
     const b = await p.locator('.grown hold-button button').boundingBox();

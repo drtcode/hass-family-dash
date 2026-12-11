@@ -235,6 +235,31 @@ export const styles = css`
   .gbtn.lockb { min-height: 56px; padding: 0 20px; background: var(--ink); color: var(--card); }
   .gbtn:focus-visible, .key:focus-visible, .adult:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 
+  /* Appliances */
+  .tile.appl.running, .tile.appl.paused { background: var(--glow); color: var(--glow-ink); box-shadow: inset 0 0 0 2px var(--lamp); }
+  .tile.appl.running svg.i { color: var(--lamp-icon); }
+  .tile.appl.attention { background: var(--alert-bg); }
+  .tile.appl.attention svg.i, .tile.appl.attention small { color: var(--alert); opacity: 1; }
+  .tile.appl.unavailable, .tile.appl.off, .tile.appl.idle { color: var(--muted); font-weight: 500; }
+  .tile.appl.unavailable { background: transparent; border: 1px dashed var(--line); }
+  .tile.appl small { display: flex; align-items: center; gap: 3px; }
+  .tile.appl svg.ck { width: 14px; height: 14px; }
+  .astat { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: var(--well); font-size: 20px; }
+  .astat svg.i { width: 32px; height: 32px; color: var(--muted); }
+  .astat.running { background: var(--glow); color: var(--glow-ink); }
+  .astat.running svg.i { color: var(--lamp-icon); }
+  .astat.attention { background: var(--alert-bg); }
+  .astat.attention svg.i { color: var(--alert); }
+  .prog { height: 8px; border-radius: 4px; background: var(--well); overflow: hidden; margin-top: 10px; }
+  .prog i { display: block; height: 100%; background: var(--lamp); }
+  .aacts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .aacts > * { flex: 1 1 180px; }
+  .gbtn.big { min-height: 56px; justify-content: center; background: var(--well); }
+  .appsheet .fld select { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; padding: 0 12px; }
+  .appsheet .facts { margin-top: 12px; }
+  .strip.col { flex-direction: column; }
+  .chip.smore .d { font-size: 13px; }
+
   /* PIN pad */
   .pad { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
   .pad p { margin: 0; }
