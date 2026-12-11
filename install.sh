@@ -86,24 +86,48 @@ MSG
   exit 5
 fi
 
-api() { curl -fsS -H "Authorization: Bearer $SUPERVISOR_TOKEN" -H 'Content-Type: application/json' "$@"; }
+# An older hand-copied family_dash.yaml may still define the updater, which would now be defined twice.
+if grep -q 'family_dash_update' "$CONFIG/packages/family_dash.yaml"; then
+  echo "Your packages/family_dash.yaml still contains the updater (from an older bundle)."
+  echo "Remove its 'sensor:' and 'shell_command:' sections (they now live in family_dash_updater.yaml), then run this again."
+  exit 5
+fi
+
+# The add-on's `ha` command talks to the Supervisor, which the add-on is allowed to use.
+# (Calling Home Assistant's own API needs extra permission most add-ons don't have.)
+HA="${FAMILY_DASH_HA:-ha}"
+command -v "$HA" >/dev/null || { echo "The 'ha' command isn't available. Run this in the Terminal & SSH add-on."; exit 2; }
 
 say "Checking the configuration"
-api -X POST "$SUP/core/api/config/core/check_config" | grep -q '"result": *"valid"' \
-  || { echo "Home Assistant reports a configuration problem. Fix it (Settings → System → Repairs), then run this again."; exit 6; }
+"$HA" core check || { echo "Home Assistant reports a configuration problem (shown above). Fix it, then run this again."; exit 6; }
 
 say "Restarting Home Assistant (about a minute)"
-api -X POST "$SUP/core/restart" >/dev/null
-sleep 15
-for _ in $(seq 1 60); do
-  api "$SUP/core/api/" >/dev/null 2>&1 && break
-  sleep 5
-done
-api "$SUP/core/api/" >/dev/null || { echo "Home Assistant didn't come back within 5 minutes."; exit 7; }
+"$HA" core restart || { echo "The restart didn't complete. Check Settings → System → Logs."; exit 7; }
+
+api() { curl -sS -H "Authorization: Bearer $SUPERVISOR_TOKEN" -H 'Content-Type: application/json' "$@"; }
 
 say "Installing $TAG (HA checks your signature)"
-res="$(curl -sS -H "Authorization: Bearer $SUPERVISOR_TOKEN" -H 'Content-Type: application/json' -X POST \
-  "$SUP/core/api/services/shell_command/family_dash_update?return_response" -d "{\"version\":\"$TAG\"}")" || { echo "Couldn't reach Home Assistant."; exit 8; }
+for _ in $(seq 1 24); do  # Home Assistant can take a little while to accept calls after a restart
+  code="$(api -o /dev/null -w '%{http_code}' "$SUP/core/api/" 2>/dev/null || true)"
+  [ "$code" = 200 ] || [ "$code" = 401 ] || [ "$code" = 403 ] && break
+  sleep 5
+done
+res=""
+[ "$code" = 200 ] && res="$(api -X POST "$SUP/core/api/services/shell_command/family_dash_update?return_response" -d "{\"version\":\"$TAG\"}" || true)"
+if [ -z "$res" ]; then
+  cat <<MSG
+
+Last step, in Home Assistant (this add-on can't run it for you):
+  Developer tools → Actions → switch to YAML mode, paste, then Perform action:
+
+action: shell_command.family_dash_update
+data:
+  version: $TAG
+
+The response should say "Installed $TAG". Then open Home in the sidebar.
+MSG
+  exit 0
+fi
 out="$(printf '%s' "$res" | grep -o '"stdout": *"[^"]*"' | sed 's/^"stdout": *"//; s/"$//')"
 echo "$out"
 if printf '%s' "$res" | grep -q '"returncode": *0'; then
