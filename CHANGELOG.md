@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0
+- Details on tap: batteries, the forecast (24 hours and the week), calendar events, cameras (live view), rooms.
+- Light tiles: slide sideways to dim; press and hold for brightness, colour temperature, colour presets and readings.
+- Rooms: equal-size cards, with "+N more" opening the whole room.
+- Climate: heating and cooling modes (locked for kids, like targets).
+- Screens reload themselves to a newly installed release, when nobody is touching them.
+
 ## v0.3.0
 - Wall tablet: **Exit** (hold 4 s) opens HA's hidden sidebar; it closes after a minute idle and brings the tablet back.
 - Fits a 1080p tablet at 175% scaling (about 1097×617): Now no longer scrolls.

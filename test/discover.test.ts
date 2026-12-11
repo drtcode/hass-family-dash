@@ -116,3 +116,35 @@ test('floor icons: registry icon, then name, then level', async () => {
   assert.equal(floorIcon({ name: 'Main floor', level: 1 }), m.mdiHomeFloor1);
   assert.equal(floorIcon({ name: 'Annex', icon: 'mdi:unknown-thing' }), m.mdiHomeOutline);
 });
+
+test('device details: sibling sensors, settings left out (battery kept)', async () => {
+  const { deviceDetails, batteries, parseEvents, reading } = await import('../src/model.ts');
+  applyConfig(undefined);
+  const h = hass();
+  h.devices!.heater = { id: 'heater', name: 'Garage heater', area_id: 'kitchen' };
+  const add = (id: string, state: string, attrs: Record<string, unknown>, cat?: string) => {
+    h.states[id] = st(id, state, attrs);
+    h.entities![id] = { entity_id: id, device_id: 'heater', entity_category: cat ?? null };
+  };
+  add('switch.heater', 'on', { friendly_name: 'Garage heater' });
+  add('sensor.heater_power', '1520.4', { friendly_name: 'Garage heater Power', unit_of_measurement: 'W', device_class: 'power' });
+  add('sensor.heater_temp', '12.34', { friendly_name: 'Garage heater Temperature', unit_of_measurement: '°C' });
+  add('sensor.heater_battery', '88', { friendly_name: 'Garage heater Battery', unit_of_measurement: '%', device_class: 'battery' }, 'diagnostic');
+  add('sensor.heater_rssi', '-60', { friendly_name: 'Garage heater RSSI' }, 'diagnostic');
+  add('binary_sensor.heater_leak', 'off', { friendly_name: 'Garage heater Leak', device_class: 'moisture' });
+  const d = deviceDetails(h, 'switch.heater', 'Heater');
+  assert.equal(d.room, 'Kitchen');
+  assert.deepEqual(d.readings.map((r) => `${r.name}=${r.value}`), ['Battery=88%', 'Leak=Dry', 'Power=1520 W', 'Temperature=12.3 °C']);
+  assert.equal(reading(st('sensor.x', 'unavailable')), 'Offline');
+
+  h.states['sensor.remote_battery'] = st('sensor.remote_battery', '12', { friendly_name: 'Hall Remote Battery', unit_of_measurement: '%', device_class: 'battery' });
+  const b = batteries(h);
+  assert.equal(b[0].name, 'Hall remote');
+  assert.equal(b[0].low, true);
+  assert.equal(b.at(-1)!.level, 88);
+
+  const [ev] = parseEvents('calendar.x', [{ summary: 'Swim', start: { dateTime: '2026-12-11T15:30:00Z' }, end: { dateTime: '2026-12-11T16:30:00Z' }, description: 'Goggles', uid: 'u1', recurrence_id: '20261211' }], (s) => new Date(s));
+  assert.equal(ev.description, 'Goggles');
+  assert.equal(ev.uid, 'u1');
+  assert.equal(ev.recurrenceId, '20261211');
+});

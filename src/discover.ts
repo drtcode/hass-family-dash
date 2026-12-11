@@ -251,4 +251,12 @@ function build(h: Hass): House {
   return { weather, people, calendars, scenes, lights, climate, leaks, cameras, media, door, floors, hasRooms };
 }
 
+/** The room an entity is in, as the dashboard names it ("Laundry room"). */
+export function roomOf(h: Hass, id: string): string | undefined {
+  const e = h.entities?.[id];
+  const a = e?.area_id ?? (e?.device_id ? h.devices?.[e.device_id]?.area_id : undefined);
+  if (!a) return undefined;
+  return (config.names[a] ?? sentence(h.areas?.[a]?.name ?? a)).replace(/\s+general$/i, '');
+}
+
 const isOff = (e?: HassEntity) => !e || e.state === 'unavailable' || e.state === 'unknown';

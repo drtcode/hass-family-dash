@@ -28,6 +28,17 @@ const shots = [
   ['tablet-real-security', 1097, 617, `?now=${morning}&sun=up&view=security&sidebar=hidden`],
   ['tablet-real-media', 1097, 617, `?now=${evening}&sun=down&view=media&playing=1&sidebar=hidden`],
   ['tablet-real-night-kiosk', 1097, 617, `?now=2026-12-11T23:30:00Z&sun=down&user=kiosk&sidebar=hidden`],
+  ['tablet-real-rooms-upstairs', 1097, 617, `?now=${evening}&sun=down&view=rooms&busy=1&sidebar=hidden`],
+  ['tablet-real-sheet-room', 1097, 617, `?now=${evening}&sun=down&view=rooms&busy=1&sidebar=hidden`, 'room'],
+  ['tablet-real-sheet-device', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden`, 'device'],
+  ['tablet-real-sheet-forecast', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden`, 'forecast'],
+  ['phone-sheet-batteries', 390, 844, `?now=${morning}&sun=up`, 'batteries'],
+  ['phone-sheet-forecast', 390, 844, `?now=${morning}&sun=up`, 'forecast'],
+  ['phone-sheet-event', 390, 844, `?now=${morning}&sun=up&sample=1`, 'event'],
+  ['phone-sheet-device', 390, 844, `?now=${morning}&sun=up`, 'device'],
+  ['phone-sheet-room', 390, 844, `?now=${morning}&sun=up&view=rooms&busy=1`, 'room'],
+  ['phone-sheet-camera', 390, 844, `?now=${morning}&sun=up&view=security`, 'camera'],
+  ['phone-climate', 390, 844, `?now=${evening}&sun=down&view=climate`],
   ['phone-morning-sample', 390, 844, `?now=${morning}&sun=up&sample=1`],
   ['phone-evening-live', 390, 844, `?now=${evening}&sun=down`],
 ];
@@ -35,18 +46,37 @@ const shots = [
 mkdirSync('shots', { recursive: true });
 const browser = await chromium.launch();
 const errors = [];
-for (const [name, w, h, qs] of shots) {
+// Open a detail sheet before the shot.
+const sheets = {
+  batteries: (p) => p.locator('button.chip', { hasText: 'batteries' }).click(),
+  forecast: (p) => p.locator('section.card.fc').click(),
+  event: (p) => p.locator('button.ev', { hasText: 'Swim lessons' }).click(),
+  camera: (p) => p.locator('button.cam').first().click(),
+  room: (p) => p.locator('section.room', { hasText: 'Living room' }).locator('button.rhead').click(),
+  device: async (p, page) => {
+    const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
+    await t.scrollIntoViewIfNeeded();
+    const b = await t.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(650);
+    await page.mouse.up();
+  },
+};
+
+for (const [name, w, h, qs, sheet] of shots) {
   const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
   await page.goto(base + qs, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(700);
+  if (sheet) { await sheets[sheet](page.locator('family-dash-panel'), page); await page.waitForTimeout(700); }
   const overflow = await page.evaluate(() => {
     const host = document.querySelector('family-dash-panel');
     return { scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, w: innerWidth, h: innerHeight, host: !!host };
   });
-  await page.screenshot({ path: `shots/${name}.png`, fullPage: !name.startsWith('phone') });
+  await page.screenshot({ path: `shots/${name}.png`, fullPage: !name.startsWith('phone') && !sheet });
   console.log(name, JSON.stringify(overflow));
   if (name.startsWith('tablet-real-now') && overflow.scrollH > overflow.h) errors.push(`${name}: Now scrolls at ${w}×${h}`);
   await page.close();

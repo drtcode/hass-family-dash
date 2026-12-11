@@ -80,8 +80,11 @@ with no restart.
 ## 3. Updating
 
 - **New releases:** within 6 hours of a release being signed, admins see **Update vX.Y.Z ready** on the
-  dashboard. Hold the button to install. HA checks the signature, the screen you're on reloads, and other screens
-  pick it up within 10 minutes. The tablet and other non-admin users never see the button.
+  dashboard. Hold the button to install. HA checks the signature and the screen you're on reloads. Every other screen
+  (the tablet too) notices the new version within 10 minutes and reloads itself after a minute without a
+  touch. The tablet and other non-admin users never see the button.
+- **Check sooner:** HA looks for releases every 6 hours. To look now: Developer tools → Actions →
+  `homeassistant.update_entity` with `sensor.family_dash_latest`.
 - **New devices** need nothing. The panel discovers lights, switches, thermostats, cameras, media, locks, leak
   sensors, calendars and people from Home Assistant's own areas and floors. Give a device a room in HA and it
   shows up in Rooms.

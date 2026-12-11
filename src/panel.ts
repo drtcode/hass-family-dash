@@ -4,7 +4,8 @@ import {
   mdiCctv, mdiFire, mdiHomeOutline, mdiLightbulb, mdiLightbulbOutline, mdiLock,
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiAccountChildOutline, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
-  mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus,
+  mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
+  mdiChevronRight, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Room } from './discover';
@@ -12,8 +13,11 @@ import { floorIcon } from './icons';
 import { arm as armExit } from './kiosk-guard';
 import { injectFonts } from './fonts';
 import './hold-button';
+import './modal';
+import { Gestures } from './gestures';
+import { isNewer, reloadTo, served } from './freshness';
 import {
-  air, alerts, calendarsAvailable, mediaKind, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
+  air, alerts, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
   tidySummary, weatherInfo, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { styles } from './styles';
@@ -21,6 +25,21 @@ import { clock, dayKey, dayLabel, dayOffset, hour24, longDate, shortHour, since,
 import type { CalEvent, Forecast, Hass } from './types';
 
 type View = 'now' | 'rooms' | 'climate' | 'security' | 'media';
+/** What the detail sheet shows: one at a time. */
+type Sheet =
+  | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
+  | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string };
+
+/** Idle limits (one clock: lastTouch). */
+const SHEET_IDLE_MS = 2 * 60_000;
+const RELOAD_IDLE_MS = 60_000;
+const FRESH_CHECK_MS = 10 * 60_000;
+/** Room cards show this many controls; the rest are one tap away. */
+const ROOM_TOGGLES = 4;
+/** Light colours offered in the details sheet: hue, saturation. */
+const SWATCHES: Array<[string, number, number]> = [
+  ['Red', 0, 85], ['Orange', 28, 90], ['Yellow', 50, 80], ['Green', 120, 70], ['Blue', 220, 80], ['Purple', 280, 70],
+];
 type Grade = 'day' | 'evening';
 
 /** Kid-safe users, matched without regard to case ("Kiosk" or "kiosk"). */
@@ -53,6 +72,16 @@ export class FamilyDashPanel extends LitElement {
   @state() private updating = '';
   @state() private phone = false;
   @state() private lastTouch = Date.now();
+  @state() private sheet: Sheet | null = null;
+  @state() private sliding: Record<string, number> = {};
+  @state() private showAll = false;
+  @state() private camLive = true;
+  private newer = '';
+  /** Real time of the last touch (the dev harness may freeze `now`). */
+  private lastReal = Date.now();
+  private opener?: HTMLElement;
+  private gest = new Gestures();
+  private slideSent: Record<string, number> = {};
   private swallowClick = false;
   private ro = new ResizeObserver(([e]) => { this.phone = e.contentRect.width <= 760; });
 
@@ -74,15 +103,18 @@ export class FamilyDashPanel extends LitElement {
     // Idle since boot, on the same clock as `now` (a frozen dev clock counts as long idle).
     this.lastTouch = this.now.getTime() - (t ? 86_400_000 : 0);
     this.timers.push(window.setInterval(tick, 5_000));
-    this.timers.push(window.setInterval(() => { if (this.view === 'security') this.camTick++; }, 10_000));
+    this.timers.push(window.setInterval(() => { if (this.view === 'security' || this.sheet?.kind === 'camera') this.camTick++; }, 10_000));
     this.timers.push(window.setInterval(() => this.loadEvents(), 15 * 60_000));
+    this.timers.push(window.setInterval(() => this.idleTick(), 5_000));
+    this.timers.push(window.setTimeout(() => this.checkFresh(), 5_000));
+    this.timers.push(window.setInterval(() => this.checkFresh(), FRESH_CHECK_MS));
     try { this.gradeOverride = (localStorage.getItem('family-dash-grade') as Grade | null) || null; } catch { /* private mode */ }
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this.ro.disconnect();
-    this.timers.forEach(clearInterval);
+    this.timers.forEach((t) => { clearInterval(t); clearTimeout(t); });
     this.timers = [];
     this.unsubs.forEach((u) => u().catch(() => {}));
     this.unsubs = [];
@@ -102,6 +134,7 @@ export class FamilyDashPanel extends LitElement {
       }
       if (dirty) this.pending = p;
     }
+    if (this.sheet && this.sleeping) this.sheet = null;
     const sun = this.hass.states['sun.sun']?.state;
     this.grade = this.gradeOverride ?? (sun === 'below_horizon' ? 'evening' : 'day');
   }
@@ -157,6 +190,7 @@ export class FamilyDashPanel extends LitElement {
     const frozen = (window as any).__DASH_NOW__ as string | undefined;
     this.now = frozen ? new Date(frozen) : new Date();
     this.lastTouch = this.now.getTime(); // same clock as `now`
+    this.lastReal = Date.now();
     if (wasAsleep) { e.stopPropagation(); e.preventDefault(); this.swallowClick = true; } // the waking tap presses nothing
   };
 
@@ -202,6 +236,63 @@ export class FamilyDashPanel extends LitElement {
     }, 900);
   }
 
+  // ---------- idle, sheets, freshness ----------
+
+  /** The idle clock, every 5 s: close a forgotten sheet; reload to a newer install. */
+  private idleTick() {
+    const idle = Date.now() - this.lastReal;
+    if (this.sheet && idle > SHEET_IDLE_MS) this.closeSheet();
+    const quiet = (window as any).__DASH_IDLE_MS__ ?? RELOAD_IDLE_MS; // dev harness can shorten it
+    if (this.newer && idle > quiet && !this.sheet && !this.updating) reloadTo(this.newer);
+  }
+
+  /** Is a newer release installed on the server than the one running here? */
+  private async checkFresh() {
+    if (/-dev$/.test(__DASH_VERSION__) && !(window as any).__DASH_SERVED__) return;
+    const url = import.meta.url.split('?')[0]; // this file: /local/family-dash/dash.js
+    const v = await served(url);
+    const running = (window as any).__DASH_RUNNING__ ?? __DASH_VERSION__; // dev harness
+    if (v && isNewer(v, running)) { this.newer = v; this.idleTick(); }
+  }
+
+  private openSheet(s: Sheet, e?: Event) {
+    this.opener = (e?.currentTarget as HTMLElement | undefined) ?? undefined;
+    this.showAll = false;
+    this.camLive = true;
+    this.sheet = s;
+  }
+
+  private closeSheet = () => {
+    this.sheet = null;
+    const o = this.opener;
+    this.opener = undefined;
+    if (o?.isConnected) requestAnimationFrame(() => o.focus());
+  };
+
+  private go(v: View) { this.view = v; this.sheet = null; }
+
+  /** Dimming by slide: show the level at once, send at most ~4 a second, and always the last. */
+  private dim(entity: string, pct: number, final: boolean) {
+    this.sliding = { ...this.sliding, [entity]: pct };
+    const send = () => {
+      this.slideSent[entity] = Date.now();
+      this.pending = { ...this.pending, [entity]: pct > 0 ? 'on' : 'off' };
+      if (pct > 0) this.call('light', 'turn_on', entity, { brightness_pct: pct });
+      else this.call('light', 'turn_off', entity);
+    };
+    if (final) {
+      send();
+      window.setTimeout(() => { const s = { ...this.sliding }; delete s[entity]; this.sliding = s; }, 1_500);
+      window.setTimeout(() => { if (this.pending[entity]) { const p = { ...this.pending }; delete p[entity]; this.pending = p; } }, 6_000);
+    } else if (Date.now() - (this.slideSent[entity] ?? 0) > 250) send();
+  }
+
+  private setMode(c: ClimateVM, mode: string) {
+    this.pending = { ...this.pending, [c.entity]: mode };
+    this.call('climate', 'set_hvac_mode', c.entity, { hvac_mode: mode });
+    window.setTimeout(() => { if (this.pending[c.entity]) { const p = { ...this.pending }; delete p[c.entity]; this.pending = p; } }, 6_000);
+  }
+
   private grownUp = () => { this.grownUntil = Date.now() + config.grownUpSeconds * 1000; this.now = new Date(); };
 
   /**
@@ -239,7 +330,7 @@ export class FamilyDashPanel extends LitElement {
     ];
     return html`<div class="shell">
       <nav class="rail" aria-label="Sections">
-        ${nav.map(([v, label, ic]) => html`<button aria-current=${this.view === v ? 'page' : 'false'} @click=${() => { this.view = v; }}>${icon(ic)}${label}</button>`)}
+        ${nav.map(([v, label, ic]) => html`<button aria-current=${this.view === v ? 'page' : 'false'} @click=${() => this.go(v)}>${icon(ic)}${label}</button>`)}
         <span class="spacer"></span>
         <button class="grade" @click=${this.cycleGrade} aria-label=${this.grade === 'day' ? 'Switch to evening colours' : 'Switch to day colours'}>
           ${icon(this.grade === 'day' ? mdiWeatherNight : mdiWeatherSunny)}${this.grade === 'day' ? 'Dim' : 'Bright'}
@@ -251,6 +342,7 @@ export class FamilyDashPanel extends LitElement {
         ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
       </main>
       ${this.sleeping ? this.renderNight() : nothing}
+      ${this.renderSheet()}
     </div>`;
   }
 
@@ -338,7 +430,10 @@ export class FamilyDashPanel extends LitElement {
     if (this.error) list.unshift({ id: 'err', level: 'alert', icon: mdiLightbulbOutline, title: this.error, detail: 'Try again in a moment' });
     if (!list.length) return html`<div class="allclear" role="status"><i></i>All clear: doors, water and batteries are fine.</div>`;
     return html`<div class="strip" role="status">
-      ${list.slice(0, 3).map((a) => html`<div class="chip ${a.level}">
+      ${list.slice(0, 3).map((a) => a.id === 'batteries'
+        ? html`<button class="chip ${a.level} more" @click=${(e: Event) => this.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
+            ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`
+        : html`<div class="chip ${a.level}">
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
         ${a.action ? html`<hold-button label=${a.action.label} @confirm=${() => (a.id === 'update' ? this.applyUpdate(a.action!.entity) : this.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
       </div>`)}
@@ -365,12 +460,12 @@ export class FamilyDashPanel extends LitElement {
       const past = !e.allDay && e.end.getTime() < this.now.getTime();
       const t = clock(e.start, tz);
       const mins = Math.round((e.start.getTime() - this.now.getTime()) / 60_000);
-      return html`<div class="ev ${past ? 'past' : ''}">
+      return html`<button class="ev ${past ? 'past' : ''}" @click=${(ev: Event) => this.openSheet({ kind: 'event', ev: e }, ev)}>
         ${e.allDay ? html`<div class="when allday">All day</div>` : html`<div class="when num">${t.time}<small>${t.ampm}</small></div>`}
         <div class="what"><b>${tidySummary(e.summary)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
         ${e === next && mins <= 180 ? html`<span class="pill">In ${mins} min</span>` : nothing}
         <span class="dot" style="background:${color(e.calendar)}"></span>
-      </div>`;
+      </button>`;
     };
 
     let lastDay = '';
@@ -405,8 +500,10 @@ export class FamilyDashPanel extends LitElement {
   private renderForecast(): TemplateResult {
     const tz = this.hass!.config.time_zone;
     const hrs = (this.hourly ?? []).filter((f) => Date.parse(f.datetime) > this.now.getTime() - 30 * 60_000).slice(0, 8);
-    return html`<section class="card fc" aria-labelledby="fc">
-      <div class="hd"><h2 id="fc">Next hours</h2></div>
+    const more = (this.hourly?.length ?? 0) > hrs.length || (this.daily?.length ?? 0) > 1;
+    return html`<section class="card fc ${more ? 'link' : ''}" aria-labelledby="fc" @click=${more ? (e: Event) => this.openSheet({ kind: 'forecast' }, e) : nothing}
+      role=${more ? 'button' : nothing} tabindex=${more ? '0' : nothing} @keydown=${more ? (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openSheet({ kind: 'forecast' }, e); } } : nothing}>
+      <div class="hd"><h2 id="fc">Next hours</h2>${more ? html`<span>${icon(mdiChevronRight, 'i chev')}</span>` : nothing}</div>
       ${this.hourly === null ? html`<div class="hours" style="min-height:76px"></div>`
         : hrs.length ? html`<div class="hours">${hrs.map((f) => {
           const d = new Date(f.datetime);
@@ -466,12 +563,22 @@ export class FamilyDashPanel extends LitElement {
     if (t.unavailable) return html`<div class="tile off-line" title="Offline">${icon(off)}<span>${name}<small>Offline</small></span></div>`;
     const on = (this.pending[id] ?? (t.on ? 'on' : 'off')) === 'on';
     const locked = d !== 'light' && this.kidSafe;
-    return html`<button class="tile light ${on ? 'on' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked}
-      @click=${() => this.toggle(id, on)}>${icon(on ? onIc : off)}<span>${name}${locked ? html`<small>Grown-up</small>`
-        : on && t.brightness != null && !this.pending[id] ? html`<small class="num">${t.brightness}%</small>` : nothing}</span></button>`;
+    const caps = d === 'light' ? lightCaps(this.hass!.states[id]) : undefined;
+    const lvl = this.sliding[id];
+    const pct = lvl ?? (on ? t.brightness : undefined);
+    const gesture = {
+      long: () => this.openSheet({ kind: 'device', id, name }),
+      slide: caps?.dimmable ? { start: on ? t.brightness ?? 100 : 0, change: (p: number, final: boolean) => this.dim(id, p, final) } : undefined,
+    };
+    return html`<button class="tile light ${on || (lvl ?? 0) > 0 ? 'on' : ''} ${lvl != null ? 'sliding' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked}
+      style=${lvl != null ? `--lvl:${lvl}%` : ''}
+      @pointerdown=${(e: PointerEvent) => this.gest.down(e, gesture)} @contextmenu=${(e: Event) => e.preventDefault()}
+      @click=${() => { if (!this.gest.consumed()) this.toggle(id, on); }}>${icon(on || (lvl ?? 0) > 0 ? onIc : off)}<span>${name}${locked ? html`<small>Grown-up</small>`
+        : pct != null && (lvl != null || (on && !this.pending[id])) ? html`<small class="num">${pct}%</small>` : nothing}</span></button>`;
   }
 
-  private renderRoom(r: Room): TemplateResult {
+  /** A room: on the card, the first few controls (equal-size cards); in its sheet, everything. */
+  private renderRoom(r: Room, full = false): TemplateResult {
     const h = this.hass!;
     const c = r.climate ? climateVM(h, r.climate, r.name) : undefined;
     const temp = c && !c.unavailable ? c.current : r.temperature ? round(Number(h.states[r.temperature]?.state)) : null;
@@ -479,21 +586,30 @@ export class FamilyDashPanel extends LitElement {
     const aq = [r.pm25 ? air(h.states[r.pm25], 'pm25') : null, r.voc ? air(h.states[r.voc], 'voc') : null].filter((a): a is AirVM => !!a);
     const wet = r.leaks.filter((l) => h.states[l.entity]?.state === 'on');
     const playing = r.media.filter((m) => ['playing', 'paused', 'on'].includes(h.states[m.entity]?.state ?? ''));
-    return html`<section class="card room" aria-label=${r.name}>
-      <div class="hd"><h2>${r.name}</h2>
-        <span class="rt num">${c?.heating ? icon(mdiFire, 'i flame') : nothing}${temp != null ? `${temp}°` : ''}${hum != null ? html`<em class="hum">${icon(mdiWaterPercent)}${hum}%</em>` : nothing}${aq.map((a) => html`<em class="aq" aria-label=${`${a.kind === 'pm25' ? 'Fine particles (PM2.5)' : 'Volatile organic compounds'} ${a.value} ${a.unit}${a.high ? ', high' : ''}`}>${icon(a.kind === 'pm25' ? mdiBlur : mdiMolecule)}${a.value}${a.high ? html`<small>High</small>` : nothing}</em>`)}</span>
-      </div>
+    const media = r.media.filter((m) => !isUnavailable(h.states[m.entity])).sort((a, b) => Number(playing.includes(b)) - Number(playing.includes(a)));
+    const toggles = full ? r.toggles : r.toggles.slice(0, ROOM_TOGGLES);
+    // Room for "+N more" on an equal-size card: no media line when controls are cut.
+    const shownMedia = full ? media : media.slice(0, r.toggles.length > ROOM_TOGGLES ? 0 : toggles.length > 2 ? 1 : 2);
+    const hidden = r.toggles.length - toggles.length + media.length - shownMedia.length;
+    const readings = html`<span class="rt num">${c?.heating ? icon(mdiFire, 'i flame') : nothing}${temp != null ? `${temp}°` : ''}${hum != null ? html`<em class="hum">${icon(mdiWaterPercent)}${hum}%</em>` : nothing}${aq.map((a) => html`<em class="aq" aria-label=${`${a.kind === 'pm25' ? 'Fine particles (PM2.5)' : 'Volatile organic compounds'} ${a.value} ${a.unit}${a.high ? ', high' : ''}`}>${icon(a.kind === 'pm25' ? mdiBlur : mdiMolecule)}${a.value}${a.high ? html`<small>High</small>` : nothing}</em>`)}</span>`;
+    const open = (e: Event) => this.openSheet({ kind: 'room', area: r.area }, e);
+    const body = html`
       ${wet.length ? html`<p class="rwarn">${icon(mdiWater)}Water detected</p>` : nothing}
-      ${r.toggles.length || r.media.some((m) => !isUnavailable(h.states[m.entity])) ? nothing : r.leaks.filter((l) => !wet.includes(l)).map((l) =>
+      ${!full && (r.toggles.length || media.length) ? nothing : r.leaks.filter((l) => !wet.includes(l)).map((l) =>
         html`<p class="rmedia">${icon(mdiWater)}<span><b>${l.name}</b> · ${isUnavailable(h.states[l.entity]) ? 'Offline' : 'Dry'}</span></p>`)}
-      ${r.toggles.length ? html`<div class="rtog">${r.toggles.map((t) => this.renderToggle(t.entity, t.name))}</div>` : nothing}
-      ${r.media.filter((m) => !isUnavailable(h.states[m.entity])).map((m) => {
+      ${toggles.length ? html`<div class="rtog ${full ? 'full' : ''}">${toggles.map((t) => this.renderToggle(t.entity, t.name))}</div>` : nothing}
+      ${shownMedia.map((m) => {
         const e = h.states[m.entity];
         const live = playing.includes(m);
         const what = live ? e.attributes.media_title ?? (e.state === 'on' ? 'On' : e.state === 'paused' ? 'Paused' : 'Playing') : e.state === 'idle' ? 'Idle' : 'Off';
-        return html`<p class="rmedia ${live ? 'live' : ''}">${icon(/tv|projector|display/i.test(m.name) ? mdiTelevision : mdiSpeaker)}<span><b>${m.name}</b> · ${what}</span></p>`;
+        return html`<p class="rmedia ${live ? 'live' : ''}">${icon(mediaKind(e, m.name) === 'device' ? mdiTelevision : mdiSpeaker)}<span><b>${m.name}</b> · ${what}</span></p>`;
       })}
-      ${!r.toggles.length && !r.media.length && c && !c.unavailable ? html`<p class="muted rnote">${c.off ? 'Heat off' : c.target != null ? `Set to ${c.target}°` : ''}</p>` : nothing}
+      ${(full || (!r.toggles.length && !media.length)) && c && !c.unavailable ? html`<p class="muted rnote">${c.off ? 'Heat off' : c.target != null ? `Set to ${c.target}°` : ''}</p>` : nothing}`;
+    if (full) return html`<div class="roomsheet"><div class="rsum">${readings}</div>${body}</div>`;
+    return html`<section class="card room" aria-label=${r.name}>
+      <button class="hd rhead" @click=${open} aria-label=${`${r.name}: everything in the room`}><h2>${r.name}</h2>${readings}</button>
+      ${body}
+      ${hidden > 0 ? html`<button class="rmore" @click=${open}>+${hidden} more${icon(mdiChevronRight, 'i chev')}</button>` : nothing}
     </section>`;
   }
 
@@ -519,11 +635,17 @@ export class FamilyDashPanel extends LitElement {
       <div class="cgrid">
         ${list.map((c) => {
           const target = this.targets[c.entity] ?? c.target;
+          const mode = this.pending[c.entity] ?? c.mode;
+          const off = mode === 'off';
           return html`<section class="card cc" aria-label=${c.name}>
             <h2>${c.name}</h2>
             <div class="now num">${c.current}°</div>
-            <div class="st">${c.unavailable ? 'Offline' : c.off ? 'Off' : html`${icon(mdiFire, `i flame ${c.heating ? '' : 'idle'}`)}${c.heating ? 'Heating' : 'Holding'}`}</div>
-            ${c.unavailable || c.off || target == null ? nothing : html`<div class="stepper">
+            <div class="st">${c.unavailable ? 'Offline' : off ? 'Off' : html`${icon(mdiFire, `i flame ${c.heating ? '' : 'idle'}`)}${c.heating ? 'Heating' : 'Holding'}`}</div>
+            ${!c.unavailable && c.modes.length > 1 ? html`<div class="modes" role="radiogroup" aria-label=${`${c.name} mode`}>
+              ${c.modes.map((m) => html`<button role="radio" aria-checked=${m === mode ? 'true' : 'false'} ?disabled=${locked}
+                @click=${() => { if (m !== mode) this.setMode(c, m); }}>${MODE_LABEL[m] ?? m}</button>`)}
+            </div>` : nothing}
+            ${c.unavailable || off || target == null ? nothing : html`<div class="stepper">
               <button aria-label=${`Lower ${c.name}`} ?disabled=${locked || target <= c.min} @click=${() => this.nudge(c, -1)}>${icon(mdiMinus)}</button>
               <b class="num">${target}°<small>${locked ? 'Locked' : this.targets[c.entity] != null ? 'Setting…' : 'Target'}</small></b>
               <button aria-label=${`Raise ${c.name}`} ?disabled=${locked || target >= c.max} @click=${() => this.nudge(c, 1)}>${icon(mdiPlus)}</button>
@@ -531,6 +653,152 @@ export class FamilyDashPanel extends LitElement {
           </section>`;
         })}
       </div>`;
+  }
+
+  // ---------- detail sheets ----------
+
+  private renderSheet(): TemplateResult | typeof nothing {
+    const s = this.sheet;
+    if (!s || !this.hass) return nothing;
+    let label = '';
+    let body: TemplateResult = html``;
+    switch (s.kind) {
+      case 'batteries': label = 'Batteries'; body = this.sheetBatteries(); break;
+      case 'forecast': label = 'Forecast'; body = this.sheetForecast(); break;
+      case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
+      case 'event': label = tidySummary(s.ev.summary); body = this.sheetEvent(s.ev); break;
+      case 'device': label = s.name; body = this.sheetDevice(s.id, s.name); break;
+      case 'room': {
+        const r = house(this.hass).floors.flatMap((f) => f.rooms).find((x) => x.area === s.area);
+        if (!r) return nothing;
+        label = r.name; body = this.renderRoom(r, true); break;
+      }
+    }
+    return html`<dash-modal open label=${label} @close=${this.closeSheet}>${body}</dash-modal>`;
+  }
+
+  private sheetBatteries(): TemplateResult {
+    const list = batteries(this.hass!);
+    const low = list.filter((b) => b.low);
+    const rest = list.filter((b) => !b.low);
+    const row = (b: (typeof list)[number]) => html`<div class="brow ${b.low ? 'low' : ''}">
+      ${icon(mdiBatteryOutline)}<span class="bn"><b>${b.name}</b>${b.room ? html`<small>${b.room}</small>` : nothing}</span>
+      <span class="bar" aria-hidden="true"><i style="width:${Math.max(3, b.level)}%"></i></span><b class="num bl">${b.level}%</b></div>`;
+    return html`<div class="sheet-list">
+      ${low.length ? low.map(row) : html`<p class="muted">No batteries are low.</p>`}
+      ${rest.length ? html`<details class="others"><summary>Others (${rest.length})</summary>${rest.map(row)}</details>` : nothing}
+    </div>`;
+  }
+
+  private sheetForecast(): TemplateResult {
+    const tz = this.hass!.config.time_zone;
+    const hrs = (this.hourly ?? []).filter((f) => Date.parse(f.datetime) > this.now.getTime() - 30 * 60_000).slice(0, 24);
+    const days = (this.daily ?? []).slice(0, 7);
+    return html`
+      ${hrs.length ? html`<h3 class="sh">Next 24 hours</h3><div class="hours24">${hrs.map((f) => {
+        const d = new Date(f.datetime);
+        const hr = hour24(d, tz);
+        const wi = weatherInfo(f.condition, hr < 7 || hr >= 17);
+        return html`<div><span>${shortHour(d, tz)}</span>${icon(wi.icon)}<b class="num">${round(f.temperature)}°</b>
+          ${f.precipitation_probability != null ? html`<small class="num">${icon(mdiWaterOutline, 'i tiny')}${round(f.precipitation_probability)}%</small>`
+            : f.precipitation ? html`<small class="num">${icon(mdiWaterOutline, 'i tiny')}${f.precipitation}</small>` : nothing}
+          ${f.wind_speed != null ? html`<small class="num">${icon(mdiWeatherWindy, 'i tiny')}${round(f.wind_speed)}</small>` : nothing}</div>`;
+      })}</div>` : nothing}
+      ${days.length ? html`<h3 class="sh">This week</h3><div class="days">${days.map((f) => {
+        const d = new Date(f.datetime);
+        const wi = weatherInfo(f.condition);
+        return html`<div class="drow"><b>${dayLabel(d, this.now, tz)}</b>${icon(wi.icon)}<span class="muted dl">${wi.label}</span>
+          <span class="num hl"><b>${round(f.temperature)}°</b> <span class="muted">${round(f.templow)}°</span></span>
+          <span class="num muted pp">${f.precipitation_probability != null ? `${round(f.precipitation_probability)}%` : f.precipitation ? `${f.precipitation} mm` : ''}</span></div>`;
+      })}</div>` : nothing}`;
+  }
+
+  /** Live MJPEG from Home Assistant's camera proxy; a refreshing snapshot if the stream fails. */
+  private sheetCamera(id: string, name: string): TemplateResult {
+    const e = this.hass!.states[id];
+    const token = e?.attributes.access_token as string | undefined; // read fresh at every open; never logged
+    const pic = e?.attributes.entity_picture as string | undefined;
+    const live = this.camLive && token;
+    return html`<div class="camsheet">
+      ${live ? html`<img alt=${`${name} camera, live`} src=${`/api/camera_proxy_stream/${id}?token=${encodeURIComponent(token!)}`} @error=${() => { this.camLive = false; }}>`
+        : pic ? html`<img alt=${`${name} camera`} src=${`${pic}${pic.includes('?') ? '&' : '?'}t=${this.camTick}`} @error=${(ev: Event) => { (ev.target as HTMLElement).style.visibility = 'hidden'; }}>` : nothing}
+      ${live ? nothing : html`<p class="muted note">Live view unavailable: showing a snapshot every 10 seconds.</p>`}
+    </div>`;
+  }
+
+  private sheetEvent(ev: CalEvent): TemplateResult {
+    const h = this.hass!;
+    const tz = h.config.time_zone;
+    const cal = house(h).calendars.find((c) => c.entity === ev.calendar);
+    const day = (d: Date) => `${dayLabel(d, this.now, tz)}, ${longDate(d, tz)}`.replace(/^(Today|Tomorrow), (.*)$/, '$1 · $2');
+    const t = (d: Date) => { const c = clock(d, tz); return `${c.time} ${c.ampm}`; };
+    const lastDay = new Date(ev.end.getTime() - (ev.allDay ? 1 : 0));
+    const sameDay = dayKey(ev.start, tz) === dayKey(lastDay, tz);
+    const when = ev.allDay ? (sameDay ? `${day(ev.start)} · All day` : `${day(ev.start)} to ${day(lastDay)}`)
+      : sameDay ? `${day(ev.start)} · ${t(ev.start)} to ${t(ev.end)}` : `${day(ev.start)} ${t(ev.start)} to ${day(ev.end)} ${t(ev.end)}`;
+    return html`<div class="evsheet">
+      <p class="erow">${icon(mdiCalendarOutline)}<span>${when}</span></p>
+      ${cal ? html`<p class="erow"><span class="dot" style="background:${cal.color}"></span><span>${cal.label}</span></p>` : nothing}
+      ${ev.location ? html`<p class="erow">${icon(mdiMapMarkerOutline)}<span>${ev.location}</span></p>` : nothing}
+      ${ev.description ? html`<p class="edesc">${ev.description}</p>` : nothing}
+    </div>`;
+  }
+
+  private sheetDevice(id: string, name: string): TemplateResult {
+    const h = this.hass!;
+    const e = h.states[id];
+    const d = id.split('.')[0];
+    const vm = deviceDetails(h, id, name);
+    const locked = d !== 'light' && this.kidSafe;
+    const caps = d === 'light' ? lightCaps(e) : undefined;
+    const on = (this.pending[id] ?? e?.state) === 'on';
+    const t = toggleVM(h, id, name);
+    const level = this.sliding[id] ?? (on ? t.brightness ?? 100 : 0);
+    const list = this.showAll ? vm.readings : vm.readings.slice(0, 12);
+    return html`<div class="devsheet">
+      ${vm.room ? html`<p class="muted">${vm.room}</p>` : nothing}
+      <div class="devctl">${isUnavailable(e) ? html`<p class="muted">Offline</p>` : html`
+        <div class="grid3">${this.renderToggle(id, name)}</div>
+        ${caps?.dimmable ? html`<label class="slider"><span>Brightness <b class="num">${level}%</b></span>
+          <input type="range" min="0" max="100" step="1" .value=${String(level)} aria-label=${`${name} brightness`}
+            @input=${(ev: Event) => this.dim(id, Number((ev.target as HTMLInputElement).value), false)}
+            @change=${(ev: Event) => this.dim(id, Number((ev.target as HTMLInputElement).value), true)}></label>` : nothing}
+        ${caps?.temp ? html`<label class="slider warmth"><span>Colour temperature <b class="num">${caps.temp.now ?? '–'} K</b></span>
+          <input type="range" min=${caps.temp.min} max=${caps.temp.max} step="50" .value=${String(caps.temp.now ?? caps.temp.min)} aria-label=${`${name} colour temperature`}
+            @change=${(ev: Event) => this.call('light', 'turn_on', id, { color_temp_kelvin: Number((ev.target as HTMLInputElement).value) })}></label>
+          <div class="presets">${([['Warm', 2700], ['Neutral', 4000], ['Cool', 6000]] as Array<[string, number]>).map(([n, k]) => html`<button class="tile"
+            @click=${() => this.call('light', 'turn_on', id, { color_temp_kelvin: Math.min(caps.temp!.max, Math.max(caps.temp!.min, k)) })}>${n}</button>`)}</div>` : nothing}
+        ${caps?.color ? html`<div class="swatches">${SWATCHES.map(([n, hue, sat]) => html`<button class="sw" aria-label=${n} style="background:hsl(${hue} ${sat}% 55%)"
+          @click=${() => this.call('light', 'turn_on', id, { hs_color: [hue, sat] })}></button>`)}</div>` : nothing}
+        ${d === 'media_player' ? this.mediaControls(id, name, locked) : nothing}`}
+      </div>
+      ${list.length ? html`<h3 class="sh">Readings</h3><dl class="facts readings">${list.map((r) => html`<div><dt>${r.name}</dt><dd class="num">${r.value}</dd></div>`)}</dl>
+        ${vm.readings.length > 12 && !this.showAll ? html`<button class="tile showall" @click=${() => { this.showAll = true; }}>Show all ${vm.readings.length}</button>` : nothing}` : nothing}
+    </div>`;
+  }
+
+  /** Sources for a screen or speaker (transport and volume live on the Media cards). */
+  private mediaControls(id: string, _name: string, _locked: boolean): TemplateResult {
+    const e = this.hass!.states[id];
+    const list = (e?.attributes.source_list as string[] | undefined) ?? [];
+    const m = media(this.hass!).find((x) => x.entity === id);
+    const t = m && m.active ? this.transport(m) : nothing;
+    if (!list.length) return html`${t}`;
+    return html`${t}<h3 class="sh">Source</h3><div class="presets">${list.slice(0, 9).map((src) => html`<button class="tile ${e.attributes.source === src ? 'on' : ''}"
+      @click=${() => this.call('media_player', 'select_source', id, { source: src })}>${src}</button>`)}</div>`;
+  }
+
+  private transport(m: MediaVM): TemplateResult {
+    return html`<div class="mctl">
+          ${m.can.prev ? html`<button aria-label="Previous" @click=${() => this.call('media_player', 'media_previous_track', m.entity)}>${icon(mdiSkipPrevious)}</button>` : nothing}
+          ${m.can.playPause ? html`<button class="pp" aria-label=${m.playing ? 'Pause' : 'Play'} @click=${() => this.call('media_player', 'media_play_pause', m.entity)}>${icon(m.playing ? mdiPause : mdiPlay)}</button>` : nothing}
+          ${m.can.next ? html`<button aria-label="Next" @click=${() => this.call('media_player', 'media_next_track', m.entity)}>${icon(mdiSkipNext)}</button>` : nothing}
+          <span class="spacer"></span>
+          ${m.can.volume ? html`<button aria-label=${`Quieter, ${m.volume}%`} @click=${() => this.vol(m, -1)}>${icon(mdiVolumeMinus)}</button>
+            <span class="num vol">${icon(mdiVolumeHigh)}${m.volume}%</span>
+            <button aria-label="Louder" @click=${() => this.vol(m, 1)}>${icon(mdiVolumePlus)}</button>` : nothing}
+          ${m.can.off ? html`<button aria-label=${`Turn off ${m.name}`} @click=${() => this.call('media_player', 'turn_off', m.entity)}>${icon(mdiPower)}</button>` : nothing}
+        </div>`;
   }
 
   private vol(m: MediaVM, dir: 1 | -1) {
@@ -546,22 +814,14 @@ export class FamilyDashPanel extends LitElement {
     const isTv = (m: MediaVM) => kindOf(m) === 'device';
     return html`<div class="page-h"><h1>Media</h1><span class="muted">${active.length ? `${active.length} playing` : 'Nothing playing'}</span></div>
       ${active.length ? html`<div class="mgrid">${active.map((m) => html`<section class="card mcard" aria-label=${m.name}>
-        <div class="art" style=${m.picture ? `background-image:url('${m.picture}')` : ''}>${m.picture ? nothing : icon(isTv(m) ? mdiTelevision : mdiSpeaker)}</div>
+        <button class="art" aria-label=${`${m.name}: details`} style=${m.picture ? `background-image:url('${m.picture}')` : ''}
+          @click=${(e: Event) => this.openSheet({ kind: 'device', id: m.entity, name: m.name }, e)}>${m.picture ? nothing : icon(isTv(m) ? mdiTelevision : mdiSpeaker)}</button>
         <div class="minfo">
           <span class="muted">${m.name}${m.app ? ` · ${m.app}` : ''}</span>
           <b>${m.title ?? (m.state === 'on' ? 'On' : m.state)}</b>
           ${m.artist && m.artist !== m.app ? html`<span class="muted">${m.artist}</span>` : nothing}
         </div>
-        <div class="mctl">
-          ${m.can.prev ? html`<button aria-label="Previous" @click=${() => this.call('media_player', 'media_previous_track', m.entity)}>${icon(mdiSkipPrevious)}</button>` : nothing}
-          ${m.can.playPause ? html`<button class="pp" aria-label=${m.playing ? 'Pause' : 'Play'} @click=${() => this.call('media_player', 'media_play_pause', m.entity)}>${icon(m.playing ? mdiPause : mdiPlay)}</button>` : nothing}
-          ${m.can.next ? html`<button aria-label="Next" @click=${() => this.call('media_player', 'media_next_track', m.entity)}>${icon(mdiSkipNext)}</button>` : nothing}
-          <span class="spacer"></span>
-          ${m.can.volume ? html`<button aria-label=${`Quieter, ${m.volume}%`} @click=${() => this.vol(m, -1)}>${icon(mdiVolumeMinus)}</button>
-            <span class="num vol">${icon(mdiVolumeHigh)}${m.volume}%</span>
-            <button aria-label="Louder" @click=${() => this.vol(m, 1)}>${icon(mdiVolumePlus)}</button>` : nothing}
-          ${m.can.off ? html`<button aria-label=${`Turn off ${m.name}`} @click=${() => this.call('media_player', 'turn_off', m.entity)}>${icon(mdiPower)}</button>` : nothing}
-        </div>
+        ${this.transport(m)}
       </section>`)}</div>` : nothing}
       ${(['device', 'speaker', 'group'] as MediaKind[]).map((k) => {
         const group = rest.filter((m) => kindOf(m) === k);
@@ -623,10 +883,11 @@ export class FamilyDashPanel extends LitElement {
               const e = h.states[c.entity];
               const motion = !!c.motion && h.states[c.motion]?.state === 'on';
               const pic = e?.attributes.entity_picture as string | undefined;
-              return html`<div class="cam">
-                ${pic && !isUnavailable(e) ? html`<img alt=${`${c.name} camera`} src=${`${pic}${pic.includes('?') ? '&' : '?'}t=${this.camTick}`} loading="lazy" @error=${(ev: Event) => { (ev.target as HTMLElement).style.display = 'none'; }}>` : nothing}
+              return html`<button class="cam" aria-label=${`${c.name} camera: open live view`} ?disabled=${isUnavailable(e)}
+                @click=${(ev: Event) => this.openSheet({ kind: 'camera', id: c.entity, name: c.name }, ev)}>
+                ${pic && !isUnavailable(e) ? html`<img alt="" src=${`${pic}${pic.includes('?') ? '&' : '?'}t=${this.camTick}`} loading="lazy" @error=${(ev: Event) => { (ev.target as HTMLElement).style.display = 'none'; }}>` : nothing}
                 <span class="lbl">${c.name}</span>${motion ? html`<span class="mo">Motion</span>` : nothing}
-              </div>`;
+              </button>`;
             })}
           </div>
         </section>

@@ -47,6 +47,9 @@ export interface Forecast {
   temperature: number;
   templow?: number;
   precipitation_probability?: number;
+  precipitation?: number;
+  wind_speed?: number;
+  humidity?: number;
 }
 
 export interface CalEvent {
@@ -56,4 +59,7 @@ export interface CalEvent {
   end: Date;
   allDay: boolean;
   location?: string;
+  description?: string;
+  uid?: string;
+  recurrenceId?: string;
 }

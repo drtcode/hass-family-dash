@@ -217,6 +217,122 @@ for (const [qs, label] of [['?sun=up&config=0', 'no settings'], ['?sun=up&rooms=
   await m.page.close();
 }
 
+// 14. Gestures on light tiles: slide dims, a still press opens details, a vertical move does nothing
+for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
+  const tag = `${vp.width}`;
+  const { page, calls } = await open('?sun=up', vp);
+  const p = panel(page);
+  const lamp = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
+  const b = await lamp.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) { await page.mouse.move(b.x + b.width / 2 - i * 10, b.y + b.height / 2); await page.waitForTimeout(40); }
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  check(`${tag}: slide dims (brightness_pct)`, calls.some((c) => c.includes('light turn_on') && c.includes('brightness_pct')), calls.at(-1));
+  check(`${tag}: slide does not also toggle`, !calls.some((c) => c.includes('light turn_off')), calls.join(' | '));
+  calls.length = 0;
+  const cab = p.locator('.lights-grid button.tile', { hasText: 'Laundry cabinets' });
+  await hold(page, cab, 650);
+  check(`${tag}: 0.6 s press opens details`, await p.locator('dash-modal').count() === 1);
+  check(`${tag}: long press does not toggle`, calls.length === 0, calls.join(' | '));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  check(`${tag}: Esc closes the sheet`, await p.locator('dash-modal').count() === 0);
+  const c2 = await cab.boundingBox();
+  await page.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c2.x + c2.width / 2, c2.y + c2.height / 2 + 30, { steps: 4 });
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  check(`${tag}: vertical move fires nothing`, calls.length === 0 && await p.locator('dash-modal').count() === 0, calls.join(' | '));
+  await page.close();
+}
+
+// 15. Detail sheets
+{
+  const { page } = await open('?sun=up&sample=1');
+  const p = panel(page);
+  const chip = p.locator('button.chip', { hasText: 'batteries low' });
+  await chip.click();
+  await page.waitForTimeout(300);
+  check('Batteries sheet lists the low ones', await p.locator('dash-modal .brow.low').count() >= 2);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  check('Focus returns to the chip', await chip.evaluate((el) => el.getRootNode().activeElement === el));
+  await p.locator('section.card.fc').click();
+  await page.waitForTimeout(300);
+  check('Forecast sheet: 24 hours and the week', await p.locator('dash-modal .hours24 > div').count() >= 12 && await p.locator('dash-modal .drow').count() >= 3);
+  await page.mouse.click(5, 5); // the backdrop
+  await page.waitForTimeout(300);
+  check('Backdrop closes the sheet', await p.locator('dash-modal').count() === 0);
+  await p.locator('button.ev', { hasText: 'Swim lessons' }).click();
+  await page.waitForTimeout(300);
+  check('Event sheet shows the description', (await p.locator('dash-modal').textContent()).includes('Bring goggles'));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&view=security');
+  const p = panel(page);
+  await p.locator('button.cam').first().click();
+  await page.waitForTimeout(800);
+  check('Camera sheet opens (live, or a snapshot with a note)', await p.locator('dash-modal .camsheet').count() === 1);
+  await p.getByRole('button', { name: 'Close' }).click();
+  await page.waitForTimeout(300);
+  check('Close button closes the sheet', await p.locator('dash-modal').count() === 0);
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&view=rooms', { width: 1097, height: 617 });
+  const p = panel(page);
+  await p.getByRole('tab', { name: /Upstairs/ }).click();
+  const heights = await p.locator('section.room').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().height)))]);
+  check('Room cards are all one size', heights.length === 1, heights.join(','));
+  const card = p.locator('section.room').filter({ has: page.locator('button.tile') }).first();
+  const onCard = await card.locator('button.tile, .tile.off-line').count();
+  await card.locator('button.rhead').click();
+  await page.waitForTimeout(300);
+  const inSheet = await p.locator('dash-modal .tile').count();
+  check('Room header opens the room sheet with every control', inSheet >= onCard && inSheet > 0, `${onCard} → ${inSheet}`);
+  await page.close();
+}
+
+{
+  const { page } = await open('?sun=up&view=rooms&busy=1', { width: 1097, height: 617 });
+  const p = panel(page);
+  const room = p.locator('section.room', { hasText: 'Living room' });
+  await room.locator('button.rmore').click();
+  await page.waitForTimeout(300);
+  check('"+N more" opens every control in the room', await p.locator('dash-modal button.tile').count() >= 6);
+  await page.close();
+}
+
+// 16. Heating modes: locked for kids, a grown-up can switch
+{
+  const { page, calls } = await open('?sun=down&view=climate&user=kiosk');
+  const p = panel(page);
+  const off = p.locator('section.cc', { hasText: 'Upstairs' }).getByRole('radio', { name: 'Off' });
+  check('kid-safe: modes locked', await off.isDisabled());
+  await hold(page, p.locator('.grown hold-button button'), 4400);
+  await off.click();
+  await page.waitForTimeout(500);
+  check('grown-up: Off sends set_hvac_mode', calls.some((c) => c.includes('set_hvac_mode') && c.includes('off')), calls.at(-1));
+  check('Off hides the target', !(await p.getByRole('button', { name: 'Raise Upstairs' }).count()));
+  await page.close();
+}
+
+// 17. A newer install on the server: the idle screen reloads itself, once
+{
+  const logs = [];
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.on('console', (m) => { if (m.text().startsWith('[mock] reload')) logs.push(m.text()); });
+  await page.goto(base + '?sun=up&served=v9.9.9', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(11_500);
+  check('Idle screen reloads to the newer install', logs.length === 1 && logs[0].includes('v9.9.9'), logs.join(' | '));
+  await page.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

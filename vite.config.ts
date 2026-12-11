@@ -14,6 +14,8 @@ export default defineConfig({
     target: 'es2021',
     assetsInlineLimit: 1_000_000,
     copyPublicDir: false,
+    // Screens read this first line to notice a newer install (src/freshness.ts).
+    rollupOptions: { output: { banner: `/*! family-dash ${version} */` } },
   },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
 });

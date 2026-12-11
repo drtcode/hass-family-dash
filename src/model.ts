@@ -6,7 +6,7 @@ import {
   mdiWeatherSunny, mdiWeatherWindy, mdiWeatherWindyVariant,
 } from '@mdi/js';
 import { config } from './config.ts';
-import { house } from './discover.ts';
+import { house, roomOf } from './discover.ts';
 import { dayOffset, since } from './time.ts';
 import type { CalEvent, Hass, HassEntity } from './types.ts';
 
@@ -128,7 +128,7 @@ export function tidySummary(s: string): string {
 
 // ---------- climate ----------
 
-export interface ClimateVM { entity: string; name: string; current: number | '–'; target: number | null; heating: boolean; off: boolean; unavailable: boolean; step: number; min: number; max: number }
+export interface ClimateVM { entity: string; name: string; current: number | '–'; target: number | null; heating: boolean; off: boolean; unavailable: boolean; step: number; min: number; max: number; mode: string; modes: string[] }
 
 export function climates(h: Hass): ClimateVM[] {
   return house(h).climate.map((c) => climate(h, c.entity, c.name));
@@ -145,6 +145,7 @@ export function climate(h: Hass, entity: string, name: string): ClimateVM {
       target: typeof a.temperature === 'number' ? a.temperature : null,
       heating: action === 'heating', off: e?.state === 'off', unavailable: isUnavailable(e),
       step: a.target_temp_step ?? 0.5, min: a.min_temp ?? 5, max: a.max_temp ?? 30,
+      mode: e?.state ?? 'off', modes: Array.isArray(a.hvac_modes) ? a.hvac_modes.map(String) : [],
     };
   }
 }
@@ -174,14 +175,20 @@ export function scenes(h: Hass): SceneVM[] {
 
 // ---------- calendars ----------
 
-interface RawEvent { summary: string; start: { date?: string; dateTime?: string }; end: { date?: string; dateTime?: string }; location?: string }
+interface RawEvent {
+  summary: string; start: { date?: string; dateTime?: string }; end: { date?: string; dateTime?: string };
+  location?: string; description?: string; uid?: string; recurrence_id?: string;
+}
 
 export function parseEvents(calendar: string, raw: RawEvent[], toDate: (d: string) => Date): CalEvent[] {
   return raw.map((r) => {
     const allDay = !!r.start.date;
     const start = allDay ? toDate(r.start.date!) : new Date(r.start.dateTime!);
     const end = allDay ? toDate(r.end.date ?? r.start.date!) : new Date(r.end.dateTime ?? r.start.dateTime!);
-    return { calendar, summary: r.summary, start, end, allDay, location: r.location };
+    return {
+      calendar, summary: r.summary, start, end, allDay, location: r.location || undefined,
+      description: r.description || undefined, uid: r.uid || undefined, recurrenceId: r.recurrence_id || undefined,
+    };
   });
 }
 
@@ -249,4 +256,94 @@ export function air(e: HassEntity | undefined, kind: 'pm25' | 'voc'): AirVM | nu
     : e!.attributes.device_class === 'volatile_organic_compounds_parts' || unit === 'ppb' ? (unit === 'ppb' ? 220 : null)
     : ug ? 500 : null;
   return { kind, value: Math.round(v), unit, high: limit != null && v > limit };
+}
+
+
+/** HVAC modes in plain words. */
+export const MODE_LABEL: Record<string, string> = {
+  off: 'Off', heat: 'Heat', cool: 'Cool', heat_cool: 'Heat & cool', auto: 'Auto', dry: 'Dry', fan_only: 'Fan',
+};
+
+// ---------- batteries ----------
+
+export interface BatteryVM { entity: string; name: string; room?: string; level: number; low: boolean }
+
+/** Every battery in percent, lowest first. */
+export function batteries(h: Hass): BatteryVM[] {
+  return Object.values(h.states)
+    .filter((e) => e.attributes.device_class === 'battery' && e.attributes.unit_of_measurement === '%' && isFinite(Number(e.state)) && e.state !== '')
+    .map((e) => ({
+      entity: e.entity_id, name: shortName(e.attributes.friendly_name), room: roomOf(h, e.entity_id),
+      level: Math.round(Number(e.state)), low: Number(e.state) < config.lowBattery,
+    }))
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+}
+
+// ---------- device details ----------
+
+export interface ReadingVM { entity: string; name: string; value: string }
+export interface DeviceVM { entity: string; name: string; room?: string; readings: ReadingVM[] }
+
+const BINARY: Record<string, [string, string]> = {
+  moisture: ['Wet', 'Dry'], door: ['Open', 'Closed'], window: ['Open', 'Closed'], opening: ['Open', 'Closed'],
+  motion: ['Motion', 'Clear'], occupancy: ['Occupied', 'Clear'], battery: ['Low', 'OK'], problem: ['Problem', 'OK'],
+  connectivity: ['Connected', 'Offline'], plug: ['Plugged in', 'Unplugged'], power: ['On', 'Off'],
+};
+
+/** A reading as people say it: "21.5 °C", "Dry", "1.2 kWh". */
+export function reading(e: HassEntity): string {
+  if (isUnavailable(e)) return 'Offline';
+  const d = e.entity_id.split('.')[0];
+  if (d === 'binary_sensor') {
+    const w = BINARY[e.attributes.device_class as string] ?? ['On', 'Off'];
+    return e.state === 'on' ? w[0] : w[1];
+  }
+  const n = Number(e.state);
+  const unit = e.attributes.unit_of_measurement ? ` ${e.attributes.unit_of_measurement}` : '';
+  if (e.state.trim() !== '' && isFinite(n)) {
+    const v = Math.abs(n) >= 100 ? Math.round(n) : Math.round(n * 10) / 10;
+    return `${v}${unit}`.replace(' %', '%');
+  }
+  return e.state.charAt(0).toUpperCase() + e.state.slice(1).replace(/_/g, ' ');
+}
+
+/**
+ * A device's details for its long-press sheet: the other sensors on the same
+ * device (power, temperature, battery…). Hidden entities and settings
+ * (config/diagnostic) stay out, except the battery.
+ */
+export function deviceDetails(h: Hass, entity: string, name: string): DeviceVM {
+  const reg = h.entities ?? {};
+  const dev = reg[entity]?.device_id;
+  const devName = dev ? String(h.devices?.[dev]?.name_by_user ?? h.devices?.[dev]?.name ?? '') : '';
+  const readings: ReadingVM[] = [];
+  if (dev) {
+    for (const [id, r] of Object.entries(reg)) {
+      if (r.device_id !== dev || id === entity || r.hidden) continue;
+      const d = id.split('.')[0];
+      const e = h.states[id];
+      if (!e || (d !== 'sensor' && d !== 'binary_sensor')) continue;
+      if (r.entity_category && e.attributes.device_class !== 'battery') continue;
+      let n = String(e.attributes.friendly_name ?? id);
+      if (devName && n.toLowerCase().startsWith(devName.toLowerCase() + ' ')) n = n.slice(devName.length + 1);
+      readings.push({ entity: id, name: n.charAt(0).toUpperCase() + n.slice(1), value: reading(e) });
+    }
+  }
+  readings.sort((a, b) => a.name.localeCompare(b.name));
+  return { entity, name, room: roomOf(h, entity), readings };
+}
+
+// ---------- light colours ----------
+
+export interface LightCaps { dimmable: boolean; temp?: { min: number; max: number; now?: number }; color: boolean }
+
+export function lightCaps(e?: HassEntity): LightCaps {
+  const a = e?.attributes ?? {};
+  const modes: string[] = Array.isArray(a.supported_color_modes) ? a.supported_color_modes : [];
+  const color = modes.some((m) => ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'].includes(m));
+  const dimmable = typeof a.brightness === 'number' || modes.some((m) => m !== 'onoff');
+  const temp = modes.includes('color_temp') && a.min_color_temp_kelvin && a.max_color_temp_kelvin
+    ? { min: Number(a.min_color_temp_kelvin), max: Number(a.max_color_temp_kelvin), now: typeof a.color_temp_kelvin === 'number' ? a.color_temp_kelvin : undefined }
+    : undefined;
+  return { dimmable, temp, color };
 }

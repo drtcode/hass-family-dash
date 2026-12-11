@@ -13,6 +13,8 @@
 //   ?playing=1         sample media playing on two players
 //   ?sidebar=hidden    the user hides HA's sidebar (the wall tablet): shows the Exit hold
 //   ?air=1             sample air-quality readings in two rooms
+//   ?busy=1            five extra sample lights in the living room (room card shows "+N more")
+//   ?served=v9.9.9     the server has a newer dash.js installed (the screen reloads when idle)
 import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
@@ -22,6 +24,8 @@ const house = settings['../../house.config.json'] ?? settings['../../house.examp
 
 const q = new URLSearchParams(location.search);
 if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
+if (q.get('served')) Object.assign(window, { __DASH_SERVED__: q.get('served'), __DASH_RUNNING__: 'v0.3.0', __DASH_IDLE_MS__: 1000 });
+(window as any).__DASH_RELOAD__ = (v: string) => console.info('[mock] reload to', v);
 const TZ = q.get('tz') ?? 'Etc/GMT';
 const NOW = q.get('now') ? new Date(q.get('now')!) : new Date();
 
@@ -81,7 +85,7 @@ function sampleFamilyEvents() {
     ({ summary, location, start: { dateTime: local(d, h, m) }, end: { dateTime: new Date(Date.parse(local(d, h, m)) + mins * 60_000).toISOString() } });
   return [
     ev(0, 8, 15, 30, 'School drop-off', 'Sample event'),
-    ev(0, 15, 30, 60, 'Swim lessons', 'Sample event'),
+    { ...ev(0, 15, 30, 60, 'Swim lessons', 'Sample event'), description: 'Bring goggles and a towel.', uid: 'sample-swim' },
     ev(0, 17, 30, 45, 'Piano practice', 'Sample event'),
     ev(0, 19, 0, 30, 'Bath and stories', 'Sample event'),
     ev(1, 9, 30, 60, 'Dentist check-up', 'Sample event'),
@@ -123,6 +127,13 @@ async function boot() {
       reg.entities['sensor.sample_living_voc'] = { entity_id: 'sensor.sample_living_voc', area_id: 'living_room' };
     }
   }
+  if (q.get('busy') === '1' && reg.entities) {
+    for (let i = 1; i <= 5; i++) {
+      const id = `light.sample_living_${i}`;
+      states[id] = { entity_id: id, state: i % 2 ? 'on' : 'off', attributes: { friendly_name: `Sample light ${i}`, supported_color_modes: ['brightness'], brightness: 128 }, last_changed: '', last_updated: '' };
+      reg.entities[id] = { entity_id: id, area_id: 'living_room' };
+    }
+  }
   // HA listens for this on home-assistant-main; here it is only logged.
   window.addEventListener('hass-toggle-menu', (e) => console.info('[mock] hass-toggle-menu', JSON.stringify((e as CustomEvent).detail)));
 
@@ -146,7 +157,10 @@ async function boot() {
       console.info('[mock] callService', domain, service, data);
       await new Promise((r) => setTimeout(r, 250));
       if (domain === 'shell_command') return { response: q.get('update_ok') === '1' ? { returncode: 0, stdout: 'Installed', stderr: '' } : { returncode: 6, stdout: 'Signature check FAILED for ' + data.version + '. Nothing installed.', stderr: '' } };
-      if (service === 'turn_on' && domain !== 'scene') set({ [id]: { state: 'on' } });
+      if (service === 'turn_on' && domain === 'light' && data.brightness_pct != null) set({ [id]: { state: 'on', attributes: { ...states[id].attributes, brightness: Math.round(Number(data.brightness_pct) * 2.55) } } });
+      else if (service === 'turn_on' && domain !== 'scene') set({ [id]: { state: 'on' } });
+      else if (service === 'set_hvac_mode') set({ [id]: { state: String(data.hvac_mode) } });
+      else if (service === 'select_source') set({ [id]: { attributes: { ...states[id].attributes, source: data.source } } });
       else if (service === 'turn_off') set({ [id]: { state: 'off' } });
       else if (domain === 'scene') set({ [id]: { state: new Date().toISOString() } });
       else if (domain === 'lock') set({ [id]: { state: service === 'lock' ? 'locked' : 'unlocked' } });
