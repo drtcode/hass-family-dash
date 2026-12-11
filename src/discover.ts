@@ -14,10 +14,12 @@ export interface Room {
   climate?: string;          // climate.* in the room (first)
   temperature?: string;      // sensor.* device_class temperature (when no climate)
   humidity?: string;
+  pm25?: string;             // sensor.* device_class pm25
+  voc?: string;              // sensor.* volatile_organic_compounds(_parts)
   media: Item[];
   leaks: Item[];
 }
-export interface Floor { id: string; name: string; rooms: Room[] }
+export interface Floor { id: string; name: string; rooms: Room[]; level?: number | null; icon?: string | null }
 
 export interface House {
   weather: string;
@@ -228,10 +230,12 @@ function build(h: Hass): House {
       else if (d === 'media_player') room(a).media.push({ entity: id, name: inRoom(id, a), area: a });
       else if (d === 'sensor' && dc(e) === 'temperature' && !isOff(e) && !leakDevices.has(deviceOf(id))) room(a).temperature ??= id;
       else if (d === 'sensor' && dc(e) === 'humidity' && !isOff(e)) room(a).humidity ??= id;
+      else if (d === 'sensor' && dc(e) === 'pm25' && !isOff(e)) room(a).pm25 ??= id;
+      else if (d === 'sensor' && /^volatile_organic_compounds(_parts)?$/.test(dc(e) ?? '') && !isOff(e)) room(a).voc ??= id;
       else if (d === 'binary_sensor' && dc(e) === 'moisture') room(a).leaks.push({ entity: id, name: inRoom(id, a), area: a });
     }
   }
-  const useful = (r: Room) => r.toggles.length || r.climate || r.temperature || r.media.length || r.leaks.length;
+  const useful = (r: Room) => r.toggles.length || r.climate || r.temperature || r.media.length || r.leaks.length || r.pm25 || r.voc;
   const floors: Floor[] = [];
   const placed = new Set<string>();
   for (const [fid, f] of Object.entries(h.floors ?? {})) {
@@ -239,7 +243,7 @@ function build(h: Hass): House {
       .sort((x, y) => Number(/\bgeneral$/i.test(h.areas![y].name)) - Number(/\bgeneral$/i.test(h.areas![x].name)))
       .map((a) => rooms.get(a)!).filter(useful);
     list.forEach((r) => placed.add(r.area));
-    if (list.length) floors.push({ id: fid, name: config.names[fid] ?? sentence(f.name, keep), rooms: list });
+    if (list.length) floors.push({ id: fid, name: config.names[fid] ?? sentence(f.name, keep), rooms: list, level: f.level, icon: f.icon });
   }
   const loose = [...rooms.values()].filter((r) => !placed.has(r.area) && useful(r));
   if (loose.length) floors.push({ id: '', name: floors.length ? 'Other rooms' : 'Rooms', rooms: loose });

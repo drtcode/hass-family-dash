@@ -19,8 +19,8 @@ export interface HassUser {
 // the panel still works (without rooms) on older versions.
 export interface EntityReg { entity_id: string; name?: string | null; device_id?: string | null; area_id?: string | null; hidden?: boolean; entity_category?: string | null }
 export interface DeviceReg { id: string; name?: string | null; name_by_user?: string | null; area_id?: string | null }
-export interface AreaReg { area_id: string; name: string; floor_id?: string | null }
-export interface FloorReg { floor_id: string; name: string; level?: number | null }
+export interface AreaReg { area_id: string; name: string; floor_id?: string | null; icon?: string | null }
+export interface FloorReg { floor_id: string; name: string; level?: number | null; icon?: string | null }
 
 export interface Hass {
   states: Record<string, HassEntity>;
@@ -29,6 +29,10 @@ export interface Hass {
   areas?: Record<string, AreaReg>;
   floors?: Record<string, FloorReg>;
   user?: HassUser;
+  /** The user's sidebar setting; 'always_hidden' shows it as an overlay drawer. */
+  dockedSidebar?: 'docked' | 'auto' | 'always_hidden';
+  /** HA's own kiosk mode (no sidebar, no header). */
+  kioskMode?: boolean;
   config: { time_zone: string; unit_system: { temperature: string } };
   callService(domain: string, service: string, data?: Record<string, unknown>, target?: unknown, notifyOnError?: boolean, returnResponse?: boolean): Promise<any>;
   callApi<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;

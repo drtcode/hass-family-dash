@@ -163,6 +163,60 @@ for (const [qs, label] of [['?sun=up&config=0', 'no settings'], ['?sun=up&rooms=
   await old.page.close();
 }
 
+// 11. The real wall tablet: 1920×1080 at 175% is about 1097×617
+{
+  const vp = { width: 1097, height: 617 };
+  const fits = (page) => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight);
+  for (const qs of ['?now=2026-12-11T07:42:00Z&sun=up&sample=1', '?now=2026-12-11T19:55:00Z&sun=down']) {
+    const { page } = await open(qs, vp);
+    check(`1097×617: Now fits without scrolling (${qs.includes('sample') ? 'busy' : 'live'})`, await fits(page));
+    await page.close();
+  }
+  const { page } = await open('?sun=down&sidebar=hidden&user=kiosk&view=climate', vp);
+  const rail = await panel(page).locator('nav.rail').evaluate((n) => n.scrollHeight <= n.clientHeight + 1);
+  check('1097×617: rail fits, with Exit', rail && await panel(page).locator('hold-button.exit').isVisible());
+  const banner = await panel(page).locator('.grown').boundingBox();
+  check('1097×617: grown-up banner on screen', !!banner && banner.y + banner.height <= 617);
+  await page.close();
+  const night = await open('?now=2026-12-11T23:30:00Z&sun=down&user=kiosk', vp);
+  const nb = await panel(night.page).locator('.night .nsub').boundingBox();
+  check('1097×617: night clock fits', !!nb && nb.y + nb.height <= 617);
+  await night.page.close();
+}
+
+// 12. Exit to Home Assistant: only where HA hides its sidebar; a 4 s hold
+{
+  const logs = [];
+  const { page } = await open('?sun=up&sidebar=hidden&user=kiosk', { width: 1097, height: 617 });
+  page.on('console', (m) => { if (m.text().startsWith('[mock] hass-toggle-menu')) logs.push(m.text()); });
+  const exit = panel(page).locator('hold-button.exit button');
+  check('Exit sits at the bottom left', (await exit.boundingBox()).y > 617 - 80);
+  await hold(page, exit, 1500);
+  check('Exit: short hold does nothing', logs.length === 0, logs.join(' | '));
+  await hold(page, exit, 4400);
+  check('Exit: 4 s hold opens HA sidebar', logs.some((l) => l.includes('{"open":true}')), logs.join(' | '));
+  await page.close();
+  const docked = await open('?sun=up&user=kiosk', { width: 1097, height: 617 });
+  check('Exit hidden when HA shows its sidebar', !(await panel(docked.page).locator('hold-button.exit').count()));
+  await docked.page.close();
+  const phone = await open('?sun=up&sidebar=hidden&user=kiosk', { width: 390, height: 844 });
+  check('Phone: no Exit, keeps the menu button', !(await panel(phone.page).locator('hold-button.exit').count()) && await panel(phone.page).locator('button.menu').isVisible());
+  await phone.page.close();
+}
+
+// 13. Air quality and media groups
+{
+  const { page } = await open('?sun=up&view=rooms&air=1');
+  const em = panel(page).locator('section.room', { hasText: 'Living room' }).locator('em.aq');
+  check('Air quality shows on the room card', (await em.count()) === 2, String(await em.count()));
+  check('VOC over 220 ppb says High', (await em.nth(1).textContent()).includes('High'));
+  await page.close();
+  const m = await open('?sun=up&view=media');
+  const heads = await panel(m.page).locator('h2').allTextContents();
+  check('Media split into screens, speakers, groups', ['Screens', 'Speakers', 'Speaker groups'].every((h) => heads.includes(h)), heads.join(', '));
+  await m.page.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

@@ -28,10 +28,10 @@ releases, and setting up a Windows wall tablet.
 | View | What it does |
 |---|---|
 | **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; forecast; scenes; lights |
-| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, temperature and humidity, what's playing, leak sensors |
+| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors |
 | **Climate** | Every thermostat and heater, with −/+ targets (locked on the kid-safe tablet until a grown-up holds the button) |
 | **Security** | Front door lock (hold to lock or unlock), door contact, leak sensors, camera snapshots |
-| **Media** | Anything playing, with artwork, transport and volume; every other screen and speaker as a tile |
+| **Media** | Anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups |
 
 Also built in:
 - **Day and evening palettes**, switched by `sun.sun`, with a manual override on the rail.
@@ -40,6 +40,10 @@ Also built in:
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
   signed with the maintainer's passphrase.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
+- **Exit to Home Assistant:** where HA's sidebar is hidden (the wall tablet), **Exit** sits at the bottom of the
+  rail. Hold it 4 s to open the sidebar. After a minute idle it closes again, and the kid-safe user is brought
+  back to the dashboard.
+- **Short screens:** at about 617px tall (a 1080p tablet at 175% scaling) Now still fits without scrolling.
 
 ## Development
 
@@ -61,12 +65,13 @@ forecasts). It's never committed, so the harness and UI checks need your own sna
 
 Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?sample=1`
 (sample family events), `?playing=1` (sample media), `?view=rooms|climate|security|media`, `?update=v9.9.9`
-(an update is offered), `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
+(an update is offered), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality),
+`?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA).
 
 ## Where things live
 
-- `src/panel.ts`: the panel and its five views. `src/discover.ts` finds the house's devices from HA's
+- `src/panel.ts`: the panel and its five views. `src/kiosk-guard.ts` opens and closes HA's sidebar for Exit. `src/discover.ts` finds the house's devices from HA's
   registries (`hass.entities`, `devices`, `areas`, `floors`). `src/model.ts` turns HA state into what the
   views show.
 - `src/styles.ts`: the whole design system (tokens for both grades, one card, one control shape).

@@ -4,15 +4,17 @@ import {
   mdiCctv, mdiFire, mdiHomeOutline, mdiLightbulb, mdiLightbulbOutline, mdiLock,
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiAccountChildOutline, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
-  mdiSkipPrevious, mdiSpeaker, mdiUpdate, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus,
+  mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Room } from './discover';
+import { floorIcon } from './icons';
+import { arm as armExit } from './kiosk-guard';
 import { injectFonts } from './fonts';
 import './hold-button';
 import {
-  alerts, calendarsAvailable, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
-  tidySummary, weatherInfo, type ClimateVM, type MediaVM,
+  air, alerts, calendarsAvailable, mediaKind, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
+  tidySummary, weatherInfo, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { styles } from './styles';
 import { clock, dayKey, dayLabel, dayOffset, hour24, longDate, shortHour, since, zonedMidnight } from './time';
@@ -202,6 +204,18 @@ export class FamilyDashPanel extends LitElement {
 
   private grownUp = () => { this.grownUntil = Date.now() + config.grownUpSeconds * 1000; this.now = new Date(); };
 
+  /**
+   * The way out to Home Assistant on the wall tablet: only where HA hides its
+   * sidebar (the user's "Always hide the sidebar", HA kiosk mode, or a narrow
+   * window). Phones keep the menu button in the header.
+   */
+  private get showExit(): boolean {
+    const h = this.hass!;
+    return !this.phone && (h.dockedSidebar === 'always_hidden' || !!h.kioskMode || this.narrow);
+  }
+
+  private exit = () => armExit({ kid: kidUser(this.hass?.user?.name), from: this });
+
   private cycleGrade = () => {
     const sunGrade: Grade = this.hass?.states['sun.sun']?.state === 'below_horizon' ? 'evening' : 'day';
     const next: Grade = this.grade === 'day' ? 'evening' : 'day';
@@ -230,8 +244,10 @@ export class FamilyDashPanel extends LitElement {
         <button class="grade" @click=${this.cycleGrade} aria-label=${this.grade === 'day' ? 'Switch to evening colours' : 'Switch to day colours'}>
           ${icon(this.grade === 'day' ? mdiWeatherNight : mdiWeatherSunny)}${this.grade === 'day' ? 'Dim' : 'Bright'}
         </button>
+        ${this.showExit ? html`<hold-button class="exit" label="Exit" spoken="Open the Home Assistant menu, hold 4 seconds" duration="4000"
+          .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>` : nothing}
       </nav>
-      <main class="enter">
+      <main class="enter ${this.view}">
         ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
       </main>
       ${this.sleeping ? this.renderNight() : nothing}
@@ -389,7 +405,7 @@ export class FamilyDashPanel extends LitElement {
   private renderForecast(): TemplateResult {
     const tz = this.hass!.config.time_zone;
     const hrs = (this.hourly ?? []).filter((f) => Date.parse(f.datetime) > this.now.getTime() - 30 * 60_000).slice(0, 8);
-    return html`<section class="card" aria-labelledby="fc">
+    return html`<section class="card fc" aria-labelledby="fc">
       <div class="hd"><h2 id="fc">Next hours</h2></div>
       ${this.hourly === null ? html`<div class="hours" style="min-height:76px"></div>`
         : hrs.length ? html`<div class="hours">${hrs.map((f) => {
@@ -408,7 +424,7 @@ export class FamilyDashPanel extends LitElement {
       <div class="hd"><h2 id="sc">Scenes</h2></div>
       <div class="grid3">
         ${list.map((s) => html`<button class="tile ${this.pending[s.entity] ? 'recent' : ''}" @click=${() => this.runScene(s.entity)}>
-          <span>${s.name}</span>
+          ${icon(mdiPalette)}<span>${s.name}</span>
         </button>`)}
       </div>
     </section>`;
@@ -460,11 +476,12 @@ export class FamilyDashPanel extends LitElement {
     const c = r.climate ? climateVM(h, r.climate, r.name) : undefined;
     const temp = c && !c.unavailable ? c.current : r.temperature ? round(Number(h.states[r.temperature]?.state)) : null;
     const hum = r.humidity ? round(Number(h.states[r.humidity]?.state)) : null;
+    const aq = [r.pm25 ? air(h.states[r.pm25], 'pm25') : null, r.voc ? air(h.states[r.voc], 'voc') : null].filter((a): a is AirVM => !!a);
     const wet = r.leaks.filter((l) => h.states[l.entity]?.state === 'on');
     const playing = r.media.filter((m) => ['playing', 'paused', 'on'].includes(h.states[m.entity]?.state ?? ''));
     return html`<section class="card room" aria-label=${r.name}>
       <div class="hd"><h2>${r.name}</h2>
-        <span class="rt num">${c?.heating ? icon(mdiFire, 'i flame') : nothing}${temp != null ? `${temp}°` : ''}${hum != null ? html`<em>${icon(mdiWaterPercent)}${hum}%</em>` : nothing}</span>
+        <span class="rt num">${c?.heating ? icon(mdiFire, 'i flame') : nothing}${temp != null ? `${temp}°` : ''}${hum != null ? html`<em class="hum">${icon(mdiWaterPercent)}${hum}%</em>` : nothing}${aq.map((a) => html`<em class="aq" aria-label=${`${a.kind === 'pm25' ? 'Fine particles (PM2.5)' : 'Volatile organic compounds'} ${a.value} ${a.unit}${a.high ? ', high' : ''}`}>${icon(a.kind === 'pm25' ? mdiBlur : mdiMolecule)}${a.value}${a.high ? html`<small>High</small>` : nothing}</em>`)}</span>
       </div>
       ${wet.length ? html`<p class="rwarn">${icon(mdiWater)}Water detected</p>` : nothing}
       ${r.toggles.length || r.media.some((m) => !isUnavailable(h.states[m.entity])) ? nothing : r.leaks.filter((l) => !wet.includes(l)).map((l) =>
@@ -489,7 +506,7 @@ export class FamilyDashPanel extends LitElement {
         ${floors.map((x) => {
           const n = on(x.rooms.flatMap((r) => r.toggles.filter((t) => t.entity.startsWith('light.')).map((t) => t.entity)));
           return html`<button role="tab" aria-selected=${x === f ? 'true' : 'false'} @click=${() => { this.floor = x.id; }}>
-            ${x.name}${n ? html`<small class="num">${n} on</small>` : nothing}</button>`;
+            ${icon(floorIcon(x))}${x.name}${n ? html`<small class="num">${n} on</small>` : nothing}</button>`;
         })}
       </div>
       ${f ? html`<div class="rgrid">${f.rooms.map((r) => this.renderRoom(r))}</div>` : nothing}`;
@@ -525,7 +542,8 @@ export class FamilyDashPanel extends LitElement {
     const list = media(this.hass!).filter((m) => !m.unavailable);
     const active = list.filter((m) => m.active);
     const rest = list.filter((m) => !m.active);
-    const isTv = (m: MediaVM) => /tv|projector|display/i.test(m.name);
+    const kindOf = (m: MediaVM) => mediaKind(this.hass!.states[m.entity], m.name);
+    const isTv = (m: MediaVM) => kindOf(m) === 'device';
     return html`<div class="page-h"><h1>Media</h1><span class="muted">${active.length ? `${active.length} playing` : 'Nothing playing'}</span></div>
       ${active.length ? html`<div class="mgrid">${active.map((m) => html`<section class="card mcard" aria-label=${m.name}>
         <div class="art" style=${m.picture ? `background-image:url('${m.picture}')` : ''}>${m.picture ? nothing : icon(isTv(m) ? mdiTelevision : mdiSpeaker)}</div>
@@ -545,14 +563,21 @@ export class FamilyDashPanel extends LitElement {
           ${m.can.off ? html`<button aria-label=${`Turn off ${m.name}`} @click=${() => this.call('media_player', 'turn_off', m.entity)}>${icon(mdiPower)}</button>` : nothing}
         </div>
       </section>`)}</div>` : nothing}
-      <section class="card" aria-labelledby="md">
-        <div class="hd"><h2 id="md">${active.length ? 'Everything else' : 'Screens and speakers'}</h2><span>Off or idle</span></div>
-        <div class="grid3 mrest">
-          ${rest.map((m) => m.can.on
-            ? html`<button class="tile" @click=${() => this.call('media_player', 'turn_on', m.entity)} aria-label=${`Turn on ${m.name}`}>${icon(isTv(m) ? mdiTelevision : mdiSpeaker)}<span>${m.name}<small>Off</small></span></button>`
-            : html`<div class="tile off-line" style="border-style:solid">${icon(isTv(m) ? mdiTelevision : mdiSpeaker)}<span>${m.name}<small>${m.state === 'off' ? 'Off' : 'Idle'}</small></span></div>`)}
-        </div>
-      </section>`;
+      ${(['device', 'speaker', 'group'] as MediaKind[]).map((k) => {
+        const group = rest.filter((m) => kindOf(m) === k);
+        if (!group.length) return nothing;
+        const title = k === 'device' ? 'Screens' : k === 'speaker' ? 'Speakers' : 'Speaker groups';
+        const ic = k === 'device' ? mdiTelevision : k === 'speaker' ? mdiSpeaker : mdiSpeakerMultiple;
+        return html`<section class="card" aria-labelledby=${`md-${k}`}>
+          <div class="hd"><h2 id=${`md-${k}`}>${title}</h2><span>Off or idle</span></div>
+          <div class="grid3 mrest">
+            ${group.map((m) => m.can.on
+              ? html`<button class="tile" @click=${() => this.call('media_player', 'turn_on', m.entity)} aria-label=${`Turn on ${m.name}`}>${icon(ic)}<span>${m.name}<small>Off</small></span></button>`
+              : html`<div class="tile off-line" style="border-style:solid">${icon(ic)}<span>${m.name}<small>${m.state === 'off' ? 'Off' : 'Idle'}</small></span></div>`)}
+          </div>
+        </section>`;
+      })}
+`;
   }
 
   private renderSecurity(): TemplateResult {

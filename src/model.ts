@@ -5,10 +5,10 @@ import {
   mdiWeatherPartlyCloudy, mdiWeatherPouring, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSnowyRainy,
   mdiWeatherSunny, mdiWeatherWindy, mdiWeatherWindyVariant,
 } from '@mdi/js';
-import { config } from './config';
-import { house } from './discover';
-import { dayOffset, since } from './time';
-import type { CalEvent, Hass, HassEntity } from './types';
+import { config } from './config.ts';
+import { house } from './discover.ts';
+import { dayOffset, since } from './time.ts';
+import type { CalEvent, Hass, HassEntity } from './types.ts';
 
 export const isUnavailable = (e?: HassEntity) => !e || e.state === 'unavailable' || e.state === 'unknown';
 
@@ -219,4 +219,34 @@ export function media(h: Hass): MediaVM[] {
       },
     };
   });
+}
+
+/** Devices (TVs, displays, receivers), speakers, and speaker groups. */
+export type MediaKind = 'device' | 'speaker' | 'group';
+
+export function mediaKind(e: HassEntity | undefined, name: string): MediaKind {
+  const a = e?.attributes ?? {};
+  const members = Array.isArray(a.group_members) ? a.group_members : [];
+  if (Array.isArray(a.entity_id) || (members.length > 1 && members[0] === e?.entity_id)) return 'group';
+  if (a.device_class === 'tv' || /\b(tv|projector|display|receiver|roku|shield|chromecast|apple tv|fire tv)\b/i.test(name)) return 'device';
+  if (/\b(all|every|everywhere|whole house)\b|\bgroup\b|speakers$/i.test(name)) return 'group';
+  if (a.device_class === 'speaker' || /speaker|sonos|homepod|echo|nest (mini|audio)|stereo/i.test(name)) return 'speaker';
+  return 'device';
+}
+
+// ---------- air quality ----------
+
+export interface AirVM { kind: 'pm25' | 'voc'; value: number; unit: string; high: boolean }
+
+/** Neutral by design (red means "needs a grown-up"): a quiet "High" past common thresholds. */
+export function air(e: HassEntity | undefined, kind: 'pm25' | 'voc'): AirVM | null {
+  if (isUnavailable(e)) return null;
+  const v = Number(e!.state);
+  if (!isFinite(v)) return null;
+  const unit = String(e!.attributes.unit_of_measurement ?? '');
+  const ug = /^(µ|μ|u)g\/m³$/.test(unit);
+  const limit = kind === 'pm25' ? (ug ? 35 : null)
+    : e!.attributes.device_class === 'volatile_organic_compounds_parts' || unit === 'ppb' ? (unit === 'ppb' ? 220 : null)
+    : ug ? 500 : null;
+  return { kind, value: Math.round(v), unit, high: limit != null && v > limit };
 }

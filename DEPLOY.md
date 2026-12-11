@@ -151,8 +151,14 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
    - Set Windows Update **active hours** to cover the day.
    - Turn on auto sign-in (`netplwiz`, or Settings → Accounts → Sign-in options), so the tablet comes back on
      its own after an update reboot.
-6. **HA sidebar.** Collapse it with its menu button. Edge remembers that per browser. The panel has its own
-   navigation, so nothing else is needed.
+6. **HA sidebar.** Sign in as the tablet user, open **Profile**, and turn on **Always hide the sidebar**
+   (stored per browser). The dashboard then shows **Exit** at the bottom of its rail:
+   - Hold it **4 s** and HA's sidebar slides out over the dashboard.
+   - After **1 minute** without a touch, the sidebar closes again. If the kid-safe user went to another HA
+     page, the tablet returns to the dashboard. Grown-ups on their own devices are never moved.
+   - With the sidebar hidden, opening it changes no setting, so it always goes back to hidden.
+   - Exit only appears where HA hides its sidebar. Phones keep the ☰ button in the header.
+   - This uses HA's own sidebar events (`hass-toggle-menu`). After a big HA upgrade, check that Exit still opens it.
 7. **Optional: HASS.Agent.** It's a Windows companion for HA. It can turn the screen off at night and wake it on
    motion, or report the tablet's battery to HA.
 
@@ -160,6 +166,8 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 press-and-hold right-click, and text selection is off across the panel. If a hold still opens a context menu
 on the tablet, turn off **Press and hold for right-click** (Pen & Windows Ink / Touch settings).
 
-**Know the limit.** The kid-safe profile only changes what the dashboard shows. HA has no per-device
+**Know the limit.** The kid-safe profile only changes what the dashboard shows. Exit is behind the same 4 s hold
+as the grown-up button, so a determined kid can reach HA's other pages; they still can't do more there than the
+tablet's HA user is allowed to. HA has no per-device
 permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the
 local-network-only login are what keep that out of reach.

@@ -77,3 +77,42 @@ test('settings pick, rename and hide', () => {
   assert.equal(house(hass()).lights.length, 0);
   applyConfig(undefined);
 });
+
+test('air quality joins the room; "High" only with a known unit', async () => {
+  const { air } = await import('../src/model.ts');
+  applyConfig(undefined);
+  const h = hass();
+  h.states['sensor.lr_pm25'] = st('sensor.lr_pm25', '41', { device_class: 'pm25', unit_of_measurement: 'µg/m³' });
+  h.states['sensor.lr_voc'] = st('sensor.lr_voc', '120', { device_class: 'volatile_organic_compounds_parts', unit_of_measurement: 'ppb' });
+  h.entities!['sensor.lr_pm25'] = { entity_id: 'sensor.lr_pm25', area_id: 'living_room' };
+  h.entities!['sensor.lr_voc'] = { entity_id: 'sensor.lr_voc', area_id: 'living_room' };
+  const lr = house(h).floors[0].rooms.find((r) => r.area === 'living_room')!;
+  assert.equal(lr.pm25, 'sensor.lr_pm25');
+  assert.equal(lr.voc, 'sensor.lr_voc');
+  assert.equal(air(h.states['sensor.lr_pm25'], 'pm25')!.high, true);
+  assert.equal(air(h.states['sensor.lr_voc'], 'voc')!.high, false);
+  assert.equal(air(st('sensor.x', '999', { device_class: 'volatile_organic_compounds', unit_of_measurement: 'index' }), 'voc')!.high, false);
+  assert.equal(air(st('sensor.x', '600', { device_class: 'volatile_organic_compounds', unit_of_measurement: 'µg/m³' }), 'voc')!.high, true);
+  assert.equal(air(st('sensor.x', 'unavailable'), 'pm25'), null);
+});
+
+test('media kinds: screens, speakers, groups', async () => {
+  const { mediaKind } = await import('../src/model.ts');
+  assert.equal(mediaKind(st('media_player.tv', 'off', { device_class: 'tv' }), 'Living room TV'), 'device');
+  assert.equal(mediaKind(st('media_player.p', 'off'), 'Basement projector'), 'device');
+  assert.equal(mediaKind(st('media_player.s', 'off', { device_class: 'speaker' }), 'Nursery speaker'), 'speaker');
+  assert.equal(mediaKind(st('media_player.g', 'off', { device_class: 'speaker' }), 'Upstairs speakers'), 'group');
+  assert.equal(mediaKind(st('media_player.a', 'off', { device_class: 'speaker' }), 'All speakers'), 'group');
+  assert.equal(mediaKind(st('media_player.k', 'playing', { group_members: ['media_player.k', 'media_player.b'] }), 'Kitchen'), 'group');
+  assert.equal(mediaKind(st('media_player.b', 'playing', { group_members: ['media_player.k', 'media_player.b'], device_class: 'speaker' }), 'Bath'), 'speaker');
+});
+
+test('floor icons: registry icon, then name, then level', async () => {
+  const { floorIcon } = await import('../src/icons.ts');
+  const m = await import('@mdi/js');
+  assert.equal(floorIcon({ name: 'Upstairs', icon: 'mdi:home-floor-2' }), m.mdiHomeFloor2);
+  assert.equal(floorIcon({ name: 'Outside' }), m.mdiTree);
+  assert.equal(floorIcon({ name: 'Basement' }), m.mdiHomeFloorB);
+  assert.equal(floorIcon({ name: 'Main floor', level: 1 }), m.mdiHomeFloor1);
+  assert.equal(floorIcon({ name: 'Annex', icon: 'mdi:unknown-thing' }), m.mdiHomeOutline);
+});

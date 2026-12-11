@@ -11,6 +11,8 @@
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players
+//   ?sidebar=hidden    the user hides HA's sidebar (the wall tablet): shows the Exit hold
+//   ?air=1             sample air-quality readings in two rooms
 import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
@@ -110,6 +112,20 @@ async function boot() {
   const daily = await forecast('daily');
   const reg = q.get('rooms') === '0' ? {} : registries(await json<RegFixture | null>('/fixtures/registry.json', null));
 
+  if (q.get('air') === '1') {
+    const aq = (id: string, device_class: string, state: string, unit: string) => {
+      states[id] = { entity_id: id, state, attributes: { device_class, unit_of_measurement: unit, friendly_name: id }, last_changed: '', last_updated: '' };
+    };
+    aq('sensor.sample_living_pm25', 'pm25', '7', 'µg/m³');
+    aq('sensor.sample_living_voc', 'volatile_organic_compounds_parts', '310', 'ppb');
+    if (reg.entities) {
+      reg.entities['sensor.sample_living_pm25'] = { entity_id: 'sensor.sample_living_pm25', area_id: 'living_room' };
+      reg.entities['sensor.sample_living_voc'] = { entity_id: 'sensor.sample_living_voc', area_id: 'living_room' };
+    }
+  }
+  // HA listens for this on home-assistant-main; here it is only logged.
+  window.addEventListener('hass-toggle-menu', (e) => console.info('[mock] hass-toggle-menu', JSON.stringify((e as CustomEvent).detail)));
+
   const el = document.createElement('family-dash-panel');
   const set = (patch: Record<string, Partial<HassEntity>>) => {
     for (const [id, p] of Object.entries(patch)) {
@@ -122,6 +138,7 @@ async function boot() {
   const hass: Hass = {
     states,
     ...reg,
+    dockedSidebar: q.get('sidebar') === 'hidden' ? 'always_hidden' : 'docked',
     user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false } : { id: 'd', name: 'Admin', is_admin: true },
     config: { time_zone: TZ, unit_system: { temperature: '°C' } },
     async callService(domain, service, data = {}) {

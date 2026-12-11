@@ -47,6 +47,7 @@ export const styles = css`
   }
   nav.rail button[aria-current='page'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
   nav.rail .spacer { flex: 1; }
+  nav.rail hold-button.exit { width: 72px; --hold-h: 64px; --hold-pad: 0; --hold-bg: transparent; --hold-radius: var(--r-ctl); }
 
   main { padding: 28px var(--s6) 24px var(--s2); display: flex; flex-direction: column; gap: var(--s4); min-height: 100vh; }
   .enter { animation: enter .5s cubic-bezier(.2, .7, .2, 1) both; }
@@ -161,6 +162,8 @@ export const styles = css`
   .room .rt { display: flex; align-items: center; gap: 4px; color: var(--ink); font-size: 19px; font-weight: 500; }
   .room .rt em { font-style: normal; color: var(--muted); font-size: 14px; display: flex; align-items: center; margin-left: 8px; }
   .room .rt em svg.i { width: 16px; height: 16px; }
+  .room .rt em small { font-size: 12px; font-weight: 600; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--well); color: var(--ink); }
+  .seg button svg.i { width: 20px; height: 20px; }
   .room .rt .flame { width: 18px; height: 18px; }
   .rtog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .rtog .tile[disabled] { cursor: default; opacity: .7; }
@@ -297,6 +300,56 @@ export const styles = css`
   @container (min-width: 761px) and (max-width: 1100px) {
     .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .rgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+
+  /* The wall tablet at 1920×1080 and 175% scaling is about 1097×617: wide but
+     short. Tighten everything vertical so Now fits without scrolling; taps stay 56px. */
+  @media (max-height: 700px) {
+    @container (min-width: 761px) {
+      nav.rail { padding: 12px 0; gap: 4px; }
+      nav.rail button { min-height: 56px; }
+      nav.rail hold-button.exit { --hold-h: 56px; }
+      main { padding: 14px var(--s5) 14px var(--s2); gap: 12px; }
+      main.now { height: 100vh; min-height: 0; overflow: hidden; }
+      main.now .cols { gap: 12px; }
+      main.now .col { gap: 10px; overflow-y: auto; scrollbar-width: none; }
+      header.top { min-height: 0; flex-wrap: nowrap; gap: var(--s4); }
+      .clockrow { gap: 14px; align-items: center; }
+      .clock { font-size: 56px; }
+      .clock small { font-size: 17px; }
+      .greet h1 { font-size: 21px; }
+      .greet p { font-size: 14px; margin-top: 2px; }
+      .topright { gap: 18px; }
+      .wx svg.i { width: 34px; height: 34px; }
+      .wx .t { font-size: 30px; }
+      .wx .d { font-size: 13px; }
+      .vr { height: 44px; }
+      .people { gap: 8px; }
+      .person { width: 60px; gap: 4px; }
+      .av { width: 38px; height: 38px; font-size: 16px; }
+      .person span { font-size: 13px; }
+      .person small { font-size: 11px; margin-top: -4px; }
+      .chip { min-height: 52px; }
+      .card { padding: 10px 16px; border-radius: 20px; }
+      .card > .hd { margin-bottom: 6px; }
+      main.now .card.fc > .hd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .tile { padding: 8px 10px; gap: 8px; font-size: 14px; }
+      .tile svg.i { width: 20px; height: 20px; }
+      .ev { min-height: 50px; gap: 16px; }
+      .ev .when { font-size: 18px; width: 84px; }
+      .ev .what b { font-size: 16px; }
+      .ev .what span { font-size: 13px; }
+      .day { margin: 6px 0 0; }
+      .hours { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      .hours div { gap: 3px; }
+      .hours div:nth-child(n + 7) { display: none; }
+      .grid3 { gap: 8px; }
+      .warm { gap: 8px 14px; }
+      .wcell .c { font-size: 19px; }
+      .page-h h1 { font-size: 28px; }
+      .night .nclock { font-size: min(20vw, 40vh); }
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

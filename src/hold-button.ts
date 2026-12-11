@@ -1,4 +1,4 @@
-import { LitElement, css, html } from 'lit';
+import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
 /**
@@ -10,6 +10,10 @@ import { customElement, property, state } from 'lit/decorators.js';
 export class HoldButton extends LitElement {
   @property() label = '';
   @property({ type: Number }) duration = 1200;
+  /** An icon (SVG path) above a short label, like a rail button. */
+  @property({ reflect: true }) icon?: string;
+  /** Screen-reader name, when the visible label is short. */
+  @property() spoken = '';
   @property({ type: Boolean, reflect: true }) busy = false;
   @state() private progress = 0;
   private raf = 0;
@@ -30,17 +34,20 @@ export class HoldButton extends LitElement {
     button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
     .fill { position: absolute; inset: 0; background: var(--lamp); opacity: .45; transform-origin: left; }
     .t { position: relative; white-space: nowrap; }
+    :host([icon]) button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+    :host([icon]) .fill { transform-origin: bottom; }
+    svg { position: relative; width: 24px; height: 24px; fill: currentColor; }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }
   `;
 
   render() {
     const holding = this.progress > 0;
     return html`<button
-      aria-label=${`${this.label} (press and hold)`}
+      aria-label=${`${this.spoken || this.label} (press and hold)`}
       ?disabled=${this.busy}
       @pointerdown=${this.begin} @pointerup=${this.cancel} @pointerleave=${this.cancel} @pointercancel=${this.cancel}
       @keydown=${this.onKey} @keyup=${this.cancel} @blur=${this.cancel} @contextmenu=${(e: Event) => e.preventDefault()}
-    ><span class="fill" style="transform:scaleX(${this.progress})"></span><span class="t">${this.busy ? 'Working…' : holding ? 'Keep holding…' : this.label}</span></button>`;
+    ><span class="fill" style="transform:${this.icon ? 'scaleY' : 'scaleX'}(${this.progress})"></span>${this.icon ? html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${this.icon}></path></svg>` : nothing}<span class="t">${this.busy ? 'Working…' : holding ? (this.icon ? 'Hold…' : 'Keep holding…') : this.label}</span></button>`;
   }
 
   private begin = () => {
