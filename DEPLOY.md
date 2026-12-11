@@ -165,11 +165,17 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 7. **Optional: HASS.Agent.** It's a Windows companion for HA. It can turn the screen off at night and wake it on
    motion, or report the tablet's battery to HA.
 
-**Holds on touch.** Hold-to-lock, the grown-up button (a 4 s hold) and the other hold controls block Windows'
-press-and-hold right-click, and text selection is off across the panel. If a hold still opens a context menu
+**Adult PINs.** Tap **PIN** on the tablet, pick a name; the first time, a grown-up holds 4 s and sets a 4-digit PIN.
+PINs live in the tablet user's HA profile data (`family-dash-pins`), hashed; every tablet signed in as that user shares
+them. Forgot a PIN? Unlock with the 4 s hold, tap **PINs**, and clear or change it. The same screen resets the
+pause after wrong tries. Who appears: the `people` with an HA user, except kid-safe users (set `adults` to choose).
+
+**Holds on touch.** The panel blocks the browser's long-press menu everywhere except text fields, and text
+selection is off across the panel. If a hold still opens a context menu
 on the tablet, turn off **Press and hold for right-click** (Pen & Windows Ink / Touch settings).
 
-**Know the limit.** The kid-safe profile only changes what the dashboard shows. Adding and deleting calendar events is also
+**Know the limit.** The kid-safe profile only changes what the dashboard shows. A PIN keeps young kids out; it is
+not a lock: the tablet's HA user can read its own profile data, and 4 digits can be guessed offline. Adding and deleting calendar events is also
 blocked only in the dashboard: the tablet's HA user can still change calendars through HA's API. Exit is behind the same 4 s hold
 as the grown-up button, so a determined kid can reach HA's other pages; they still can't do more there than the
 tablet's HA user is allowed to. HA has no per-device

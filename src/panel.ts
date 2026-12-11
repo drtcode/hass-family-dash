@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiAccountChildOutline, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Room } from './discover';
@@ -17,7 +17,10 @@ import './modal';
 import { Gestures } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import {
-  air, alerts, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
+  clearPin, emptyRecord, failed, hashPin, lockedFor, parseRecord, PIN_KEY, PIN_LEN, setPin, succeeded, verifyPin, type PinRecord,
+} from './pin';
+import {
+  adults, air, alerts, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
   tidySummary, weatherInfo, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { styles } from './styles';
@@ -32,7 +35,10 @@ type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
 type Sheet =
   | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
   | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
-  | { kind: 'add' };
+  | { kind: 'add' } | { kind: 'pin' };
+
+/** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
+interface Pad { step: 'pick' | 'hold' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
 
 /** The add-event form. */
 interface Draft { title: string; calendar: string; allDay: boolean; date: string; start: string; end: string; location: string; error: string; busy: boolean }
@@ -77,7 +83,11 @@ export class FamilyDashPanel extends LitElement {
   @state() private hourly: Forecast[] | null = null;
   @state() private daily: Forecast[] | null = null;
   @state() private events: CalEvent[] = [];
-  @state() private grownUntil = 0;
+  /** Adult mode on the kid-safe tablet: '' after a grown-up's hold, else the adult's person id. */
+  @state() private adultBy: string | null = null;
+  @state() private pins: PinRecord | null = null;
+  @state() private pad: Pad | null = null;
+  private pinSeq = 0;
   @state() private pending: Record<string, string> = {};
   @state() private targets: Record<string, number> = {};
   @state() private error = '';
@@ -116,6 +126,11 @@ export class FamilyDashPanel extends LitElement {
     this.ro.observe(this);
     this.addEventListener('pointerdown', this.onActivity, { capture: true });
     this.addEventListener('keydown', this.onActivity, { capture: true });
+    // Long-press on a touch screen opens the browser menu over the dashboard: never, except in text fields.
+    this.addEventListener('contextmenu', (e) => {
+      const t = e.composedPath()[0] as HTMLElement | undefined;
+      if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) e.preventDefault();
+    }, { capture: true });
     this.addEventListener('click', (e) => { if (this.swallowClick) { this.swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, { capture: true });
     const t = (window as any).__DASH_NOW__ as string | undefined; // frozen clock for screenshots
     const tick = () => { this.now = t ? new Date(t) : new Date(); };
@@ -126,6 +141,7 @@ export class FamilyDashPanel extends LitElement {
     this.timers.push(window.setInterval(() => { if (this.view === 'security' || this.sheet?.kind === 'camera') this.camTick++; }, 10_000));
     this.timers.push(window.setInterval(() => this.loadEvents(), 15 * 60_000));
     this.timers.push(window.setInterval(() => this.idleTick(), 5_000));
+    this.timers.push(window.setInterval(() => { if (this.sheet?.kind === 'pin' && this.pins && lockedFor(this.pins, Date.now())) this.requestUpdate(); }, 1_000));
     this.timers.push(window.setTimeout(() => this.checkFresh(), 5_000));
     this.timers.push(window.setInterval(() => this.checkFresh(), FRESH_CHECK_MS));
     try { this.gradeOverride = (localStorage.getItem('family-dash-grade') as Grade | null) || null; } catch { /* private mode */ }
@@ -150,7 +166,7 @@ export class FamilyDashPanel extends LitElement {
     if (changed.has('panel')) applyConfig(this.panel?.config);
     if (!this.hass) return;
     if (changed.has('hass')) {
-      if (!this.started) { this.started = true; this.subscribe(); this.loadEvents(); }
+      if (!this.started) { this.started = true; this.subscribe(); this.loadEvents(); this.loadPins(); }
       // Drop optimistic states once HA agrees (or after they go stale)
       const p = { ...this.pending };
       let dirty = false;
@@ -249,8 +265,13 @@ export class FamilyDashPanel extends LitElement {
   };
 
   private get kidSafe(): boolean {
-    const name = this.hass?.user?.name ?? '';
-    return kidUser(name) && this.now.getTime() >= this.grownUntil;
+    return kidUser(this.hass?.user?.name) && !this.adultActive;
+  }
+
+  /** Adult mode lasts while someone keeps touching the screen (grownUpSeconds of idle ends it). */
+  private get adultActive(): boolean {
+    const limit = (window as any).__DASH_ADULT_MS__ ?? config.grownUpSeconds * 1000; // dev harness can shorten it
+    return this.adultBy !== null && Date.now() - this.lastReal <= limit;
   }
 
   private async call(domain: string, service: string, entity: string, data: Record<string, unknown> = {}) {
@@ -295,6 +316,7 @@ export class FamilyDashPanel extends LitElement {
   /** The idle clock, every 5 s: close a forgotten sheet; reload to a newer install. */
   private idleTick() {
     const idle = Date.now() - this.lastReal;
+    if (this.adultBy !== null && (!this.adultActive || this.sleeping)) this.lock();
     if (this.sheet && idle > SHEET_IDLE_MS) this.closeSheet();
     const quiet = (window as any).__DASH_IDLE_MS__ ?? RELOAD_IDLE_MS; // dev harness can shorten it
     if (this.newer && idle > quiet && !this.sheet && !this.updating) reloadTo(this.newer);
@@ -317,6 +339,7 @@ export class FamilyDashPanel extends LitElement {
   }
 
   private closeSheet = () => {
+    if (this.sheet?.kind === 'pin') this.pad = null;
     this.sheet = null;
     const o = this.opener;
     this.opener = undefined;
@@ -407,7 +430,87 @@ export class FamilyDashPanel extends LitElement {
     window.setTimeout(() => { if (this.pending[c.entity]) { const p = { ...this.pending }; delete p[c.entity]; this.pending = p; } }, 6_000);
   }
 
-  private grownUp = () => { this.grownUntil = Date.now() + config.grownUpSeconds * 1000; this.now = new Date(); };
+  private grownUp = () => { this.lastReal = Date.now(); this.adultBy = ''; };
+  private lock = () => { this.adultBy = null; if (this.sheet?.kind === 'pin') this.closeSheet(); };
+
+  // ---------- PINs (frontend user data of the signed-in user) ----------
+
+  private async loadPins() {
+    if (!kidUser(this.hass?.user?.name)) return;
+    const seq = this.pinSeq;
+    try {
+      const r = await this.hass!.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: PIN_KEY });
+      if (seq === this.pinSeq) this.pins = parseRecord(r?.value); // a save since then wins
+    } catch { this.pins = this.pins ?? null; } // older HA: no PINs, the hold still works
+  }
+
+  private async savePins(r: PinRecord): Promise<boolean> {
+    this.pinSeq++;
+    this.pins = r;
+    try { await this.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); return true; } catch { return false; }
+  }
+
+  private openPad(e?: Event) {
+    const list = adults(this.hass!);
+    const manage = !this.kidSafe;
+    this.pad = { step: manage ? 'manage' : list.length === 1 ? 'enter' : 'pick', person: '', digits: '', first: '', msg: '', busy: false };
+    if (!manage && list.length === 1) this.pickAdult(list[0].id);
+    this.openSheet({ kind: 'pin' }, e);
+    this.loadPins(); // another tablet may have changed them
+  }
+
+  private pickAdult(id: string) {
+    const has = !!this.pins?.pins[id];
+    this.pad = { ...this.pad!, person: id, digits: '', first: '', msg: '', step: has ? 'enter' : 'hold' };
+  }
+
+  private padKey(k: string) {
+    const p = this.pad;
+    if (!p || p.busy || !['enter', 'new', 'confirm'].includes(p.step)) return;
+    if (p.step === 'enter' && this.pins && lockedFor(this.pins, Date.now())) return;
+    if (k === 'back') { this.pad = { ...p, digits: p.digits.slice(0, -1), msg: '' }; return; }
+    if (!/^\d$/.test(k) || p.digits.length >= PIN_LEN) return;
+    const digits = p.digits + k;
+    this.pad = { ...p, digits, msg: '' };
+    if (digits.length === PIN_LEN) window.setTimeout(() => this.padDone(digits), 120); // let the last dot show
+  }
+
+  private async padDone(digits: string) {
+    const p = this.pad;
+    if (!p) return;
+    const rec = this.pins ?? emptyRecord();
+    if (p.step === 'enter') {
+      this.pad = { ...p, busy: true };
+      if (verifyPin(digits, rec.pins[p.person])) {
+        if (rec.lock.fails) await this.savePins(succeeded(rec)); else this.pins = rec;
+        this.pad = null;
+        this.lastReal = Date.now();
+        this.adultBy = p.person;
+        this.closeSheet();
+        return;
+      }
+      const next = failed(rec, Date.now());
+      await this.savePins(next);
+      const wait = lockedFor(next, Date.now());
+      this.pad = { ...p, digits: '', busy: false, msg: wait ? '' : 'Wrong PIN. Try again.' };
+    } else if (p.step === 'new') {
+      this.pad = { ...p, step: 'confirm', first: digits, digits: '', msg: '' };
+    } else if (p.step === 'confirm') {
+      if (digits !== p.first) { this.pad = { ...p, step: 'new', first: '', digits: '', msg: 'Those didn’t match. Start again.' }; return; }
+      this.pad = { ...p, busy: true };
+      const ok = await this.savePins(succeeded(setPin(rec, p.person, hashPin(digits))));
+      if (!ok) { this.pad = { ...p, step: 'new', first: '', digits: '', busy: false, msg: 'Couldn’t save the PIN. Try again.' }; return; }
+      const name = adults(this.hass!).find((a) => a.id === p.person)?.name ?? '';
+      if (this.kidSafe) { this.lastReal = Date.now(); this.adultBy = p.person; this.pad = null; this.closeSheet(); }
+      else this.pad = { step: 'manage', person: '', digits: '', first: '', busy: false, msg: `PIN saved for ${name}.` };
+    }
+  }
+
+  private async clearAdultPin(id: string) {
+    const name = adults(this.hass!).find((a) => a.id === id)?.name ?? '';
+    const ok = await this.savePins(clearPin(this.pins ?? emptyRecord(), id));
+    this.pad = { ...this.pad!, msg: ok ? `PIN cleared for ${name}.` : 'Couldn’t save. Try again.' };
+  }
 
   /**
    * The way out to Home Assistant on the wall tablet: only where HA hides its
@@ -662,12 +765,17 @@ export class FamilyDashPanel extends LitElement {
   }
 
   private renderGrownUp(): TemplateResult {
-    if (!kidUser(this.hass?.user?.name)) return html``;
+    const h = this.hass!;
+    if (!kidUser(h.user?.name)) return html``;
+    const pinsOk = !!this.pins && adults(h).length > 0;
     if (!this.kidSafe) {
-      const left = Math.max(0, Math.ceil((this.grownUntil - this.now.getTime()) / 1000));
-      return html`<div class="grown muted">${icon(mdiLockOpenVariant)} Grown-up mode · ${left} s</div>`;
+      const who = this.adultBy ? adults(h).find((a) => a.id === this.adultBy)?.name : '';
+      return html`<div class="grown on">${icon(mdiLockOpenVariant)}<span class="who">${who ? `Adult mode · ${who}` : 'Grown-up mode'}</span>
+        ${pinsOk ? html`<button class="gbtn" @click=${(e: Event) => this.openPad(e)}>PINs</button>` : nothing}
+        <button class="gbtn lockb" @click=${this.lock}>${icon(mdiLockOutline)}Lock</button></div>`;
     }
     return html`<div class="grown">${icon(mdiAccountChildOutline)}<span class="muted">Kid-safe</span>
+      ${pinsOk ? html`<button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock with a PIN">${icon(mdiDialpad)}PIN</button>` : nothing}
       <hold-button label="Grown-up: hold" duration="4000" @confirm=${this.grownUp}></hold-button></div>`;
   }
 
@@ -689,7 +797,7 @@ export class FamilyDashPanel extends LitElement {
     };
     return html`<button class="tile light ${on || (lvl ?? 0) > 0 ? 'on' : ''} ${lvl != null ? 'sliding' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked}
       style=${lvl != null ? `--lvl:${lvl}%` : ''}
-      @pointerdown=${(e: PointerEvent) => this.gest.down(e, gesture)} @contextmenu=${(e: Event) => e.preventDefault()}
+      @pointerdown=${(e: PointerEvent) => this.gest.down(e, gesture)}
       @click=${() => { if (!this.gest.consumed()) this.toggle(id, on); }}>${icon(on || (lvl ?? 0) > 0 ? onIc : off)}<span>${name}${locked ? html`<small>Grown-up</small>`
         : pct != null && (lvl != null || (on && !this.pending[id])) ? html`<small class="num">${pct}%</small>` : nothing}</span></button>`;
   }
@@ -892,6 +1000,7 @@ export class FamilyDashPanel extends LitElement {
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
       case 'event': label = tidySummary(s.ev.summary); body = this.sheetEvent(s.ev); break;
       case 'add': label = 'New event'; body = this.sheetAdd(); break;
+      case 'pin': label = this.pad?.step === 'manage' ? 'PINs' : 'Adult mode'; body = this.sheetPin(); break;
       case 'device': label = s.name; body = this.sheetDevice(s.id, s.name); break;
       case 'room': {
         const r = house(this.hass).floors.flatMap((f) => f.rooms).find((x) => x.area === s.area);
@@ -900,6 +1009,46 @@ export class FamilyDashPanel extends LitElement {
       }
     }
     return html`<dash-modal open label=${label} @close=${this.closeSheet}>${body}</dash-modal>`;
+  }
+
+  private sheetPin(): TemplateResult {
+    const p = this.pad;
+    const h = this.hass!;
+    if (!p) return html``;
+    const list = adults(h);
+    const who = list.find((a) => a.id === p.person);
+    const rec = this.pins ?? emptyRecord();
+    if (p.step === 'pick') {
+      return html`<div class="pad"><p class="muted">Who’s unlocking?</p>
+        <div class="who-list">${list.map((a) => html`<button class="adult" style="--pc:${a.color}" @click=${() => this.pickAdult(a.id)}>
+          <span class="av" style="background:${a.color}">${a.initial}</span>${a.name}</button>`)}</div></div>`;
+    }
+    if (p.step === 'manage') {
+      const wait = lockedFor(rec, Date.now());
+      return html`<div class="pad manage">
+        <ul class="pins">${list.map((a) => html`<li><span class="av" style="background:${a.color}">${a.initial}</span><b>${a.name}</b>
+          <span class="muted">${rec.pins[a.id] ? 'PIN set' : 'No PIN'}</span>
+          <button class="gbtn" @click=${() => { this.pad = { ...p, step: 'new', person: a.id, digits: '', first: '', msg: '' }; }}>${rec.pins[a.id] ? 'Change' : 'Set'}</button>
+          ${rec.pins[a.id] ? html`<button class="gbtn" @click=${() => this.clearAdultPin(a.id)}>Clear</button>` : nothing}</li>`)}</ul>
+        ${rec.lock.fails ? html`<p class="muted">${wait ? `The pad is paused for ${Math.ceil(wait / 1000)} s after wrong tries.` : `${rec.lock.fails} wrong ${rec.lock.fails === 1 ? 'try' : 'tries'}.`}
+          <button class="gbtn" @click=${() => this.savePins(succeeded(rec))}>Reset tries</button></p>` : nothing}
+        <p class="msg" role="status">${p.msg}</p></div>`;
+    }
+    const head = html`<div class="pad-who"><span class="av" style="background:${who?.color ?? 'var(--muted)'}">${who?.initial ?? '?'}</span><b>${who?.name ?? ''}</b></div>`;
+    if (p.step === 'hold') {
+      return html`<div class="pad">${head}<p>No PIN yet for ${who?.name}. A grown-up holds to set one.</p>
+        <hold-button style="--hold-h:56px;--hold-bg:var(--well);min-width:240px" label="Hold to set a PIN" duration="4000" @confirm=${() => { this.pad = { ...p, step: 'new' }; }}></hold-button></div>`;
+    }
+    const wait = p.step === 'enter' ? lockedFor(rec, Date.now()) : 0;
+    const prompt = p.step === 'enter' ? 'Enter your PIN' : p.step === 'new' ? `New PIN for ${who?.name}` : 'Enter it again';
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'];
+    return html`<div class="pad" @keydown=${(e: KeyboardEvent) => { if (/^\d$/.test(e.key)) this.padKey(e.key); else if (e.key === 'Backspace') this.padKey('back'); }}>
+      ${head}<p class="prompt">${prompt}</p>
+      <div class="dots" aria-label=${`${p.digits.length} of ${PIN_LEN} digits`}>${Array.from({ length: PIN_LEN }, (_, i) => html`<i class=${i < p.digits.length ? 'f' : ''}></i>`)}</div>
+      <p class="msg" role="status">${wait ? `Too many tries. Try again in ${Math.ceil(wait / 1000)} s.` : p.msg}</p>
+      <div class="keys">${keys.map((k) => k === '' ? html`<span></span>`
+        : html`<button class="key" ?disabled=${!!wait || p.busy} aria-label=${k === 'back' ? 'Delete' : k} @click=${() => this.padKey(k)}>${k === 'back' ? icon(mdiBackspaceOutline) : k}</button>`)}</div>
+    </div>`;
   }
 
   private sheetBatteries(): TemplateResult {

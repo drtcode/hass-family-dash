@@ -47,6 +47,12 @@ const shots = [
   ['phone-sheet-add', 390, 844, `?now=${morning}&sun=up&sample=1&view=calendar`, 'add'],
   ['phone-morning-sample', 390, 844, `?now=${morning}&sun=up&sample=1`],
   ['phone-evening-live', 390, 844, `?now=${evening}&sun=down`],
+  ['tablet-pin-pad', 1280, 800, `?now=${evening}&sun=down&view=climate&user=kiosk&pins=1`, 'pin'],
+  ['tablet-real-pin-pad', 1097, 617, `?now=${evening}&sun=down&view=climate&user=kiosk&pins=1&sidebar=hidden`, 'pin'],
+  ['tablet-real-pin-first', 1097, 617, `?now=${morning}&sun=up&view=climate&user=kiosk&sidebar=hidden`, 'pin'],
+  ['tablet-real-adult-mode', 1097, 617, `?now=${morning}&sun=up&view=climate&user=kiosk&sidebar=hidden`, 'grownup'],
+  ['tablet-real-pins-manage', 1097, 617, `?now=${morning}&sun=up&view=climate&user=kiosk&pins=1&sidebar=hidden`, 'pins'],
+  ['phone-pin-pad', 390, 844, `?now=${morning}&sun=up&view=climate&user=kiosk&pins=1`, 'pin'],
 ];
 
 mkdirSync('shots', { recursive: true });
@@ -61,6 +67,13 @@ const sheets = {
   month: (p) => p.getByRole('tab', { name: 'Month' }).click(),
   add: (p) => p.getByRole('button', { name: 'Add event' }).first().click(),
   room: (p) => p.locator('section.room', { hasText: 'Living room' }).locator('button.rhead').click(),
+  pin: async (p) => { await p.locator('.grown .gbtn').first().click(); if (await p.locator('dash-modal .adult').count()) await p.locator('dash-modal .adult').first().click(); },
+  grownup: async (p, page) => {
+    const b = await p.locator('.grown hold-button button').boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(4300); await page.mouse.up();
+  },
+  pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.grown .gbtn', { hasText: 'PINs' }).click(); },
   device: async (p, page) => {
     const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
     await t.scrollIntoViewIfNeeded();

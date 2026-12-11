@@ -32,7 +32,7 @@ export const styles = css`
   .num { font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); }
 
-  .shell { user-select: none; -webkit-user-select: none;
+  .shell { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     min-height: 100vh; display: grid; grid-template-columns: 88px minmax(0, 1fr);
     background: var(--bg); color: var(--ink);
     transition: background-color .6s ease, color .6s ease;
@@ -228,6 +228,36 @@ export const styles = css`
   .cam .lbl { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 8px; background: rgba(19, 19, 21, .62); color: #F2EFE9; font-size: 13px; font-weight: 500; }
   .cam .mo { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 8px; background: var(--alert); color: #fff; font-size: 12px; font-weight: 600; }
   .grown { display: flex; align-items: center; gap: 10px; }
+  .grown.on .who { font-weight: 600; }
+  .gbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px;
+    background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
+  .gbtn svg.i { width: 20px; height: 20px; }
+  .gbtn.lockb { min-height: 56px; padding: 0 20px; background: var(--ink); color: var(--card); }
+  .gbtn:focus-visible, .key:focus-visible, .adult:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+
+  /* PIN pad */
+  .pad { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  .pad p { margin: 0; }
+  .pad .av, .pins .av { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; font-weight: 700; flex: none; }
+  .pad-who { display: flex; align-items: center; gap: 10px; font-size: 20px; }
+  .prompt { font-size: 17px; }
+  .dots { display: flex; gap: 16px; padding: 4px 0; }
+  .dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ink); }
+  .dots i.f { background: var(--ink); }
+  .pad .msg { min-height: 22px; color: var(--alert); font-weight: 500; }
+  .manage .msg { color: var(--muted); }
+  .keys { display: grid; grid-template-columns: repeat(3, 72px); gap: 10px; }
+  .key { height: 56px; border: 0; border-radius: 14px; background: var(--well); color: var(--ink); font: inherit; font-size: 24px; font-weight: 600; cursor: pointer; display: grid; place-items: center; }
+  .key:active { transform: scale(.96); }
+  .key:disabled { opacity: .4; cursor: default; }
+  .key svg.i { width: 26px; height: 26px; }
+  .who-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .adult { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 22px 0 12px; border: 0; border-radius: 16px; background: var(--well);
+    color: var(--ink); font: inherit; font-size: 18px; font-weight: 600; cursor: pointer; }
+  .pins { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 10px; }
+  .pins li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 14px; background: var(--well); text-align: left; }
+  .pins li b { flex: 1; }
+  .pins .gbtn { background: var(--card); }
 
   /* Media */
   .mgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
@@ -284,6 +314,7 @@ export const styles = css`
     min-height: var(--tap); padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--well);
     color: var(--ink); font: inherit; font-size: 17px; font-weight: 500;
   }
+  .fld input, .fld textarea { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
   .fld input:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
   .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
   .fld.chk { flex-direction: row; align-items: center; gap: 12px; min-height: var(--tap); color: var(--ink); font-size: 16px; cursor: pointer; }

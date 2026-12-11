@@ -6,7 +6,7 @@ import {
   mdiWeatherSunny, mdiWeatherWindy, mdiWeatherWindyVariant,
 } from '@mdi/js';
 import { config } from './config.ts';
-import { house, roomOf } from './discover.ts';
+import { house, PALETTE, roomOf } from './discover.ts';
 import { dayOffset, since } from './time.ts';
 import type { CalEvent, Hass, HassEntity } from './types.ts';
 
@@ -61,6 +61,31 @@ export function people(h: Hass): PersonVM[] {
       else { where = h.states[`zone.${s}`]?.attributes.friendly_name ?? s; away = true; }
     }
     return [{ name, initial: name.trim().charAt(0).toUpperCase(), color: p.color, where, away, picture: e?.attributes.entity_picture }];
+  });
+}
+
+// ---------- adults (PIN unlock) ----------
+
+export interface AdultVM { id: string; name: string; initial: string; color: string }
+
+/**
+ * Who can unlock the kid-safe tablet: the family's people linked to an HA user, except the
+ * kid-safe users themselves (hass holds no user list, so the name is the link),
+ * or exactly the `adults` setting.
+ */
+export function adults(h: Hass): AdultVM[] {
+  const kid = new Set(config.kidSafeUsers.map((u) => u.toLowerCase()));
+  const color = (id: string, i: number) => house(h).people.find((p) => p.entity === id)?.color ?? PALETTE[i % PALETTE.length];
+  // The people shown on Now (settings or discovery), not every person.* (sync and service accounts have users too).
+  const ids = config.adults ?? house(h).people.flatMap((p) => {
+    const a = p.entity ? h.states[p.entity]?.attributes : undefined;
+    return a?.user_id && !kid.has(String(p.name ?? a.friendly_name ?? '').toLowerCase()) ? [p.entity!] : [];
+  });
+  return ids.flatMap((id, i) => {
+    const e = h.states[id];
+    if (!e) return [];
+    const name = String(config.names[id] ?? e.attributes.friendly_name ?? id.slice(7)).split(/\s+/)[0];
+    return [{ id, name, initial: name.charAt(0).toUpperCase(), color: color(id, i) }];
   });
 }
 

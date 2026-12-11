@@ -415,6 +415,139 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   await page.close();
 }
 
+// 21. Long-press: no browser menu on the dashboard; text fields keep theirs
+{
+  const { page } = await open('?sun=up&sample=1&view=calendar');
+  const p = panel(page);
+  const menu = (loc) => loc.first().evaluate((el) => {
+    const e = new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  const blocked = [];
+  for (const sel of ['.calbody button.ev', '.rail button', 'main', '.page-h h1']) blocked.push([sel, await menu(p.locator(sel))]);
+  await page.evaluate(() => { window.dash.el.view = 'now'; });
+  await page.waitForTimeout(400);
+  for (const sel of ['button.tile.light', '.card', '.strip, .chip']) if (await p.locator(sel).count()) blocked.push([sel, await menu(p.locator(sel))]);
+  await page.evaluate(() => { window.dash.el.view = 'security'; });
+  await page.waitForTimeout(400);
+  if (await p.locator('.cam').count()) blocked.push(['.cam', await menu(p.locator('.cam'))]);
+  check('Long-press: no menu on tiles, cards, cameras, rail', blocked.every(([, b]) => b), blocked.filter(([, b]) => !b).map(([s]) => s).join(','));
+  await page.evaluate(() => { window.dash.el.view = 'calendar'; });
+  await page.waitForTimeout(400);
+  await p.getByRole('button', { name: 'Add event' }).first().click();
+  await page.waitForTimeout(300);
+  const input = p.locator('dash-modal input[type="text"]').first();
+  check('Long-press: text fields keep their menu', !(await menu(input)));
+  check('Text fields stay selectable', (await input.evaluate((el) => getComputedStyle(el).userSelect)) === 'text');
+  await page.close();
+}
+
+// 22. Adult PINs on the kid-safe tablet (the harness's test PIN; never logged)
+const PIN = '2580', NEW_PIN = '1357';
+const logs = [];
+async function pinPage(qs, viewport) {
+  const o = await open(qs, viewport);
+  o.page.on('console', (m) => logs.push(m.text()));
+  return o;
+}
+const p0 = (page) => panel(page);
+async function openPad(page, which = 0) {
+  await p0(page).locator('.grown .gbtn').first().click();
+  await page.waitForTimeout(300);
+  if (await p0(page).locator('dash-modal .adult').count()) { await p0(page).locator('dash-modal .adult').nth(which).click(); await page.waitForTimeout(200); }
+}
+async function type(page, digits) {
+  for (const d of digits) await p0(page).locator(`dash-modal .key[aria-label="${d}"]`).click();
+  await page.waitForTimeout(600);
+}
+{
+  const { page } = await pinPage('?sun=up&view=climate&user=kiosk&pins=1');
+  const p = p0(page);
+  const plus = p.getByRole('button', { name: 'Raise Main floor' });
+  check('PIN: kid-safe shows a PIN button', await p.locator('.grown .gbtn').count() === 1);
+  await openPad(page);
+  check('PIN: the pad opens', await p.locator('dash-modal .keys .key').count() === 11);
+  await type(page, '1111');
+  check('PIN: a wrong PIN says so', (await p.locator('dash-modal .msg').textContent()).includes('Wrong'));
+  for (let i = 0; i < 4; i++) await type(page, '1111');
+  check('PIN: 5 wrong tries pause the pad', /Try again in \d+ s/.test(await p.locator('dash-modal .msg').textContent()) && await p.locator('dash-modal .key').first().isDisabled());
+  check('PIN: still kid-safe', await plus.isDisabled());
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  await openPad(page);
+  check('PIN: the pause survives a reload', /Try again in/.test(await p.locator('dash-modal .msg').textContent()));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  await hold(page, p.locator('.grown hold-button button'), 4400);
+  check('PIN: the 4 s hold still unlocks', await plus.isEnabled());
+  await p.locator('.grown .gbtn', { hasText: 'PINs' }).click();
+  await page.waitForTimeout(300);
+  await p.locator('dash-modal .gbtn', { hasText: 'Reset tries' }).click();
+  await page.waitForTimeout(300);
+  check('PIN: an adult can reset the tries', !(await p.locator('dash-modal .gbtn', { hasText: 'Reset tries' }).count()));
+  await page.keyboard.press('Escape');
+  await p.locator('.grown .lockb').click();
+  await page.waitForTimeout(300);
+  check('PIN: Lock relocks', await plus.isDisabled());
+  await openPad(page);
+  await type(page, PIN);
+  check('PIN: the right PIN unlocks, no hold', await plus.isEnabled() && !(await p.locator('dash-modal').count()));
+  check('PIN: banner names the adult', /Adult mode · \S+/.test(await p.locator('.grown').textContent()));
+  // An adult clears another adult's PIN
+  await p.locator('.grown .gbtn', { hasText: 'PINs' }).click();
+  await page.waitForTimeout(300);
+  const before = await p.locator('dash-modal .pins li', { hasText: /PIN set/ }).count();
+  await p.locator('dash-modal .pins li', { hasText: /PIN set/ }).first().locator('.gbtn', { hasText: 'Clear' }).click();
+  await page.waitForTimeout(300);
+  const after = await p.locator('dash-modal .pins li', { hasText: /PIN set/ }).count();
+  check('PIN: an adult can clear a PIN', before === 1 && after === 0, `${before} → ${after} ${await p.locator('dash-modal .msg').textContent()} ${await p.locator('dash-modal').count()}`);
+  await page.close();
+}
+{
+  // First-time set needs a grown-up's hold; then enter + confirm unlocks
+  const { page } = await pinPage('?sun=up&view=climate&user=kiosk', { width: 1097, height: 617 });
+  const p = p0(page);
+  const plus = p.getByRole('button', { name: 'Raise Main floor' });
+  await openPad(page);
+  check('PIN: first time asks for a hold', await p.locator('dash-modal hold-button').count() === 1 && !(await p.locator('dash-modal .key').count()));
+  await hold(page, p.locator('dash-modal hold-button button'), 1500);
+  check('PIN: a short hold does not start', !(await p.locator('dash-modal .key').count()));
+  await hold(page, p.locator('dash-modal hold-button button'), 4400);
+  check('PIN: after the hold, a new PIN', (await p.locator('dash-modal .prompt').textContent()).startsWith('New PIN'));
+  await type(page, NEW_PIN);
+  await type(page, '9999');
+  check('PIN: a mismatch starts again', (await p.locator('dash-modal .msg').textContent()).includes('match'));
+  await type(page, NEW_PIN);
+  await type(page, NEW_PIN);
+  check('PIN: set + confirm unlocks', await plus.isEnabled());
+  await page.close();
+  const { page: pg2 } = await pinPage('?sun=up&view=climate&user=kiosk&pins=1', { width: 1097, height: 617 });
+  await openPad(pg2);
+  const fit = await p0(pg2).locator('dash-modal').evaluate((m) => {
+    const b = m.shadowRoot.querySelector('.body');
+    return { inner: b.scrollHeight <= b.clientHeight + 1 };
+  });
+  check('PIN: pad fits 1097×617, no inner scroll', fit.inner);
+  await pg2.close();
+}
+{
+  const { page } = await pinPage('?sun=up&view=climate&user=kiosk&pins=1&adultms=1500');
+  const plus = p0(page).getByRole('button', { name: 'Raise Main floor' });
+  await openPad(page);
+  await type(page, PIN);
+  const was = await plus.isEnabled();
+  await page.waitForTimeout(6500);
+  check('PIN: adult mode ends when idle', was && await plus.isDisabled());
+  await page.close();
+}
+{
+  const { page } = await pinPage('?sun=up&view=climate');
+  check('PIN: an adult user sees no pad', !(await p0(page).locator('.grown').count()) && await p0(page).getByRole('button', { name: 'Raise Main floor' }).isEnabled());
+  await page.close();
+}
+check('PIN: never in the console', !logs.some((l) => l.includes(PIN) || l.includes(NEW_PIN)));
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

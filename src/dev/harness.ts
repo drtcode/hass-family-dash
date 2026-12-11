@@ -15,9 +15,20 @@
 //   ?air=1             sample air-quality readings in two rooms
 //   ?busy=1            five extra sample lights in the living room (room card shows "+N more")
 //   ?served=v9.9.9     the server has a newer dash.js installed (the screen reloads when idle)
+//   ?pins=1            the first adult already has a PIN (the test PIN below); user data persists per tab
+//   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
 import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
+import { adults } from '../model';
+import { applyConfig } from '../config';
+import { hashPin, PIN_KEY } from '../pin';
+
+/** The harness's test PIN. Only here and in scripts/interact.mjs; never logged. */
+const TEST_PIN = '2580';
+/** Frontend user data, as HA keeps it per user: here, per browser tab (so it survives a reload). */
+const USER_DATA = 'mock-user-data';
+const userData = (): Record<string, unknown> => { try { return JSON.parse(sessionStorage.getItem(USER_DATA) ?? '{}'); } catch { return {}; } };
 // Your own settings if present (house.config.json is never committed), else the example.
 const settings = import.meta.glob(['../../house.config.json', '../../house.example.json'], { eager: true, import: 'default' });
 const house = settings['../../house.config.json'] ?? settings['../../house.example.json'];
@@ -25,6 +36,7 @@ const house = settings['../../house.config.json'] ?? settings['../../house.examp
 const q = new URLSearchParams(location.search);
 if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
 if (q.get('served')) Object.assign(window, { __DASH_SERVED__: q.get('served'), __DASH_RUNNING__: 'v0.3.0', __DASH_IDLE_MS__: 1000 });
+if (q.get('adultms')) (window as any).__DASH_ADULT_MS__ = Number(q.get('adultms'));
 (window as any).__DASH_RELOAD__ = (v: string) => console.info('[mock] reload to', v);
 const TZ = q.get('tz') ?? 'Etc/GMT';
 const NOW = q.get('now') ? new Date(q.get('now')!) : new Date();
@@ -185,6 +197,12 @@ async function boot() {
       return cal[id] as T;
     },
     async callWS<T>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === 'frontend/get_user_data') return { value: userData()[String(msg.key)] ?? null } as T;
+      if (msg.type === 'frontend/set_user_data') {
+        console.info('[mock] set_user_data', String(msg.key)); // the value holds hashes only; not logged either way
+        sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [String(msg.key)]: msg.value }));
+        return null as T;
+      }
       console.info('[mock] callWS', JSON.stringify(msg));
       if (msg.type === 'calendar/event/delete') {
         const list = cal[String(msg.entity_id)] as Array<{ uid?: string }> | undefined;
@@ -204,6 +222,11 @@ async function boot() {
   };
 
   el.panel = { config: q.get('config') === '0' ? undefined : (house as any) };
+  if (q.get('pins') === '1' && !(PIN_KEY in userData())) {
+    applyConfig(el.panel.config);
+    const first = adults(hass)[0];
+    if (first) sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [PIN_KEY]: { v: 1, pins: { [first.id]: hashPin(TEST_PIN) }, lock: { fails: 0, until: 0 } } }));
+  }
   el.hass = hass;
   document.body.appendChild(el);
   if (q.get('view')) (el as any).view = q.get('view');

@@ -14,8 +14,10 @@ const make = () => ({
   people: undefined as PersonCfg[] | undefined,
   /** HA user names that get the kid-safe profile (the wall tablet). */
   kidSafeUsers: [] as string[],
-  /** How long a grown-up's hold unlocks protected controls. */
+  /** Adult mode (a grown-up's hold, or an adult's PIN) ends after this many seconds without a touch. */
   grownUpSeconds: 120,
+  /** Who can unlock the kid-safe tablet with a PIN. Unset: every person.* linked to an HA user, except kid-safe users. */
+  adults: undefined as string[] | undefined,
   /** Unset: the first weather.* entity. */
   weather: undefined as string | undefined,
   /** Unset: every calendar.* (garbage/recycling calendars become chore reminders). */

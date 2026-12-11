@@ -37,7 +37,11 @@ releases, and setting up a Windows wall tablet.
 Also built in:
 - **Day and evening palettes**, switched by `sun.sun`, with a manual override on the rail.
 - **Kid-safe profile** for the tablet user. Lights always work, but climate, unlocking, and switches and fans
-  (which can run heaters or tools) need a grown-up to hold a button for 4 s.
+  (which can run heaters or tools) need a grown-up: hold a button for 4 s, or tap **PIN** and enter an adult's
+  4-digit PIN. Adult mode ends after 2 minutes without a touch, with **Lock**, or at night.
+- **Adult PINs:** the first time, a grown-up holds 4 s and sets one. In adult mode, **PINs** changes or clears
+  any adult's PIN. Five wrong tries pause the pad for a minute (longer each time). PINs are stored hashed in
+  the tablet user's HA profile data, so all kid-safe tablets share them; no YAML, no restart.
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
   signed with the maintainer's passphrase.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
@@ -100,6 +104,7 @@ Rooms). Settings only override what discovery can't know:
 |---|---|---|
 | `people` | every `person.*` except kid-safe users | the family in order; kids can be listed by name with no entity |
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
+| `adults` | the people above who have an HA user, except kid-safe users | who can unlock with a PIN (`person.*` ids) |
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
 | `scenes`, `climate`, `cameras`, `media`, `leaks` | all, ordered by floor and room | which ones, in order |
@@ -107,7 +112,7 @@ Rooms). Settings only override what discovery can't know:
 | `weather` | the first `weather.*` | an entity id |
 | `names` | HA's names in sentence case; room names dropped inside rooms ("Lamp") | `{ "entity_or_area_id": "Name" }` |
 | `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group` |
-| `night`, `grownUpSeconds`, `lowBattery` | 21–6 h after 3 idle min; 120 s; 40 % | numbers |
+| `night`, `grownUpSeconds`, `lowBattery` | 21–6 h after 3 idle min; 120 s; 40 % | numbers (`grownUpSeconds`: adult mode ends after this long without a touch) |
 | `updateSensor` | `sensor.family_dash_latest` | the sensor holding the newest signed release |
 
 List entries can be plain ids or `{ "entity": "…", "name": "…" }`.

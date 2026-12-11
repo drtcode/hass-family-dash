@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.6.0
+- Adult PINs on the kid-safe tablet: tap **PIN**, pick a name, enter 4 digits. The 4 s hold still works too.
+- First PIN needs a grown-up's 4 s hold; in adult mode, **PINs** changes or clears anyone's PIN and resets wrong tries.
+- Five wrong tries pause the pad (1 min, doubling, up to 15 min), across reloads.
+- "Adult mode · Name" banner with a big **Lock** button.
+- Fixed: a long press no longer opens the browser's menu (room cards, cameras, chips, calendar); text fields keep it.
+
+### Changed
+- Adult (grown-up) mode now ends after `grownUpSeconds` (120 s) **without a touch**, not 120 s after unlocking. It also ends at night.
+- Bundle budget raised to 350 KB.
+
 ## v0.5.0
 - Calendar view: Today, 3 days, Week or Month; filter by calendar (remembered).
 - Grown-ups add events (title, calendar, day, times or all day, place) and delete them with a 1.2 s hold.
