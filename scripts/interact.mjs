@@ -176,7 +176,7 @@ for (const [qs, label] of [['?sun=up&config=0', 'no settings'], ['?sun=up&rooms=
   const rail = await panel(page).locator('nav.rail').evaluate((n) => n.scrollHeight <= n.clientHeight + 1);
   check('1097×617: rail fits, with Exit', rail && await panel(page).locator('hold-button.exit').isVisible());
   const banner = await panel(page).locator('.grown').boundingBox();
-  check('1097×617: grown-up banner on screen', !!banner && banner.y + banner.height <= 617);
+  check('1097×617: PIN and hold on screen', !!banner && banner.y + banner.height <= 617);
   await page.close();
   const night = await open('?now=2026-12-11T23:30:00Z&sun=down&user=kiosk', vp);
   const nb = await panel(night.page).locator('.night .nsub').boundingBox();
@@ -481,21 +481,22 @@ async function type(page, digits) {
   await page.waitForTimeout(200);
   await hold(page, p.locator('.grown hold-button button'), 4400);
   check('PIN: the 4 s hold still unlocks', await plus.isEnabled());
-  await p.locator('.grown .gbtn', { hasText: 'PINs' }).click();
+  check('Adult bar on Climate too; the PIN/hold row hides', await p.locator('.adultbar').count() === 1 && !(await p.locator('.grown').count()) && /^Adult mode$/.test((await p.locator('.adultbar b').textContent()).trim()));
+  await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click();
   await page.waitForTimeout(300);
   await p.locator('dash-modal .gbtn', { hasText: 'Reset tries' }).click();
   await page.waitForTimeout(300);
   check('PIN: an adult can reset the tries', !(await p.locator('dash-modal .gbtn', { hasText: 'Reset tries' }).count()));
   await page.keyboard.press('Escape');
-  await p.locator('.grown .lockb').click();
+  await p.locator('.adultbar .abtn.lock').click();
   await page.waitForTimeout(300);
   check('PIN: Lock relocks', await plus.isDisabled());
   await openPad(page);
   await type(page, PIN);
   check('PIN: the right PIN unlocks, no hold', await plus.isEnabled() && !(await p.locator('dash-modal').count()));
-  check('PIN: banner names the adult', /Adult mode · \S+/.test(await p.locator('.grown').textContent()));
+  check('PIN: the amber bar names the adult', /Adult mode · \S+/.test(await p.locator('.adultbar').textContent()));
   // An adult clears another adult's PIN
-  await p.locator('.grown .gbtn', { hasText: 'PINs' }).click();
+  await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click();
   await page.waitForTimeout(300);
   const before = await p.locator('dash-modal .pins li', { hasText: /PIN set/ }).count();
   await p.locator('dash-modal .pins li', { hasText: /PIN set/ }).first().locator('.gbtn', { hasText: 'Clear' }).click();
@@ -826,22 +827,24 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
   const all = await p.locator('header.top .person').count();
   check('#29: adults are buttons on Now, kids are not', taps >= 1 && taps < all, `${taps}/${all}`);
   check('#29: a kid avatar is not a button', await p.locator('header.top div.person').first().evaluate((el) => el.tagName === 'DIV' && !el.getAttribute('role')));
-  check('#29: Now shows Kid-safe', (await p.locator('header.top .nowlock').textContent()).includes('Kid-safe'));
+  check('Kid-safe is quiet: no banner, no "Kid-safe" label on Now', !(await p.locator('.adultbar').count()) && !(await p.locator('main').innerText()).includes('Kid-safe'));
   await p.locator('header.top button.person').first().click();
   await page.waitForTimeout(300);
   check('#29: tapping your name opens your PIN pad', await p.locator('dash-modal .keys .key').count() === 11 && !(await p.locator('dash-modal .adult').count()));
   for (const d of PIN) await p.locator(`dash-modal .key[aria-label="${d}"]`).click();
   await page.waitForTimeout(600);
-  check('#29: right PIN → adult mode on Now', /Adult · \S+/.test(await p.locator('header.top .nowlock').textContent()) && !(await p.locator('dash-modal').count()));
+  const bar = await p.locator('.adultbar').boundingBox();
+  check('#29: right PIN → amber Adult mode bar at the top', /Adult mode · \S+/.test(await p.locator('.adultbar').textContent()) && bar && bar.y < 10 && !(await p.locator('dash-modal').count()), JSON.stringify(bar));
+  check('Adult bar is amber', await p.locator('.adultbar').evaluate((el) => getComputedStyle(el).backgroundColor) === 'rgb(233, 162, 31)');
   check('#29: no avatar buttons in adult mode', !(await p.locator('header.top button.person').count()));
   await page.evaluate(() => { window.dash.el.go('climate'); });
   await page.waitForTimeout(300);
   check('#29: a climate stepper unlocks', await p.getByRole('button', { name: 'Raise Main floor' }).isEnabled());
   await page.evaluate(() => { window.dash.el.go('now'); });
   await page.waitForTimeout(300);
-  await p.locator('header.top .nowlock .lockb').click();
+  await p.locator('.adultbar .abtn.lock').click();
   await page.waitForTimeout(300);
-  check('#29: Lock on Now relocks', (await p.locator('header.top .nowlock').textContent()).includes('Kid-safe'));
+  check('#29: Lock on Now relocks, bar gone', !(await p.locator('.adultbar').count()) && await p.locator('header.top button.person').count() >= 1);
   await page.close();
 }
 for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sidebar=hidden&adultms=600000&pins=1']) {
@@ -853,15 +856,17 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
     for (const d of PIN) await p.locator(`dash-modal .key[aria-label="${d}"]`).click();
     await page.waitForTimeout(600);
   }
-  const state = (await p.locator('header.top .nowlock').textContent()).trim().split(/\s+/)[0];
-  check(`#29: Now fits 1097×617 with the ${state} banner`, await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+  const state = (await p.locator('.adultbar').count()) ? 'adult' : 'kid-safe';
+  check(`Now fits 1097×617 (${state})`, await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
   await page.close();
 }
 {
   const { page } = await open('?sun=up&user=kiosk&noadults=1');
   const p = panel(page);
   check('#29: no adults → no avatar buttons', !(await p.locator('header.top button.person').count()));
-  await p.locator('header.top .nowlock').click();
+  await page.evaluate(() => { window.dash.el.go('climate'); });
+  await page.waitForTimeout(300);
+  await p.locator('.grown .gbtn').click();
   await page.waitForTimeout(300);
   check('#29: no adults → the pad explains', (await p.locator('dash-modal .pinhint').textContent()).includes('adults') && await p.locator('dash-modal hold-button').count() === 1);
   await page.close();
@@ -877,7 +882,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
 }
 {
   const { page } = await open('?sun=up');
-  check('#29: non-kiosk users: avatars are not buttons, no banner', !(await panel(page).locator('header.top button.person').count()) && !(await panel(page).locator('header.top .nowlock').count()));
+  check('#29: non-kiosk users: avatars are not buttons, no banner', !(await panel(page).locator('header.top button.person').count()) && !(await panel(page).locator('.adultbar').count()));
   await page.close();
 }
 

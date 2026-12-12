@@ -3,7 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import {
   mdiCctv, mdiFire, mdiHomeOutline, mdiLightbulb, mdiLightbulbOutline, mdiLock,
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
-  mdiWeatherSunny, mdiAccountChildOutline, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
+  mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
   mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline,
 } from '@mdi/js';
@@ -642,7 +642,8 @@ export class FamilyDashPanel extends LitElement {
         ${this.showExit ? html`<hold-button class="exit" label="Exit" spoken="Open the Home Assistant menu, hold 4 seconds" duration="4000"
           .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>` : nothing}
       </nav>
-      <main class="enter ${this.view}">
+      <main class="enter ${this.view} ${this.kidSafe || !kidUser(this.hass?.user?.name) ? '' : 'is-adult'}">
+        ${this.renderAdultBar()}
         ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate()
           : this.view === 'calendar' ? this.renderCalendar() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
       </main>
@@ -683,7 +684,6 @@ export class FamilyDashPanel extends LitElement {
         <div class="greet"><h1>${greeting}</h1><p>${longDate(this.now, tz)}</p></div>
       </div>
       <div class="topright">
-        ${this.renderNowLock()}
         ${w && !isUnavailable(w) ? html`<div class="wx">${icon(wi.icon)}<div>
           <div class="t num">${round(w.attributes.temperature)}°</div>
           <div class="d">${wi.label}${today ? html` · H ${round(today.temperature)}° L ${round(today.templow)}°` : nothing}</div>
@@ -886,30 +886,23 @@ export class FamilyDashPanel extends LitElement {
       </div>`;
   }
 
-  /** Kid-safe or adult, on Now, inside the header row (Now has no spare height on the tablet). */
-  private renderNowLock(): TemplateResult | typeof nothing {
+  /** Adult mode on the kid-safe tablet: a yellow bar across the top of every screen. Kid-safe is the quiet default. */
+  private renderAdultBar(): TemplateResult | typeof nothing {
     const h = this.hass!;
-    if (!kidUser(h.user?.name)) return nothing;
-    if (!this.kidSafe) {
-      const who = this.adultBy ? adults(h).find((a) => a.id === this.adultBy)?.name : '';
-      return html`<div class="nowlock on">${icon(mdiLockOpenVariant)}<span>${who ? `Adult · ${who}` : 'Grown-up'}</span>
-        <button class="gbtn lockb" @click=${this.lock}>${icon(mdiLockOutline)}Lock</button></div>`;
-    }
-    return html`<button class="nowlock" @click=${(e: Event) => this.openPad(e)} aria-label="Kid-safe. Tap your name, or here, to unlock adult mode">
-      ${icon(mdiAccountChildOutline)}<span>Kid-safe<small>Tap your name</small></span></button>`;
+    if (!kidUser(h.user?.name) || this.kidSafe) return nothing;
+    const who = this.adultBy ? adults(h).find((a) => a.id === this.adultBy)?.name : '';
+    return html`<div class="adultbar" role="status">${icon(mdiLockOpenVariant)}<b>${who ? `Adult mode · ${who}` : 'Adult mode'}</b>
+      <span class="sub">Locks after ${Math.round(config.grownUpSeconds / 60) || 1} min without a touch</span>
+      <button class="abtn" @click=${(e: Event) => this.openPad(e)}>PINs</button>
+      <button class="abtn lock" @click=${this.lock}>${icon(mdiLockOutline)}Lock</button></div>`;
   }
 
+  /** The way in on Rooms, Climate, Calendar and Security (on Now, tap your name). Hidden in adult mode: the bar says it. */
   private renderGrownUp(): TemplateResult {
     const h = this.hass!;
-    if (!kidUser(h.user?.name)) return html``;
-    if (!this.kidSafe) {
-      const who = this.adultBy ? adults(h).find((a) => a.id === this.adultBy)?.name : '';
-      return html`<div class="grown on">${icon(mdiLockOpenVariant)}<span class="who">${who ? `Adult mode · ${who}` : 'Grown-up mode'}</span>
-        <button class="gbtn" @click=${(e: Event) => this.openPad(e)}>PINs</button>
-        <button class="gbtn lockb" @click=${this.lock}>${icon(mdiLockOutline)}Lock</button></div>`;
-    }
-    return html`<div class="grown">${icon(mdiAccountChildOutline)}<span class="muted">Kid-safe</span>
-      <button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock with a PIN">${icon(mdiDialpad)}PIN</button>
+    if (!kidUser(h.user?.name) || !this.kidSafe) return html``;
+    return html`<div class="grown">
+      <button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock adult mode with a PIN">${icon(mdiDialpad)}PIN</button>
       <hold-button label="Grown-up: hold" duration="4000" @confirm=${this.grownUp}></hold-button></div>`;
   }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.2
+- Adult mode shows as an amber bar across the top of every screen (name, **PINs**, **Lock**). Kid-safe no longer has a banner or label: it's the quiet default.
+- On Rooms, Climate, Calendar and Security, kid-safe shows just **PIN** and the grown-up hold; on Now, tap your name.
+
 ## v0.9.1
 - Tap your name on Now to unlock adult mode (kid-safe tablet). Now shows **Kid-safe** or **Adult · Name** with **Lock**.
 - The PIN way in never hides: with no adult logins found, or PINs that can't load, the pad says why and offers the grown-up hold.

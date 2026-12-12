@@ -72,14 +72,17 @@ export const styles = css`
   button.person { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 14px; }
   button.person:focus-visible { outline: 2px solid var(--lamp); outline-offset: 4px; }
   button.person:active .av { transform: scale(.94); }
-  .nowlock { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--well);
-    color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; flex: none; }
-  button.nowlock { cursor: pointer; text-align: left; }
-  .nowlock span { display: flex; flex-direction: column; line-height: 1.15; }
-  .nowlock small { font-size: 12px; font-weight: 400; color: var(--muted); }
-  .nowlock svg.i { width: 22px; height: 22px; color: var(--muted); }
-  .nowlock.on { background: var(--glow, var(--well)); padding-right: 4px; }
-  .nowlock.on .gbtn.lockb { min-height: 44px; padding: 0 14px; }
+  /* Adult mode: amber bar across the top (kid-safe is the quiet default) */
+  .adultbar { display: flex; align-items: center; gap: 12px; margin-top: -28px; min-height: 52px; padding: 4px 6px 4px 18px; border-radius: 0 0 16px 16px;
+    background: var(--lamp); color: #1D1C1A; flex: none; }
+  .adultbar svg.i { width: 22px; height: 22px; flex: none; }
+  .adultbar b { font-weight: 700; font-size: 16px; white-space: nowrap; }
+  .adultbar .sub { flex: 1; font-size: 13px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .abtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 600;
+    background: rgba(29, 28, 26, .12); color: #1D1C1A; cursor: pointer; flex: none; }
+  .abtn.lock { background: #1D1C1A; color: #FBEBC4; padding: 0 20px; }
+  .abtn svg.i { width: 20px; height: 20px; }
+  .abtn:focus-visible { outline: 2px solid #1D1C1A; outline-offset: 2px; }
   .pinhint { font-weight: 600; }
   .pinhint code { font-size: .95em; padding: 1px 6px; border-radius: 6px; background: var(--well); }
   .av {
@@ -247,11 +250,9 @@ export const styles = css`
   .cam .lbl { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 8px; background: rgba(19, 19, 21, .62); color: #F2EFE9; font-size: 13px; font-weight: 500; }
   .cam .mo { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 8px; background: var(--alert); color: #fff; font-size: 12px; font-weight: 600; }
   .grown { display: flex; align-items: center; gap: 10px; }
-  .grown.on .who { font-weight: 600; }
   .gbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px;
     background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
   .gbtn svg.i { width: 20px; height: 20px; }
-  .gbtn.lockb { min-height: 56px; padding: 0 20px; background: var(--ink); color: var(--card); }
   .gbtn:focus-visible, .key:focus-visible, .adult:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 
   /* Appliances */
@@ -458,9 +459,11 @@ export const styles = css`
     .greet h1 { font-size: 20px; }
     .greet p { font-size: 14px; }
     .topright { width: 100%; justify-content: space-between; gap: 12px; }
-    .topright { flex-wrap: wrap; }
-    .nowlock { flex-basis: 100%; justify-content: flex-start; }
-    .nowlock.on .gbtn.lockb { margin-left: auto; }
+    .adultbar { margin: -20px -16px 0; padding: calc(4px + env(safe-area-inset-top)) 6px 4px 14px; gap: 8px; border-radius: 0; }
+    .adultbar .sub { display: none; }
+    .adultbar b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+    .abtn { padding: 0 12px; }
+    .abtn.lock { padding: 0 14px; }
     .vr { display: none; }
     .wx svg.i { width: 32px; height: 32px; }
     .wx .t { font-size: 28px; }
@@ -533,6 +536,8 @@ export const styles = css`
       nav.rail hold-button.exit { --hold-h: 56px; }
       main { padding: 14px var(--s5) 14px var(--s2); gap: 12px; }
       main.now { height: 100vh; min-height: 0; overflow: hidden; }
+      .adultbar { margin-top: -14px; min-height: 48px; }
+      main.is-adult { gap: 10px; }
       main.now .cols { gap: 12px; }
       main.now .col { gap: 10px; overflow-y: auto; scrollbar-width: none; }
       header.top { min-height: 0; flex-wrap: nowrap; gap: var(--s4); }
