@@ -119,3 +119,28 @@ export function rangeDays(range: CalRange, today: string, monthOffset = 0): stri
   const n = range === 'today' ? 1 : range === '3days' ? 3 : 7;
   return Array.from({ length: n }, (_, i) => addDays(today, i));
 }
+
+// ---------- wall-clock times in the house's zone ----------
+
+/** "15:05": the house's wall-clock time of `d`. */
+export function hhmm(d: Date, tz: string): string {
+  const p = parts(d, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return `${String(Number(p.hour) % 24).padStart(2, '0')}:${p.minute}`;
+}
+
+/** The UTC offset of the house's zone at instant `d`, in minutes (UTC−7 → −420). */
+function offsetAt(d: Date, tz: string): number {
+  const p = parts(d, tz, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const wall = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second));
+  return Math.round((wall - Math.floor(d.getTime() / 1000) * 1000) / 60_000);
+}
+
+/** "2026-12-17T15:00:00-07:00": a wall-clock time in the house's zone, with its UTC offset. */
+export function zonedIso(date: string, time: string, tz: string): string {
+  const naive = Date.parse(`${date}T${time}:00Z`);
+  let off = offsetAt(new Date(naive), tz);
+  off = offsetAt(new Date(naive - off * 60_000), tz); // second pass settles DST edges
+  const sign = off < 0 ? '-' : '+';
+  const a = Math.abs(off);
+  return `${date}T${time}:00${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+}

@@ -16,7 +16,7 @@ export const APPLIANCE_ICON: Record<Kind, string> = {
   fridge: mdiFridgeOutline, freezer: mdiFridgeOutline, oven: mdiStove, speed_oven: mdiMicrowave, cooktop: mdiGasBurner,
   range_hood: mdiFan, other: mdiPowerPlugOutline,
 };
-import { dayOffset, since } from './time.ts';
+import { addDays, dayKey, dayOffset, hhmm, since, zonedIso } from './time.ts';
 import type { CalEvent, Hass, HassEntity } from './types.ts';
 
 export const isUnavailable = (e?: HassEntity) => !e || e.state === 'unavailable' || e.state === 'unknown';
@@ -260,6 +260,61 @@ export function parseEvents(calendar: string, raw: RawEvent[], toDate: (d: strin
       description: r.description || undefined, uid: r.uid || undefined, recurrenceId: r.recurrence_id || undefined,
     };
   });
+}
+
+/** What the add/edit form holds. `endDate` is the last day, inclusive. */
+export interface EventFields {
+  title: string; calendar: string; allDay: boolean; date: string; endDate: string; start: string; end: string; location: string; notes: string;
+}
+
+export const NOTES_MAX = 1000;
+
+/** An event, as the edit form shows it. All-day ends are exclusive in HA; the form shows the last day. */
+export function eventToFields(ev: CalEvent, tz: string): EventFields {
+  const date = dayKey(ev.start, tz);
+  const endDate = ev.allDay ? addDays(dayKey(ev.end, tz), -1) : dayKey(ev.end, tz);
+  return {
+    title: ev.summary, calendar: ev.calendar, allDay: ev.allDay, date, endDate: endDate < date ? date : endDate,
+    start: ev.allDay ? '09:00' : hhmm(ev.start, tz), end: ev.allDay ? '10:00' : hhmm(ev.end, tz),
+    location: ev.location ?? '', notes: ev.description ?? '',
+  };
+}
+
+/** Why the form can't be saved, or '' when it can. */
+export function fieldsError(f: EventFields): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (!f.title.trim()) return 'Give the event a name.';
+  if (!f.calendar) return 'Pick a calendar.';
+  if (!day.test(f.date)) return 'Pick a date.';
+  if (!day.test(f.endDate)) return 'Pick the last day.';
+  if (f.allDay ? f.endDate < f.date : `${f.endDate} ${f.end}` <= `${f.date} ${f.start}`) return f.allDay ? 'The last day can’t be before the first.' : 'The end must be after the start.';
+  if (f.notes.length > NOTES_MAX) return `Notes are limited to ${NOTES_MAX} characters.`;
+  return '';
+}
+
+/** calendar.create_event service data (the service's field names). */
+export function createData(f: EventFields): Record<string, unknown> {
+  const data: Record<string, unknown> = { summary: f.title.trim() };
+  if (f.location.trim()) data.location = f.location.trim();
+  if (f.notes.trim()) data.description = f.notes.trim();
+  if (f.allDay) { data.start_date = f.date; data.end_date = addDays(f.endDate, 1); }
+  else { data.start_date_time = `${f.date} ${f.start}:00`; data.end_date_time = `${f.endDate} ${f.end}:00`; }
+  return data;
+}
+
+/**
+ * The calendar/event/update websocket message (dtstart/dtend, unlike the service). Changes this occurrence only:
+ * never rrule or recurrence_range. Cleared fields are sent empty so the change sticks.
+ */
+export function updateMessage(ev: CalEvent, f: EventFields, tz: string): Record<string, unknown> {
+  const event: Record<string, unknown> = {
+    summary: f.title.trim(),
+    dtstart: f.allDay ? f.date : zonedIso(f.date, f.start, tz),
+    dtend: f.allDay ? addDays(f.endDate, 1) : zonedIso(f.endDate, f.end, tz),
+  };
+  if (f.location.trim() || ev.location) event.location = f.location.trim();
+  if (f.notes.trim() || ev.description) event.description = f.notes.trim();
+  return { type: 'calendar/event/update', entity_id: ev.calendar, uid: ev.uid, ...(ev.recurrenceId ? { recurrence_id: ev.recurrenceId } : {}), event };
 }
 
 export function calendarsAvailable(h: Hass): { ok: string[]; offline: string[] } {

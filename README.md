@@ -30,7 +30,7 @@ releases, and setting up a Windows wall tablet.
 | **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; forecast; scenes; lights. Tap batteries, the forecast or an event for details |
 | **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size; tap a room's name or **+N more** for everything in it |
 | **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up holds the button |
-| **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen). Grown-ups can add events and delete them (hold 1.2 s), on calendars that allow it. Tap **Today** on Now to get here |
+| **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
 | **Security** | Front door lock (hold to lock or unlock), door contact, leak sensors, camera snapshots; tap one for the live view |
 | **Media** | Anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups |
 
@@ -81,7 +81,7 @@ The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `re
 forecasts). It's never committed, so the harness and UI checks need your own snapshot.
 
 Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?sample=1`
-(sample family events), `?playing=1` (sample media), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
+(sample family events), `?calfeat=7` (Family calendar can edit), `?playing=1` (sample media), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality), `?busy=1` (a room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
 `?pins=1` (an adult already has a PIN), `?adultms=2000` (adult mode ends sooner),

@@ -6,6 +6,7 @@
 //   ?now=ISO           freeze the clock (screenshots)
 //   ?sun=up|down       override sun.sun
 //   ?sample=1          pretend the family calendars are back, with sample events
+//   ?calfeat=7         the Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Garbage can add
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins)
 //   ?config=0          no house settings at all: everything discovered
@@ -113,6 +114,11 @@ async function boot() {
   if (q.get('sun')) states['sun.sun'] = { ...states['sun.sun'], state: q.get('sun') === 'up' ? 'above_horizon' : 'below_horizon' };
   const sample = q.get('sample') === '1';
   if (sample) states['calendar.family'] = { ...states['calendar.family'], state: 'off' };
+  if (q.get('calfeat')) {
+    const feat = (id: string, n: number) => { states[id] = { ...states[id], attributes: { ...states[id].attributes, supported_features: n } }; };
+    feat('calendar.family', Number(q.get('calfeat')));
+    feat('calendar.garbage_schedule', 1); // a second calendar that can take new events (last-calendar checks)
+  }
   if (q.get('playing') === '1') {
     const lr = states['media_player.living_room_tv'];
     states['media_player.living_room_tv'] = { ...lr, state: 'playing', attributes: { ...lr.attributes, media_title: 'Sample show', media_series_title: 'Season 2 · Episode 4', app_name: 'Sample app', volume_level: 0.32, supported_features: 24381 | 1 | 16384 } };
@@ -221,7 +227,7 @@ async function boot() {
         const allDay = !!data.start_date;
         const iso = (v: unknown) => new Date(String(v).replace(' ', 'T') + 'Z').toISOString(); // the harness runs on GMT
         (cal[id] ??= []).push({
-          summary: data.summary, location: data.location, uid: `added-${Date.now()}`,
+          summary: data.summary, location: data.location, description: data.description, uid: `added-${Date.now()}`,
           start: allDay ? { date: data.start_date } : { dateTime: iso(data.start_date_time) },
           end: allDay ? { date: data.end_date } : { dateTime: iso(data.end_date_time) },
         });
@@ -257,6 +263,15 @@ async function boot() {
         const list = cal[String(msg.entity_id)] as Array<{ uid?: string }> | undefined;
         if (!list) throw new Error('not found');
         cal[String(msg.entity_id)] = list.filter((e) => e.uid !== msg.uid);
+      }
+      if (msg.type === 'calendar/event/update') {
+        const list = cal[String(msg.entity_id)] as Array<Record<string, unknown>> | undefined;
+        const i = list?.findIndex((e) => e.uid === msg.uid) ?? -1;
+        if (!list || i < 0) throw new Error('Event not found');
+        const e = msg.event as Record<string, string>;
+        const at = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? { date: v } : { dateTime: new Date(v).toISOString() });
+        list[i] = { ...list[i], summary: e.summary, start: at(e.dtstart), end: at(e.dtend),
+          ...('location' in e ? { location: e.location } : {}), ...('description' in e ? { description: e.description } : {}) };
       }
       return null as T;
     },

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.0
+- Edit events: grown-ups tap **Edit** on an event, on calendars that support it (Local Calendar does; Google and CalDAV often don't). A repeating event changes that one time only.
+- Notes on new and edited events; they show on the event.
+- All-day events can span several days (**Last day**).
+- The add form starts on the calendar you used last.
+- Save stays on screen while the form scrolls.
+
 ## v0.7.0
 - Appliances: washers, dryers, dishwashers, fridges, freezers, ovens, cooktops and hoods, from any brand, as one tile in their room.
 - Tap an appliance: status, program, progress, time left, door, temperatures; start, pause, stop where remote start is on.

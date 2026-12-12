@@ -339,6 +339,19 @@ export const styles = css`
     min-height: var(--tap); padding: 0 14px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--well);
     color: var(--ink); font: inherit; font-size: 17px; font-weight: 500;
   }
+  .fld textarea {
+    min-height: 96px; padding: 12px 14px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--well);
+    color: var(--ink); font: inherit; font-size: 17px; font-weight: 500; resize: vertical; line-height: 1.4;
+  }
+  .fld textarea:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+  .calfixed { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; color: var(--ink); font-size: 16px; font-weight: 500; }
+  .calfixed i { width: 12px; height: 12px; border-radius: 50%; }
+  /* Save stays in reach while the form scrolls (the modal body pads 24px below) */
+  .formfoot { position: sticky; bottom: -24px; margin-bottom: -24px; padding: 10px 0 24px; background: var(--card); display: flex; flex-direction: column; gap: 10px; }
+  .formfoot .save { width: 100%; }
+  .editbtn { display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 0 20px; margin-top: 14px; border-radius: var(--r-ctl);
+    background: var(--well); color: var(--ink); font-weight: 600; font-size: 16px; }
+  .editbtn svg { width: 22px; height: 22px; fill: currentColor; }
   .fld input, .fld textarea { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
   .fld input:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
   .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
