@@ -24,6 +24,8 @@ import {
   adults, air, alerts, APPLIANCE_ICON, applianceChips, type AlertVM, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
   tidySummary, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
+import { rain, type RainPer } from './rain';
+import { LiveStream } from './camera-stream';
 import { styles } from './styles';
 import {
   addDays, clock, dayKey, dayLabel, dayOffset, hour24, longDate, monthLabel, monthStart, rangeDays, shortDay, shortHour, since,
@@ -100,6 +102,11 @@ export class FamilyDashPanel extends LitElement {
   @state() private sliding: Record<string, number> = {};
   @state() private showAll = false;
   @state() private camLive = true;
+  /** The camera sheet: connecting (snapshot shown), video (WebRTC/HLS), mjpeg (proxy stream; snapshot if it fails). */
+  @state() private camMode: 'connecting' | 'video' | 'mjpeg' = 'connecting';
+  private camStream?: LiveStream;
+  private camGen = 0;
+  private visTimer = 0;
   @state() private calRange: CalRange = 'week';
   @state() private calHidden: string[] = [];
   @state() private calMonth = 0;
@@ -126,6 +133,7 @@ export class FamilyDashPanel extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     injectFonts();
+    document.addEventListener('visibilitychange', this.onVisibility);
     this.ro.observe(this);
     this.addEventListener('pointerdown', this.onActivity, { capture: true });
     this.addEventListener('keydown', this.onActivity, { capture: true });
@@ -159,12 +167,54 @@ export class FamilyDashPanel extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this.ro.disconnect();
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    clearTimeout(this.visTimer);
+    this.stopCam();
     this.timers.forEach((t) => { clearInterval(t); clearTimeout(t); });
     this.timers = [];
     this.unsubs.forEach((u) => u().catch(() => {}));
     this.unsubs = [];
     this.started = false;
   }
+
+  protected updated() {
+    // One stream at most, and only while its sheet is open: closing, changing view, night and idle all end it.
+    if (this.camStream && this.sheet?.kind !== 'camera') this.stopCam();
+  }
+
+  // ---------- live camera ----------
+
+  private startCam(id: string) {
+    this.stopCam();
+    const gen = ++this.camGen;
+    this.camMode = 'connecting';
+    this.camLive = true;
+    const st = new LiveStream(this.hass!, id);
+    this.camStream = st;
+    st.start().then((kind) => {
+      if (gen !== this.camGen) return;
+      if (kind) { this.camMode = 'video'; return; }
+      st.stop();
+      this.camStream = undefined;
+      this.camMode = 'mjpeg';
+    });
+  }
+
+  private stopCam() {
+    this.camGen++;
+    this.camStream?.stop();
+    this.camStream = undefined;
+  }
+
+  /** Hidden (screensaver, backgrounded phone): stop. Visible again with the sheet open: restart once, after ~1 s. */
+  private onVisibility = () => {
+    clearTimeout(this.visTimer);
+    if (document.hidden) { this.stopCam(); this.camMode = 'connecting'; return; }
+    this.visTimer = window.setTimeout(() => {
+      const s = this.sheet;
+      if (s?.kind === 'camera' && !document.hidden) this.startCam(s.id);
+    }, 1000);
+  };
 
   protected willUpdate(changed: PropertyValues) {
     if (changed.has('panel')) applyConfig(this.panel?.config);
@@ -344,6 +394,7 @@ export class FamilyDashPanel extends LitElement {
     this.showAll = false;
     this.camLive = true;
     this.sheet = s;
+    if (s.kind === 'camera') this.startCam(s.id);
   }
 
   private closeSheet = () => {
@@ -777,6 +828,8 @@ export class FamilyDashPanel extends LitElement {
     const tz = this.hass!.config.time_zone;
     const hrs = (this.hourly ?? []).filter((f) => Date.parse(f.datetime) > this.now.getTime() - 30 * 60_000).slice(0, 8);
     const more = (this.hourly?.length ?? 0) > hrs.length || (this.daily?.length ?? 0) > 1;
+    const unit = this.rainUnit;
+    const wet = hrs.some((f) => (rain(f.precipitation, unit, 'hour')?.drops ?? 0) > 0); // a drops row only when rain is coming
     return html`<section class="card fc ${more ? 'link' : ''}" aria-labelledby="fc" @click=${more ? (e: Event) => this.openSheet({ kind: 'forecast' }, e) : nothing}
       role=${more ? 'button' : nothing} tabindex=${more ? '0' : nothing} @keydown=${more ? (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openSheet({ kind: 'forecast' }, e); } } : nothing}>
       <div class="hd"><h2 id="fc">Next hours</h2>${more ? html`<span>${icon(mdiChevronRight, 'i chev')}</span>` : nothing}</div>
@@ -785,7 +838,9 @@ export class FamilyDashPanel extends LitElement {
           const d = new Date(f.datetime);
           const hr = hour24(d, tz);
           const wi = weatherInfo(f.condition, hr < 7 || hr >= 17);
-          return html`<div><span>${shortHour(d, tz)}</span>${icon(wi.icon)}<b class="num">${round(f.temperature)}°</b></div>`;
+          const r = wet ? rain(f.precipitation, unit, 'hour') : null;
+          return html`<div><span>${shortHour(d, tz)}</span>${icon(wi.icon)}<b class="num">${round(f.temperature)}°</b>
+            ${wet ? html`<i class="drops" role=${r?.drops ? 'img' : nothing} aria-label=${r?.drops ? r.label : nothing} title=${r?.drops ? r.label : nothing}>${r?.drops ? this.drops(r.drops, false) : nothing}</i>` : nothing}</div>`;
         })}</div>`
         : html`<p class="muted">The forecast isn’t available right now.</p>`}
     </section>`;
@@ -1095,7 +1150,7 @@ export class FamilyDashPanel extends LitElement {
         label = r.name; body = this.renderRoom(r, true); break;
       }
     }
-    return html`<dash-modal open label=${label} @close=${this.closeSheet}>${body}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} label=${label} @close=${this.closeSheet}>${body}</dash-modal>`;
   }
 
   private sheetAppliance(a: Appliance): TemplateResult {
@@ -1192,6 +1247,23 @@ export class FamilyDashPanel extends LitElement {
     </div>`;
   }
 
+  /** The weather entity's rain unit (mm or in). */
+  private get rainUnit(): string | undefined {
+    return this.hass!.states[house(this.hass!).weather]?.attributes.precipitation_unit as string | undefined;
+  }
+
+  /** `n` filled drops; with `slots`, padded to 5 with faint outlines. */
+  private drops(n: number, slots: boolean) {
+    return [...Array(slots ? 5 : n)].map((_, i) => icon(i < n ? mdiWater : mdiWaterOutline, i < n ? 'i on' : 'i off'));
+  }
+
+  /** Drops when the forecast gives an amount; the chance of rain only when it doesn't. */
+  private rainCell(f: Forecast, per: RainPer) {
+    const r = rain(f.precipitation, this.rainUnit, per);
+    if (r) return r.drops ? html`<small class="drops slots" role="img" aria-label=${r.label} title=${r.label}>${this.drops(r.drops, true)}</small>` : nothing;
+    return f.precipitation_probability != null ? html`<small class="num">${icon(mdiWaterOutline, 'i tiny')}${round(f.precipitation_probability)}%</small>` : nothing;
+  }
+
   private sheetForecast(): TemplateResult {
     const tz = this.hass!.config.time_zone;
     const hrs = (this.hourly ?? []).filter((f) => Date.parse(f.datetime) > this.now.getTime() - 30 * 60_000).slice(0, 24);
@@ -1202,8 +1274,7 @@ export class FamilyDashPanel extends LitElement {
         const hr = hour24(d, tz);
         const wi = weatherInfo(f.condition, hr < 7 || hr >= 17);
         return html`<div><span>${shortHour(d, tz)}</span>${icon(wi.icon)}<b class="num">${round(f.temperature)}°</b>
-          ${f.precipitation_probability != null ? html`<small class="num">${icon(mdiWaterOutline, 'i tiny')}${round(f.precipitation_probability)}%</small>`
-            : f.precipitation ? html`<small class="num">${icon(mdiWaterOutline, 'i tiny')}${f.precipitation}</small>` : nothing}
+          ${this.rainCell(f, 'hour')}
           ${f.wind_speed != null ? html`<small class="num">${icon(mdiWeatherWindy, 'i tiny')}${round(f.wind_speed)}</small>` : nothing}</div>`;
       })}</div>` : nothing}
       ${days.length ? html`<h3 class="sh">This week</h3><div class="days">${days.map((f) => {
@@ -1211,20 +1282,28 @@ export class FamilyDashPanel extends LitElement {
         const wi = weatherInfo(f.condition);
         return html`<div class="drow"><b>${dayLabel(d, this.now, tz)}</b>${icon(wi.icon)}<span class="muted dl">${wi.label}</span>
           <span class="num hl"><b>${round(f.temperature)}°</b> <span class="muted">${round(f.templow)}°</span></span>
-          <span class="num muted pp">${f.precipitation_probability != null ? `${round(f.precipitation_probability)}%` : f.precipitation ? `${f.precipitation} mm` : ''}</span></div>`;
+          <span class="num muted pp">${this.rainCell(f, 'day')}</span></div>`;
       })}</div>` : nothing}`;
   }
 
-  /** Live MJPEG from Home Assistant's camera proxy; a refreshing snapshot if the stream fails. */
+  /** Live video (WebRTC, HLS), else HA's MJPEG proxy, else a snapshot every 10 s. */
   private sheetCamera(id: string, name: string): TemplateResult {
     const e = this.hass!.states[id];
     const token = e?.attributes.access_token as string | undefined; // read fresh at every open; never logged
     const pic = e?.attributes.entity_picture as string | undefined;
-    const live = this.camLive && token;
+    const video = this.camMode === 'video';
+    const mjpeg = this.camMode === 'mjpeg' && this.camLive && !!token;
+    const live = video || mjpeg;
+    const snap = !live && pic;
+    const badge = live ? 'Live' : this.camMode === 'connecting' ? 'Connecting…' : 'Snapshot';
     return html`<div class="camsheet">
-      ${live ? html`<img alt=${`${name} camera, live`} src=${`/api/camera_proxy_stream/${id}?token=${encodeURIComponent(token!)}`} @error=${() => { this.camLive = false; }}>`
-        : pic ? html`<img alt=${`${name} camera`} src=${`${pic}${pic.includes('?') ? '&' : '?'}t=${this.camTick}`} @error=${(ev: Event) => { (ev.target as HTMLElement).style.visibility = 'hidden'; }}>` : nothing}
-      ${live ? nothing : html`<p class="muted note">Live view unavailable: showing a snapshot every 10 seconds.</p>`}
+      <div class="camview" aria-label=${`${name} camera, ${badge.toLowerCase()}`} role="img">
+        ${this.camStream ? html`<div class="vid ${video ? 'on' : ''}">${this.camStream.video}</div>` : nothing}
+        ${mjpeg ? html`<img alt="" src=${`/api/camera_proxy_stream/${id}?token=${encodeURIComponent(token!)}`} @error=${() => { this.camLive = false; }}>` : nothing}
+        ${snap ? html`<img alt="" src=${`${pic}${pic.includes('?') ? '&' : '?'}t=${this.camTick}`} @error=${(ev: Event) => { (ev.target as HTMLElement).style.visibility = 'hidden'; }}>` : nothing}
+        <span class="cbadge ${live ? 'live' : ''}">${badge}</span>
+        ${!live && this.camMode === 'mjpeg' ? html`<p class="cnote">Live view unavailable: showing a snapshot every 10 seconds.</p>` : nothing}
+      </div>
     </div>`;
   }
 

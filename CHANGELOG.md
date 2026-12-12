@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.0
+- Rain drops in the forecast: 1–5 drops by amount (per hour on Now and in the 24 hours; daily totals in the week). The chance of rain shows only when no amount is forecast.
+- Rain amounts follow the weather's unit (mm or in); the week no longer says "mm" for inches.
+- Cameras: tap one for a nearly full-screen view (full screen on a phone) with live video: WebRTC, then HLS, then the MJPEG stream, then snapshots. A **Live** / **Snapshot** badge.
+- The stream stops when the sheet closes, the view changes, at night, and while the screen is hidden; it restarts when you come back.
+
 ## v0.8.0
 - Edit events: grown-ups tap **Edit** on an event, on calendars that support it (Local Calendar does; Google and CalDAV often don't). A repeating event changes that one time only.
 - Notes on new and edited events; they show on the event.

@@ -140,6 +140,12 @@ export const styles = css`
   .hours span { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .hours svg.i { width: 24px; height: 24px; }
   .hours b { font-size: 17px; font-weight: 500; }
+  /* Rain drops: neutral ink, never lamp amber; empty slots are faint outlines */
+  .drops { display: flex; justify-content: center; gap: 1px; height: 12px; font-style: normal; color: var(--ink); }
+  .drops svg.i { width: 12px; height: 12px; fill: currentColor; }
+  .drops svg.off { opacity: .28; }
+  .hours24 small.drops, .drow small.drops { color: var(--ink); gap: 1px; }
+  .drow .pp small.drops { justify-content: flex-end; }
 
   /* Buttons: scenes, lights */
   .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -385,8 +391,14 @@ export const styles = css`
   .drow { display: grid; grid-template-columns: 110px 28px 1fr auto 72px; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--line); }
   .drow:first-child { border-top: 0; }
   .drow .pp { text-align: right; white-space: nowrap; }
-  .camsheet img { display: block; width: 100%; border-radius: var(--r-sm); background: var(--well); aspect-ratio: 16 / 9; object-fit: contain; }
-  .camsheet .note { margin-top: 10px; }
+  .camsheet { flex: 1; display: flex; width: 100%; min-height: 0; }
+  .camview { position: relative; flex: 1; min-height: 0; background: #000; overflow: hidden; }
+  .camview img, .camview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .camview .vid { position: absolute; inset: 0; opacity: 0; }
+  .camview .vid.on { opacity: 1; z-index: 1; }
+  .cbadge { position: absolute; z-index: 2; left: 16px; bottom: 16px; padding: 5px 12px; border-radius: 10px; background: rgba(19, 19, 21, .7); color: #F2EFE9; font-size: 14px; font-weight: 600; }
+  .cbadge.live::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #E5484D; vertical-align: 1px; }
+  .cnote { position: absolute; z-index: 2; right: 16px; bottom: 16px; left: 140px; margin: 0; text-align: right; color: #F2EFE9; font-size: 14px; text-shadow: 0 1px 4px #000; }
   .erow { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 17px; }
   .erow .dot { margin: 0 7px; }
   .edesc { margin-top: 12px; white-space: pre-line; color: var(--muted); line-height: 1.5; }

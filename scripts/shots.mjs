@@ -38,6 +38,11 @@ const shots = [
   ['phone-sheet-device', 390, 844, `?now=${morning}&sun=up`, 'device'],
   ['phone-sheet-room', 390, 844, `?now=${morning}&sun=up&view=rooms&busy=1`, 'room'],
   ['phone-sheet-camera', 390, 844, `?now=${morning}&sun=up&view=security`, 'camera'],
+  ['tablet-real-sheet-camera-live', 1097, 617, `?now=${morning}&sun=up&view=security&sidebar=hidden&cams=webrtc`, 'camera'],
+  ['phone-sheet-camera-live', 390, 844, `?now=${morning}&sun=up&view=security&cams=webrtc`, 'camera'],
+  ['tablet-real-now-rain', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden&user=kiosk&rain=1`],
+  ['tablet-real-sheet-forecast-rain', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden&rain=1`, 'forecast'],
+  ['phone-sheet-forecast-rain', 390, 844, `?now=${morning}&sun=up&rain=1`, 'forecast'],
   ['phone-climate', 390, 844, `?now=${evening}&sun=down&view=climate`],
   ['tablet-real-calendar-week', 1097, 617, `?now=${morning}&sun=up&sample=1&view=calendar&sidebar=hidden`],
   ['tablet-real-calendar-month', 1097, 617, `?now=${morning}&sun=up&sample=1&view=calendar&sidebar=hidden`, 'month'],
@@ -104,7 +109,7 @@ for (const [name, w, h, qs, sheet] of shots) {
   await page.goto(base + qs, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(700);
-  if (sheet) { await sheets[sheet](page.locator('family-dash-panel'), page); await page.waitForTimeout(700); }
+  if (sheet) { await sheets[sheet](page.locator('family-dash-panel'), page); await page.waitForTimeout(qs.includes('cams=') ? 1500 : 700); }
   const overflow = await page.evaluate(() => {
     const host = document.querySelector('family-dash-panel');
     return { scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, w: innerWidth, h: innerHeight, host: !!host };

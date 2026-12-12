@@ -695,6 +695,118 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   await k.page.close();
 }
 
+// 25. Rain drops
+{
+  const { page } = await open('?sun=up&rain=1');
+  const p = panel(page);
+  const card = await p.locator('section.card.fc .drops[role="img"]').evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label'), e.querySelectorAll('svg').length]));
+  check('Drops: the card shows filled drops with the amount spoken', card.length >= 4 && card.some(([l, n]) => l === 'Light rain, 0.8 mm' && n === 2), JSON.stringify(card));
+  check('Drops: the card has no empty slots', !(await p.locator('section.card.fc .drops svg.off').count()));
+  await p.locator('section.card.fc').click();
+  await page.waitForTimeout(400);
+  const slots = await p.locator('dash-modal .hours24 .drops').evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label'), e.querySelectorAll('svg.on').length, e.querySelectorAll('svg').length]));
+  check('Drops: the sheet shows 5 slots, filled by band', slots.length >= 6 && slots.every(([, , n]) => n === 5) && slots.some(([l, on]) => /^Very heavy rain, 55 mm/.test(l) && on === 5), JSON.stringify(slots.slice(0, 8)));
+  const days = await p.locator('dash-modal .drow .drops').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  check('Drops: daily totals use daily bands', days.includes('Heavy rain, 32.2 mm') && days.includes('Light rain, 7.1 mm'), days.join(' | '));
+  check('Drops: no hard-coded "mm" text left in the week', !/\d mm/.test(await p.locator('dash-modal .days').innerText()));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&rain=1&rainunit=in');
+  const p = panel(page);
+  await p.locator('section.card.fc').click();
+  await page.waitForTimeout(400);
+  const days = await p.locator('dash-modal .drow .drops').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  check('Drops: inches are read as inches', days.some((l) => / in$/.test(l)) && days.includes('Very heavy rain, 7.1 in'), days.join(' | '));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&rain=1', { width: 1097, height: 617 });
+  check('Drops: Now still fits 1097×617', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+  await page.close();
+}
+
+// 26. Live cameras
+const camOpen = async (page) => { await panel(page).locator('button.cam').first().click(); await page.waitForTimeout(1500); };
+const badge = (page) => panel(page).locator('dash-modal .cbadge').textContent();
+const camState = (page) => page.evaluate(() => ({ ...window.__cam }));
+const setHidden = (page, hidden) => page.evaluate((h) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+{
+  const { page } = await open('?sun=up&view=security&cams=webrtc');
+  const p = panel(page);
+  await camOpen(page);
+  let c = await camState(page);
+  check('Camera: WebRTC plays, badge Live', (await badge(page)) === 'Live' && await p.locator('dash-modal video').evaluate((v) => !v.paused && v.readyState >= 2), await badge(page));
+  check('Camera: early local candidates wait for the session', c.sent.length >= 1 && c.sent.every((s) => s === 'sess-1'), JSON.stringify(c));
+  check('Camera: remote candidates added (object and string)', c.remote === 2, String(c.remote));
+  check('Camera: video is muted', await p.locator('dash-modal video').evaluate((v) => v.muted));
+  const box = await p.locator('dash-modal .camview').boundingBox();
+  check('Camera: wide sheet fills the screen', box.width > 1280 * 0.9 && box.height > 800 * 0.85, JSON.stringify(box));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  c = await camState(page);
+  check('Camera: close unsubscribes and closes the connection', c.subs === 0 && c.open === 0 && c.closed === 1, JSON.stringify(c));
+  await camOpen(page);
+  check('Camera: reopening works', (await badge(page)) === 'Live' && (await camState(page)).open === 1);
+  await setHidden(page, true);
+  await page.waitForTimeout(200);
+  c = await camState(page);
+  check('Camera: hidden page stops the stream', c.subs === 0 && c.open === 0, JSON.stringify(c));
+  await setHidden(page, false); await page.waitForTimeout(200);
+  await setHidden(page, true); await page.waitForTimeout(100);
+  await setHidden(page, false);
+  await page.waitForTimeout(2600);
+  c = await camState(page);
+  check('Camera: flicker → visible gives exactly 1 stream', c.open === 1 && c.subs === 1 && (await badge(page)) === 'Live', JSON.stringify(c));
+  await page.evaluate(() => { window.dash.el.go('now'); });
+  await page.waitForTimeout(300);
+  c = await camState(page);
+  check('Camera: changing view ends the stream', c.open === 0 && c.subs === 0, JSON.stringify(c));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&view=security&cams=hls');
+  await camOpen(page); await page.waitForTimeout(2500);
+  check('Camera: native HLS plays, badge Live', (await badge(page)) === 'Live');
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&view=security&cams=mjpeg');
+  const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==', 'base64');
+  await page.route('**/api/camera_proxy_stream/**', (r) => r.fulfill({ status: 200, contentType: 'image/jpeg', body: jpeg }));
+  await camOpen(page);
+  check('Camera: no video path → MJPEG, badge Live', (await badge(page)) === 'Live' && await panel(page).locator('dash-modal img[src*="camera_proxy_stream"]').count() === 1);
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&view=security&cams=mjpeg');
+  await camOpen(page);
+  check('Camera: MJPEG fails → snapshot, badge Snapshot', (await badge(page)) === 'Snapshot' && (await panel(page).locator('dash-modal .cnote').count()) === 1);
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&view=security&cams=snapshot');
+  await camOpen(page);
+  check('Camera: no token → snapshot', (await badge(page)) === 'Snapshot');
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&view=security&cams=webrtc&user=kiosk');
+  await camOpen(page);
+  check('Camera: kid-safe can watch live', (await badge(page)) === 'Live');
+  await page.close();
+}
+{
+  const { page } = await open('?view=security&cams=webrtc', { width: 390, height: 844 });
+  await camOpen(page);
+  const box = await panel(page).locator('dash-modal .camview').boundingBox();
+  check('Camera: phone is full screen', box && box.width >= 389 && box.height > 780, JSON.stringify(box));
+  await page.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

@@ -38,6 +38,9 @@ export interface Hass {
   callApi<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
   /** A WebSocket command (public on the frontend's hass object), e.g. calendar/event/delete. */
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
+  /** The frontend's URL helper: a path from HA (e.g. a stream URL) as a full URL. */
+  hassUrl?: (path: string) => string;
+  auth?: { data?: { hassUrl?: string } };
   connection: {
     subscribeMessage<T>(cb: (msg: T) => void, msg: Record<string, unknown>): Promise<() => Promise<void>>;
   };

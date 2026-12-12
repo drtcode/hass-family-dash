@@ -88,6 +88,9 @@ with no restart.
 - **New devices** need nothing. The panel discovers lights, switches, thermostats, cameras, media, locks, leak
   sensors, calendars and people from Home Assistant's own areas and floors. Give a device a room in HA and it
   shows up in Rooms.
+- **Live cameras** use Home Assistant's own streaming: WebRTC through HA's built-in go2rtc (most RTSP cameras), or
+  HLS on iPhones. The camera's stream must already play in HA's own camera dialog; if it doesn't, the dashboard
+  falls back to the MJPEG stream, then to snapshots. Nothing to set up in the dashboard.
 - **House settings** (`house.config.json`): `npm run package`, copy `deploy/family_dash.yaml` over, then
   restart HA. `panel_custom` is read at startup.
 

@@ -6,6 +6,8 @@
 //   ?now=ISO           freeze the clock (screenshots)
 //   ?sun=up|down       override sun.sun
 //   ?sample=1          pretend the family calendars are back, with sample events
+//   ?rain=1            sample rain amounts in every drop band; ?rainunit=in for inches
+//   ?cams=webrtc|hls|mjpeg|snapshot   how camera live view connects (fake WebRTC/HLS with a test pattern)
 //   ?calfeat=7         the Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Garbage can add
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins)
@@ -36,6 +38,61 @@ const settings = import.meta.glob(['../../house.config.json', '../../house.examp
 const house = settings['../../house.config.json'] ?? settings['../../house.example.json'];
 
 const q = new URLSearchParams(location.search);
+
+// ---------- cameras: fake WebRTC and HLS with a canvas test pattern; counters for the checks ----------
+const cams = q.get('cams');
+const cam = { subs: 0, open: 0, closed: 0, sent: [] as string[], remote: 0, early: 0 };
+(window as any).__cam = cam;
+function pattern(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 640; c.height = 360;
+  const g = c.getContext('2d')!;
+  let n = 0;
+  const draw = () => {
+    n++;
+    ['#d33', '#3a3', '#36d', '#dd3', '#3dd', '#d3d', '#eee', '#222'].forEach((col, i) => { g.fillStyle = col; g.fillRect(i * 80, 0, 80, 360); });
+    g.fillStyle = '#000'; g.fillRect(0, 300, 640, 60);
+    g.fillStyle = '#fff'; g.font = '28px sans-serif'; g.fillText(`TEST PATTERN · ${cams} · ${n}`, 20, 342);
+    setTimeout(draw, 100);
+  };
+  draw();
+  return c;
+}
+if (cams === 'webrtc') {
+  (window as any).RTCPeerConnection = class FakePC {
+    ontrack?: (e: { track: MediaStreamTrack }) => void;
+    onicecandidate?: (e: unknown) => void;
+    iceConnectionState = 'new';
+    constructor() { cam.open++; }
+    createDataChannel() {}
+    addTransceiver() {}
+    addEventListener() {}
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\nfake-offer\r\n' }; }
+    async setLocalDescription() {
+      const candidate = 'candidate:1 1 udp 2122260223 192.0.2.1 9 typ host';
+      setTimeout(() => this.onicecandidate?.({ candidate: { candidate, toJSON: () => ({ candidate, sdpMid: '0', sdpMLineIndex: 0 }) } }), 5); // before the session
+    }
+    async setRemoteDescription() { this.ontrack?.({ track: pattern().captureStream(10).getVideoTracks()[0] }); }
+    async addIceCandidate() { cam.remote++; }
+    close() { cam.open--; cam.closed++; }
+  };
+}
+if (cams === 'hls') {
+  const orig = HTMLMediaElement.prototype.canPlayType;
+  HTMLMediaElement.prototype.canPlayType = function (t: string) { return /mpegurl/i.test(t) ? 'maybe' : orig.call(this, t); };
+}
+let hlsClip: Promise<string> | null = null;
+/** A short recorded clip stands in for the HLS playlist (the browser "plays HLS natively"). */
+function clip(): Promise<string> {
+  return (hlsClip ??= new Promise((ok) => {
+    const rec = new MediaRecorder(pattern().captureStream(10), { mimeType: 'video/webm' });
+    const parts: Blob[] = [];
+    rec.ondataavailable = (e) => parts.push(e.data);
+    rec.onstop = () => ok(URL.createObjectURL(new Blob(parts, { type: 'video/webm' })));
+    rec.start();
+    setTimeout(() => rec.stop(), 1500);
+  }));
+}
 if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
 if (q.get('served')) Object.assign(window, { __DASH_SERVED__: q.get('served'), __DASH_RUNNING__: 'v0.3.0', __DASH_IDLE_MS__: 1000 });
 if (q.get('adultms')) (window as any).__DASH_ADULT_MS__ = Number(q.get('adultms'));
@@ -114,6 +171,10 @@ async function boot() {
   if (q.get('sun')) states['sun.sun'] = { ...states['sun.sun'], state: q.get('sun') === 'up' ? 'above_horizon' : 'below_horizon' };
   const sample = q.get('sample') === '1';
   if (sample) states['calendar.family'] = { ...states['calendar.family'], state: 'off' };
+  if (cams === 'snapshot') for (const id of Object.keys(states)) if (id.startsWith('camera.')) {
+    const { access_token: _gone, ...attributes } = states[id].attributes;
+    states[id] = { ...states[id], attributes };
+  }
   if (q.get('calfeat')) {
     const feat = (id: string, n: number) => { states[id] = { ...states[id], attributes: { ...states[id].attributes, supported_features: n } }; };
     feat('calendar.family', Number(q.get('calfeat')));
@@ -131,8 +192,18 @@ async function boot() {
     'calendar.automation_calendar': await json('/fixtures/cal_automation_calendar.json', []),
     'calendar.family': sample ? sampleFamilyEvents() : [],
   };
-  const hourly = await forecast('hourly');
-  const daily = await forecast('daily');
+  let hourly = await forecast('hourly');
+  let daily = await forecast('daily');
+  if (q.get('rain') === '1') { // sample amounts across every drop band
+    const h = [0, 0.2, 0.8, 1.5, 3, 8, 0.4, 55, 2, 0.1];
+    const d = [0.3, 0, 7.1, 32.2, 44.3, 60, 12];
+    hourly = hourly.map((f, i) => ({ ...f, precipitation: h[i] ?? 0 }));
+    daily = daily.map((f, i) => ({ ...f, precipitation: d[i] ?? 0 }));
+  }
+  if (q.get('rainunit')) {
+    const w = Object.keys(states).find((k) => k.startsWith('weather.'));
+    if (w) states[w] = { ...states[w], attributes: { ...states[w].attributes, precipitation_unit: q.get('rainunit') } };
+  }
   const reg = q.get('rooms') === '0' ? {} : registries(await json<RegFixture | null>('/fixtures/registry.json', null));
 
   if (q.get('air') === '1') {
@@ -258,6 +329,16 @@ async function boot() {
         sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [String(msg.key)]: msg.value }));
         return null as T;
       }
+      if (String(msg.type).startsWith('camera/')) {
+        if (msg.type === 'camera/capabilities') {
+          if (!cams) throw new Error('unknown command');
+          return { frontend_stream_types: cams === 'webrtc' ? ['web_rtc'] : cams === 'hls' ? ['hls'] : [] } as T;
+        }
+        if (msg.type === 'camera/webrtc/get_client_config') return { configuration: { iceServers: [] } } as T;
+        if (msg.type === 'camera/webrtc/candidate') { cam.sent.push(String(msg.session_id)); return null as T; }
+        if (msg.type === 'camera/stream' && cams === 'hls') return { url: await clip() } as T;
+        throw new Error('not supported');
+      }
       console.info('[mock] callWS', JSON.stringify(msg));
       if (msg.type === 'calendar/event/delete') {
         const list = cal[String(msg.entity_id)] as Array<{ uid?: string }> | undefined;
@@ -277,6 +358,16 @@ async function boot() {
     },
     connection: {
       async subscribeMessage<T>(cb: (m: T) => void, msg: Record<string, unknown>) {
+        if (msg.type === 'camera/webrtc/offer') {
+          cam.subs++;
+          let live = true;
+          const say = (ms: number, m: unknown) => setTimeout(() => { if (live) cb(m as T); }, ms);
+          say(60, { type: 'session', session_id: 'sess-1' });
+          say(120, { type: 'answer', answer: 'v=0\r\nfake-answer\r\n' });
+          say(160, { type: 'candidate', candidate: 'candidate:2 1 udp 1 192.0.2.2 9 typ host' }); // older HA: a string
+          say(180, { type: 'candidate', candidate: { candidate: 'candidate:3 1 udp 1 192.0.2.3 9 typ host', sdpMLineIndex: 0 } });
+          return async () => { if (live) { live = false; cam.subs--; } };
+        }
         if (msg.type === 'weather/subscribe_forecast') {
           setTimeout(() => cb({ forecast: msg.forecast_type === 'hourly' ? hourly : daily } as T), 50);
         }

@@ -12,6 +12,8 @@ import { mdiClose } from '@mdi/js';
 export class DashModal extends LitElement {
   @property() label = '';
   @property({ type: Boolean }) open = false;
+  /** Nearly full screen on black, title and close over the picture (cameras). */
+  @property({ type: Boolean, reflect: true }) wide = false;
   @query('dialog') private dialog!: HTMLDialogElement;
 
   static styles = css`
@@ -28,11 +30,21 @@ export class DashModal extends LitElement {
     .x:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
     .x svg { width: 24px; height: 24px; fill: currentColor; }
     .body { padding: 8px 24px 24px; overflow-y: auto; overscroll-behavior: contain; }
+    :host([wide]) dialog { width: 96vw; max-width: 96vw; height: 92vh; max-height: 92vh; background: #000; color: #F2EFE9; position: relative; }
+    :host([wide]) header { position: absolute; z-index: 2; top: 0; left: 0; right: 0; padding: 12px 12px 24px 20px; background: linear-gradient(rgba(0, 0, 0, .65), transparent); }
+    :host([wide]) h2 { text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
+    :host([wide]) .x { background: rgba(255, 255, 255, .16); color: #F2EFE9; }
+    :host([wide]) .body { padding: 0; flex: 1; display: flex; overflow: hidden; }
     @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
     @media (max-width: 760px) {
       dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
       .body { padding: 8px 16px calc(24px + env(safe-area-inset-bottom)); flex: 1; }
       header { padding: calc(10px + env(safe-area-inset-top)) 10px 6px 16px; }
+    }
+    @media (max-width: 760px) {
+      :host([wide]) dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; }
+      :host([wide]) header { padding-top: calc(10px + env(safe-area-inset-top)); }
+      :host([wide]) .body { padding: 0; }
     }
     @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
   `;
