@@ -43,6 +43,7 @@ const shots = [
   ['tablet-real-now-rain', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden&user=kiosk&rain=1`],
   ['tablet-real-sheet-forecast-rain', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden&rain=1`, 'forecast'],
   ['phone-sheet-forecast-rain', 390, 844, `?now=${morning}&sun=up&rain=1`, 'forecast'],
+  ['phone-now-kiosk-long-batteries', 390, 844, `?now=${morning}&sun=up&user=kiosk&batteries=long`],
   ['phone-climate', 390, 844, `?now=${evening}&sun=down&view=climate`],
   ['tablet-real-calendar-week', 1097, 617, `?now=${morning}&sun=up&sample=1&view=calendar&sidebar=hidden`],
   ['tablet-real-calendar-month', 1097, 617, `?now=${morning}&sun=up&sample=1&view=calendar&sidebar=hidden`, 'month'],

@@ -89,6 +89,8 @@ export class FamilyDashPanel extends LitElement {
   /** Adult mode on the kid-safe tablet: '' after a grown-up's hold, else the adult's person id. */
   @state() private adultBy: string | null = null;
   @state() private pins: PinRecord | null = null;
+  /** The PIN record couldn't be read (older HA, or offline): say so instead of hiding the PIN way in. */
+  @state() private pinsErr = false;
   @state() private pad: Pad | null = null;
   private pinSeq = 0;
   @state() private pending: Record<string, string> = {};
@@ -522,7 +524,8 @@ export class FamilyDashPanel extends LitElement {
     try {
       const r = await this.hass!.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: PIN_KEY });
       if (seq === this.pinSeq) this.pins = parseRecord(r?.value); // a save since then wins
-    } catch { this.pins = this.pins ?? null; } // older HA: no PINs, the hold still works
+      this.pinsErr = false;
+    } catch { this.pins = this.pins ?? null; this.pinsErr = !this.pins; } // older HA: no PINs, the hold still works
   }
 
   private async savePins(r: PinRecord): Promise<boolean> {
@@ -531,11 +534,13 @@ export class FamilyDashPanel extends LitElement {
     try { await this.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); return true; } catch { return false; }
   }
 
-  private openPad(e?: Event) {
+  /** The PIN pad; `person` (a tapped name on Now) skips the "who's unlocking?" step. */
+  private openPad(e?: Event, person?: string) {
     const list = adults(this.hass!);
     const manage = !this.kidSafe;
-    this.pad = { step: manage ? 'manage' : list.length === 1 ? 'enter' : 'pick', person: '', digits: '', first: '', msg: '', busy: false };
-    if (!manage && list.length === 1) this.pickAdult(list[0].id);
+    const one = person && list.some((a) => a.id === person) ? person : list.length === 1 ? list[0].id : '';
+    this.pad = { step: manage ? 'manage' : one ? 'enter' : 'pick', person: '', digits: '', first: '', msg: '', busy: false };
+    if (!manage && one) this.pickAdult(one);
     this.openSheet({ kind: 'pin' }, e);
     this.loadPins(); // another tablet may have changed them
   }
@@ -670,6 +675,7 @@ export class FamilyDashPanel extends LitElement {
     const wi = weatherInfo(w?.state, this.grade === 'evening');
     const today = this.daily?.[0];
     const ppl = people(h);
+    const unlock = new Set(this.kidSafe && kidUser(h.user?.name) ? adults(h).map((a) => a.id) : []);
     return html`<header class="top">
       <div class="clockrow">
         <button class="menu" aria-label="Home Assistant menu" @click=${() => this.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true }))}>${icon(mdiMenu)}</button>
@@ -677,15 +683,20 @@ export class FamilyDashPanel extends LitElement {
         <div class="greet"><h1>${greeting}</h1><p>${longDate(this.now, tz)}</p></div>
       </div>
       <div class="topright">
+        ${this.renderNowLock()}
         ${w && !isUnavailable(w) ? html`<div class="wx">${icon(wi.icon)}<div>
           <div class="t num">${round(w.attributes.temperature)}°</div>
           <div class="d">${wi.label}${today ? html` · H ${round(today.temperature)}° L ${round(today.templow)}°` : nothing}</div>
         </div></div>` : nothing}
         ${ppl.length ? html`<div class="vr"></div><div class="people">
-          ${ppl.map((p) => html`<div class="person ${p.away ? 'away' : ''}" style="--ring:${p.color}">
-            <div class="av" style="background-color:${p.color};${p.picture ? `background-image:url('${p.picture}')` : ''}">${p.picture ? '' : p.initial}</div>
-            <span>${p.name}</span>${p.where ? html`<small>${p.where}</small>` : nothing}
-          </div>`)}
+          ${ppl.map((p) => {
+            const inner = html`<div class="av" style="background-color:${p.color};${p.picture ? `background-image:url('${p.picture}')` : ''}">${p.picture ? '' : p.initial}</div>
+              <span>${p.name}</span>${p.where ? html`<small>${p.where}</small>` : nothing}`;
+            // On the kid-safe tablet, a grown-up taps their own name to unlock adult mode.
+            return p.entity && unlock.has(p.entity)
+              ? html`<button class="person tap ${p.away ? 'away' : ''}" style="--ring:${p.color}" aria-label=${`${p.name}: unlock adult mode`} @click=${(e: Event) => this.openPad(e, p.entity)}>${inner}</button>`
+              : html`<div class="person ${p.away ? 'away' : ''}" style="--ring:${p.color}">${inner}</div>`;
+          })}
         </div>` : nothing}
       </div>
     </header>`;
@@ -875,18 +886,30 @@ export class FamilyDashPanel extends LitElement {
       </div>`;
   }
 
+  /** Kid-safe or adult, on Now, inside the header row (Now has no spare height on the tablet). */
+  private renderNowLock(): TemplateResult | typeof nothing {
+    const h = this.hass!;
+    if (!kidUser(h.user?.name)) return nothing;
+    if (!this.kidSafe) {
+      const who = this.adultBy ? adults(h).find((a) => a.id === this.adultBy)?.name : '';
+      return html`<div class="nowlock on">${icon(mdiLockOpenVariant)}<span>${who ? `Adult · ${who}` : 'Grown-up'}</span>
+        <button class="gbtn lockb" @click=${this.lock}>${icon(mdiLockOutline)}Lock</button></div>`;
+    }
+    return html`<button class="nowlock" @click=${(e: Event) => this.openPad(e)} aria-label="Kid-safe. Tap your name, or here, to unlock adult mode">
+      ${icon(mdiAccountChildOutline)}<span>Kid-safe<small>Tap your name</small></span></button>`;
+  }
+
   private renderGrownUp(): TemplateResult {
     const h = this.hass!;
     if (!kidUser(h.user?.name)) return html``;
-    const pinsOk = !!this.pins && adults(h).length > 0;
     if (!this.kidSafe) {
       const who = this.adultBy ? adults(h).find((a) => a.id === this.adultBy)?.name : '';
       return html`<div class="grown on">${icon(mdiLockOpenVariant)}<span class="who">${who ? `Adult mode · ${who}` : 'Grown-up mode'}</span>
-        ${pinsOk ? html`<button class="gbtn" @click=${(e: Event) => this.openPad(e)}>PINs</button>` : nothing}
+        <button class="gbtn" @click=${(e: Event) => this.openPad(e)}>PINs</button>
         <button class="gbtn lockb" @click=${this.lock}>${icon(mdiLockOutline)}Lock</button></div>`;
     }
     return html`<div class="grown">${icon(mdiAccountChildOutline)}<span class="muted">Kid-safe</span>
-      ${pinsOk ? html`<button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock with a PIN">${icon(mdiDialpad)}PIN</button>` : nothing}
+      <button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock with a PIN">${icon(mdiDialpad)}PIN</button>
       <hold-button label="Grown-up: hold" duration="4000" @confirm=${this.grownUp}></hold-button></div>`;
   }
 
@@ -1201,6 +1224,13 @@ export class FamilyDashPanel extends LitElement {
     const list = adults(h);
     const who = list.find((a) => a.id === p.person);
     const rec = this.pins ?? emptyRecord();
+    const stuck = !list.length ? html`No family member with a Home Assistant login found. Set <code>adults</code> in the dashboard settings.`
+      : this.pinsErr ? html`PINs are unavailable right now.` : null;
+    if (stuck) {
+      return html`<div class="pad"><p class="pinhint" role="status">${stuck}</p>
+        ${this.kidSafe ? html`<p class="muted">Use the grown-up hold instead:</p>
+          <hold-button style="--hold-h:56px;--hold-bg:var(--well);min-width:240px" label="Grown-up: hold" duration="4000" @confirm=${() => { this.closeSheet(); this.grownUp(); }}></hold-button>` : nothing}</div>`;
+    }
     if (p.step === 'pick') {
       return html`<div class="pad"><p class="muted">Who’s unlocking?</p>
         <div class="who-list">${list.map((a) => html`<button class="adult" style="--pc:${a.color}" @click=${() => this.pickAdult(a.id)}>

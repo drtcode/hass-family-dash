@@ -8,6 +8,8 @@
 //   ?sample=1          pretend the family calendars are back, with sample events
 //   ?rain=1            sample rain amounts in every drop band; ?rainunit=in for inches
 //   ?cams=webrtc|hls|mjpeg|snapshot   how camera live view connects (fake WebRTC/HLS with a test pattern)
+//   ?batteries=long    three low batteries with long names
+//   ?noadults=1        no person has a login; ?pinsfail=1  the PIN record can't be read
 //   ?calfeat=7         the Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Garbage can add
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins)
@@ -171,6 +173,16 @@ async function boot() {
   if (q.get('sun')) states['sun.sun'] = { ...states['sun.sun'], state: q.get('sun') === 'up' ? 'above_horizon' : 'below_horizon' };
   const sample = q.get('sample') === '1';
   if (sample) states['calendar.family'] = { ...states['calendar.family'], state: 'off' };
+  if (q.get('batteries') === 'long') { // three low batteries with long names: the strip chip's detail must stay inside it
+    const names = ['Sample phone with a long name', 'Laundry room leak sensor downstairs', 'Back garden weather station sensor'];
+    Object.keys(states).filter((id) => states[id].attributes.device_class === 'battery').slice(0, 3).forEach((id, i) => {
+      states[id] = { ...states[id], state: String(14 + i * 9), attributes: { ...states[id].attributes, friendly_name: names[i] } };
+    });
+  }
+  if (q.get('noadults') === '1') for (const id of Object.keys(states)) if (id.startsWith('person.')) {
+    const { user_id: _u, ...attributes } = states[id].attributes;
+    states[id] = { ...states[id], attributes };
+  }
   if (cams === 'snapshot') for (const id of Object.keys(states)) if (id.startsWith('camera.')) {
     const { access_token: _gone, ...attributes } = states[id].attributes;
     states[id] = { ...states[id], attributes };
@@ -323,6 +335,7 @@ async function boot() {
       return cal[id] as T;
     },
     async callWS<T>(msg: Record<string, unknown>): Promise<T> {
+      if (msg.type === 'frontend/get_user_data' && q.get('pinsfail') === '1') throw new Error('unknown command');
       if (msg.type === 'frontend/get_user_data') return { value: userData()[String(msg.key)] ?? null } as T;
       if (msg.type === 'frontend/set_user_data') {
         console.info('[mock] set_user_data', String(msg.key)); // the value holds hashes only; not logged either way

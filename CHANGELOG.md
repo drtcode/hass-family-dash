@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.1
+- Tap your name on Now to unlock adult mode (kid-safe tablet). Now shows **Kid-safe** or **Adult · Name** with **Lock**.
+- The PIN way in never hides: with no adult logins found, or PINs that can't load, the pad says why and offers the grown-up hold.
+- Fixed: on a phone, a long notice (e.g. low batteries) spilled out of its chip over the next card. It now shows 2 lines; tap for the full list.
+
 ## v0.9.0
 - Rain drops in the forecast: 1–5 drops by amount (per hour on Now and in the 24 hours; daily totals in the week). The chance of rain shows only when no amount is forecast.
 - Rain amounts follow the weather's unit (mm or in); the week no longer says "mm" for inches.

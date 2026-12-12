@@ -69,6 +69,19 @@ export const styles = css`
   .people { display: flex; gap: 18px; }
   .person { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 76px; }
   .person.away { opacity: .55; }
+  button.person { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 14px; }
+  button.person:focus-visible { outline: 2px solid var(--lamp); outline-offset: 4px; }
+  button.person:active .av { transform: scale(.94); }
+  .nowlock { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--well);
+    color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; flex: none; }
+  button.nowlock { cursor: pointer; text-align: left; }
+  .nowlock span { display: flex; flex-direction: column; line-height: 1.15; }
+  .nowlock small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .nowlock svg.i { width: 22px; height: 22px; color: var(--muted); }
+  .nowlock.on { background: var(--glow, var(--well)); padding-right: 4px; }
+  .nowlock.on .gbtn.lockb { min-height: 44px; padding: 0 14px; }
+  .pinhint { font-weight: 600; }
+  .pinhint code { font-size: .95em; padding: 1px 6px; border-radius: 6px; background: var(--well); }
   .av {
     width: 48px; height: 48px; border-radius: 50%; color: #fff; display: grid; place-items: center;
     font-weight: 600; font-size: 19px; overflow: hidden; background-size: cover; background-position: center;
@@ -445,6 +458,9 @@ export const styles = css`
     .greet h1 { font-size: 20px; }
     .greet p { font-size: 14px; }
     .topright { width: 100%; justify-content: space-between; gap: 12px; }
+    .topright { flex-wrap: wrap; }
+    .nowlock { flex-basis: 100%; justify-content: flex-start; }
+    .nowlock.on .gbtn.lockb { margin-left: auto; }
     .vr { display: none; }
     .wx svg.i { width: 32px; height: 32px; }
     .wx .t { font-size: 28px; }
@@ -453,7 +469,9 @@ export const styles = css`
     .av { width: 36px; height: 36px; font-size: 15px; }
     .strip { flex-direction: column; gap: 8px; }
     .chip { flex-wrap: wrap; row-gap: 0; padding: 8px 8px 8px 16px; }
-    .chip .d { white-space: normal; flex-basis: 100%; padding-left: 34px; font-size: 14px; }
+    /* #28: the detail wraps to 2 lines at most inside the chip (the chip grows); the full list is one tap away */
+    .chip { flex: 0 0 auto; height: auto; } /* a column strip: basis 0 pinned chips at min-height */
+    .chip .d { white-space: normal; flex-basis: 100%; padding-left: 34px; font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
     .chip hold-button { margin-left: auto; }
     .warm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ev .what b { white-space: normal; }

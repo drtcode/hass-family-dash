@@ -807,6 +807,80 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
   await page.close();
 }
 
+// 27. #28 phone chip stays inside its card; #29 tap your name on Now
+{
+  const { page } = await open('?sun=up&batteries=long&user=kiosk', { width: 390, height: 844 });
+  const r = await panel(page).locator('.strip .chip', { hasText: 'batter' }).first().evaluate((c) => {
+    const box = c.getBoundingClientRect();
+    const next = c.closest('.strip').nextElementSibling?.getBoundingClientRect();
+    return { sh: c.scrollHeight, ch: c.clientHeight, bottom: box.bottom, nextTop: next?.top ?? 1e9 };
+  });
+  check('#28 phone: the chip holds its detail', r.sh <= r.ch + 1, JSON.stringify(r));
+  check('#28 phone: no overlap with the next card', r.bottom <= r.nextTop, JSON.stringify(r));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&user=kiosk&pins=1');
+  const p = panel(page);
+  const taps = await p.locator('header.top button.person').count();
+  const all = await p.locator('header.top .person').count();
+  check('#29: adults are buttons on Now, kids are not', taps >= 1 && taps < all, `${taps}/${all}`);
+  check('#29: a kid avatar is not a button', await p.locator('header.top div.person').first().evaluate((el) => el.tagName === 'DIV' && !el.getAttribute('role')));
+  check('#29: Now shows Kid-safe', (await p.locator('header.top .nowlock').textContent()).includes('Kid-safe'));
+  await p.locator('header.top button.person').first().click();
+  await page.waitForTimeout(300);
+  check('#29: tapping your name opens your PIN pad', await p.locator('dash-modal .keys .key').count() === 11 && !(await p.locator('dash-modal .adult').count()));
+  for (const d of PIN) await p.locator(`dash-modal .key[aria-label="${d}"]`).click();
+  await page.waitForTimeout(600);
+  check('#29: right PIN → adult mode on Now', /Adult · \S+/.test(await p.locator('header.top .nowlock').textContent()) && !(await p.locator('dash-modal').count()));
+  check('#29: no avatar buttons in adult mode', !(await p.locator('header.top button.person').count()));
+  await page.evaluate(() => { window.dash.el.go('climate'); });
+  await page.waitForTimeout(300);
+  check('#29: a climate stepper unlocks', await p.getByRole('button', { name: 'Raise Main floor' }).isEnabled());
+  await page.evaluate(() => { window.dash.el.go('now'); });
+  await page.waitForTimeout(300);
+  await p.locator('header.top .nowlock .lockb').click();
+  await page.waitForTimeout(300);
+  check('#29: Lock on Now relocks', (await p.locator('header.top .nowlock').textContent()).includes('Kid-safe'));
+  await page.close();
+}
+for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sidebar=hidden&adultms=600000&pins=1']) {
+  const { page } = await open(qs, { width: 1097, height: 617 });
+  const p = panel(page);
+  if (qs.includes('pins=1')) {
+    await p.locator('header.top button.person').first().click();
+    await page.waitForTimeout(300);
+    for (const d of PIN) await p.locator(`dash-modal .key[aria-label="${d}"]`).click();
+    await page.waitForTimeout(600);
+  }
+  const state = (await p.locator('header.top .nowlock').textContent()).trim().split(/\s+/)[0];
+  check(`#29: Now fits 1097×617 with the ${state} banner`, await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&user=kiosk&noadults=1');
+  const p = panel(page);
+  check('#29: no adults → no avatar buttons', !(await p.locator('header.top button.person').count()));
+  await p.locator('header.top .nowlock').click();
+  await page.waitForTimeout(300);
+  check('#29: no adults → the pad explains', (await p.locator('dash-modal .pinhint').textContent()).includes('adults') && await p.locator('dash-modal hold-button').count() === 1);
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up&user=kiosk&pinsfail=1&view=climate');
+  const p = panel(page);
+  check('#29: PIN button still shows when PINs can’t load', await p.locator('.grown .gbtn').count() === 1);
+  await p.locator('.grown .gbtn').click();
+  await page.waitForTimeout(300);
+  check('#29: PINs unavailable → says so, offers the hold', (await p.locator('dash-modal .pinhint').textContent()).includes('unavailable') && await p.locator('dash-modal hold-button').count() === 1);
+  await page.close();
+}
+{
+  const { page } = await open('?sun=up');
+  check('#29: non-kiosk users: avatars are not buttons, no banner', !(await panel(page).locator('header.top button.person').count()) && !(await panel(page).locator('header.top .nowlock').count()));
+  await page.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

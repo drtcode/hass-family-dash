@@ -37,8 +37,8 @@ releases, and setting up a Windows wall tablet.
 Also built in:
 - **Day and evening palettes**, switched by `sun.sun`, with a manual override on the rail.
 - **Kid-safe profile** for the tablet user. Lights always work, but climate, unlocking, and switches and fans
-  (which can run heaters or tools) need a grown-up: hold a button for 4 s, or tap **PIN** and enter an adult's
-  4-digit PIN. Adult mode ends after 2 minutes without a touch, with **Lock**, or at night.
+  (which can run heaters or tools) need a grown-up: **tap your name** on Now (or **PIN** on the other screens) and enter your 4-digit PIN, or hold
+  a button for 4 s. Now shows **Kid-safe** or **Adult · Name** with **Lock** in the header. Adult mode ends after 2 minutes without a touch, with **Lock**, or at night.
 - **Adult PINs:** the first time, a grown-up holds 4 s and sets one. In adult mode, **PINs** changes or clears
   any adult's PIN. Five wrong tries pause the pad for a minute (longer each time). PINs are stored hashed in
   the tablet user's HA profile data, so all kid-safe tablets share them; no YAML, no restart.

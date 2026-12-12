@@ -53,7 +53,7 @@ export const round = (n: unknown) => (typeof n === 'number' && isFinite(n) ? Mat
 
 // ---------- people ----------
 
-export interface PersonVM { name: string; initial: string; color: string; where: string; away: boolean; picture?: string }
+export interface PersonVM { entity?: string; name: string; initial: string; color: string; where: string; away: boolean; picture?: string }
 
 export function people(h: Hass): PersonVM[] {
   return house(h).people.flatMap((p) => {
@@ -69,7 +69,7 @@ export function people(h: Hass): PersonVM[] {
       else if (s === 'unknown' || s === 'unavailable') { where = 'Not tracked'; away = true; }
       else { where = h.states[`zone.${s}`]?.attributes.friendly_name ?? s; away = true; }
     }
-    return [{ name, initial: name.trim().charAt(0).toUpperCase(), color: p.color, where, away, picture: e?.attributes.entity_picture }];
+    return [{ entity: p.entity, name, initial: name.trim().charAt(0).toUpperCase(), color: p.color, where, away, picture: e?.attributes.entity_picture }];
   });
 }
 
