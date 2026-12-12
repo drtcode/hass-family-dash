@@ -823,10 +823,14 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
 {
   const { page } = await open('?sun=up&user=kiosk&pins=1');
   const p = panel(page);
-  const taps = await p.locator('header.top button.person').count();
-  const all = await p.locator('header.top .person').count();
-  check('#29: adults are buttons on Now, kids are not', taps >= 1 && taps < all, `${taps}/${all}`);
-  check('#29: a kid avatar is not a button', await p.locator('header.top div.person').first().evaluate((el) => el.tagName === 'DIV' && !el.getAttribute('role')));
+  check('Every name on Now is a button', await p.locator('header.top button.person').count() === await p.locator('header.top .person').count());
+  await p.locator('header.top button.person').nth(1).click();
+  await page.waitForTimeout(300);
+  check('A name without a login: says so, offers the adults and the hold', (await p.locator('dash-modal .pinhint').textContent()).includes('no Home Assistant login')
+    && await p.locator('dash-modal .adult').count() >= 1 && await p.locator('dash-modal hold-button').count() === 1);
+  check('The pad uses the name Now shows', (await p.locator('dash-modal .adult').first().textContent()).includes('David'), await p.locator('dash-modal .adult').first().textContent());
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
   check('Kid-safe is quiet: no banner, no "Kid-safe" label on Now', !(await p.locator('.adultbar').count()) && !(await p.locator('main').innerText()).includes('Kid-safe'));
   await p.locator('header.top button.person').first().click();
   await page.waitForTimeout(300);
@@ -836,7 +840,6 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
   const bar = await p.locator('.adultbar').boundingBox();
   check('#29: right PIN → amber Adult mode bar at the top', /Adult mode · \S+/.test(await p.locator('.adultbar').textContent()) && bar && bar.y < 10 && !(await p.locator('dash-modal').count()), JSON.stringify(bar));
   check('Adult bar is amber', await p.locator('.adultbar').evaluate((el) => getComputedStyle(el).backgroundColor) === 'rgb(233, 162, 31)');
-  check('#29: no avatar buttons in adult mode', !(await p.locator('header.top button.person').count()));
   await page.evaluate(() => { window.dash.el.go('climate'); });
   await page.waitForTimeout(300);
   check('#29: a climate stepper unlocks', await p.getByRole('button', { name: 'Raise Main floor' }).isEnabled());
@@ -863,7 +866,11 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
 {
   const { page } = await open('?sun=up&user=kiosk&noadults=1');
   const p = panel(page);
-  check('#29: no adults → no avatar buttons', !(await p.locator('header.top button.person').count()));
+  await p.locator('header.top button.person').first().click();
+  await page.waitForTimeout(300);
+  check('No adults: tapping a name explains', (await p.locator('dash-modal .pinhint').textContent()).includes('adults'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
   await page.evaluate(() => { window.dash.el.go('climate'); });
   await page.waitForTimeout(300);
   await p.locator('.grown .gbtn').click();
@@ -882,7 +889,19 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
 }
 {
   const { page } = await open('?sun=up');
-  check('#29: non-kiosk users: avatars are not buttons, no banner', !(await panel(page).locator('header.top button.person').count()) && !(await panel(page).locator('.adultbar').count()));
+  check('Non-kiosk users: no adult bar', !(await panel(page).locator('.adultbar').count()));
+  await panel(page).locator('header.top button.person').first().click();
+  await page.waitForTimeout(300);
+  check('Non-kiosk users: tapping a name says everything is unlocked', (await panel(page).locator('dash-modal .pinhint').textContent()).includes('already unlocked'));
+  await page.close();
+}
+
+// 28. Kid-safe matches the person linked to the login, not only the user name
+{
+  const { page } = await open('?sun=up&user=tablet&view=climate');
+  const p = panel(page);
+  check('Kid-safe by linked person: PIN and hold show', await p.locator('.grown .gbtn').count() === 1 && await p.locator('.grown hold-button').count() === 1);
+  check('Kid-safe by linked person: climate locked', await p.getByRole('button', { name: 'Raise Main floor' }).isDisabled());
   await page.close();
 }
 

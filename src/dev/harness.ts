@@ -10,6 +10,7 @@
 //   ?cams=webrtc|hls|mjpeg|snapshot   how camera live view connects (fake WebRTC/HLS with a test pattern)
 //   ?batteries=long    three low batteries with long names
 //   ?noadults=1        no person has a login; ?pinsfail=1  the PIN record can't be read
+//   ?user=tablet       a user named "Wall tablet" linked to the Kiosk person
 //   ?calfeat=7         the Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Garbage can add
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins)
@@ -300,7 +301,10 @@ async function boot() {
     states,
     ...reg,
     dockedSidebar: q.get('sidebar') === 'hidden' ? 'always_hidden' : 'docked',
-    user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false } : { id: 'd', name: 'Admin', is_admin: true },
+    user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false }
+      // a user whose name isn't on the list, linked to person.kiosk (the person's name is)
+      : q.get('user') === 'tablet' ? { id: String(states['person.kiosk']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
+      : { id: 'd', name: 'Admin', is_admin: true },
     config: { time_zone: TZ, unit_system: { temperature: '°C' } },
     async callService(domain, service, data = {}) {
       const id = String(data.entity_id);

@@ -41,7 +41,7 @@ type Sheet =
   | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' };
 
 /** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
-interface Pad { step: 'pick' | 'hold' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
+interface Pad { step: 'info' | 'pick' | 'hold' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
 
 /** The add-event form. */
 interface Draft extends EventFields { error: string; busy: boolean; editing?: CalEvent }
@@ -65,7 +65,29 @@ const SWATCHES: Array<[string, number, number]> = [
 type Grade = 'day' | 'evening';
 
 /** Kid-safe users, matched without regard to case ("Kiosk" or "kiosk"). */
-const kidUser = (name?: string) => !!name && config.kidSafeUsers.some((u) => u.toLowerCase() === name.toLowerCase());
+/**
+ * The signed-in user is on the kid-safe list: by their user name, or by the name or id of the person
+ * linked to their login (HA's user name and person name can differ, e.g. "Kiosk" vs "Kiosk tablet").
+ */
+const kidMemo = new WeakMap<object, boolean>();
+const kidUser = (h?: Hass) => {
+  if (!h?.user) return false;
+  const hit = kidMemo.get(h.states);
+  if (hit !== undefined) return hit;
+  const r = isKid(h);
+  kidMemo.set(h.states, r);
+  return r;
+};
+const isKid = (h: Hass) => {
+  const list = new Set(config.kidSafeUsers.map((u) => u.trim().toLowerCase()));
+  if (!h.user || !list.size) return false;
+  const names = [h.user.name];
+  const uid = h.user.id;
+  for (const e of Object.values(h.states)) {
+    if (uid && e.entity_id.startsWith('person.') && e.attributes.user_id === uid) names.push(String(e.attributes.friendly_name ?? ''), e.entity_id.slice(7));
+  }
+  return names.some((n) => !!n && list.has(n.trim().toLowerCase()));
+};
 
 const icon = (d: string, cls = 'i') => html`<svg class=${cls} viewBox="0 0 24 24" aria-hidden="true"><path d=${d}></path></svg>`;
 
@@ -308,7 +330,7 @@ export class FamilyDashPanel extends LitElement {
   /** Night mode: the kid-safe tablet, at night, left alone for a few minutes. */
   private get sleeping(): boolean {
     const h = this.hass;
-    if (!h || !kidUser(h.user?.name)) return false;
+    if (!h || !kidUser(h)) return false;
     const hr = hour24(this.now, h.config.time_zone);
     const { fromHour, toHour, idleMinutes } = config.night;
     const night = fromHour > toHour ? hr >= fromHour || hr < toHour : hr >= fromHour && hr < toHour;
@@ -325,7 +347,7 @@ export class FamilyDashPanel extends LitElement {
   };
 
   private get kidSafe(): boolean {
-    return kidUser(this.hass?.user?.name) && !this.adultActive;
+    return kidUser(this.hass) && !this.adultActive;
   }
 
   /** Adult mode lasts while someone keeps touching the screen (grownUpSeconds of idle ends it). */
@@ -519,7 +541,7 @@ export class FamilyDashPanel extends LitElement {
   // ---------- PINs (frontend user data of the signed-in user) ----------
 
   private async loadPins() {
-    if (!kidUser(this.hass?.user?.name)) return;
+    if (!kidUser(this.hass)) return;
     const seq = this.pinSeq;
     try {
       const r = await this.hass!.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: PIN_KEY });
@@ -532,6 +554,21 @@ export class FamilyDashPanel extends LitElement {
     this.pinSeq++;
     this.pins = r;
     try { await this.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); return true; } catch { return false; }
+  }
+
+  /** A name on Now: that adult's PIN pad; otherwise say why not, never nothing. */
+  private tapPerson(e: Event, entity: string | undefined, name: string) {
+    const h = this.hass!;
+    if (!kidUser(h)) {
+      this.pad = { step: 'info', person: '', digits: '', first: '', busy: false,
+        msg: `You’re signed in as ${h.user?.name ?? 'a grown-up'}, so everything is already unlocked. Adult mode is for the kid-safe tablet.` };
+      this.openSheet({ kind: 'pin' }, e);
+      return;
+    }
+    const list = adults(h);
+    if (!this.kidSafe || !list.length || (entity && list.some((a) => a.id === entity))) { this.openPad(e, entity); return; }
+    this.openPad(e);
+    this.pad = { ...this.pad!, step: 'pick', person: '', msg: `${name} has no Home Assistant login for a PIN.` };
   }
 
   /** The PIN pad; `person` (a tapped name on Now) skips the "who's unlocking?" step. */
@@ -608,7 +645,7 @@ export class FamilyDashPanel extends LitElement {
     return !this.phone && (h.dockedSidebar === 'always_hidden' || !!h.kioskMode || this.narrow);
   }
 
-  private exit = () => armExit({ kid: kidUser(this.hass?.user?.name), from: this });
+  private exit = () => armExit({ kid: kidUser(this.hass), from: this });
 
   private cycleGrade = () => {
     const sunGrade: Grade = this.hass?.states['sun.sun']?.state === 'below_horizon' ? 'evening' : 'day';
@@ -642,7 +679,7 @@ export class FamilyDashPanel extends LitElement {
         ${this.showExit ? html`<hold-button class="exit" label="Exit" spoken="Open the Home Assistant menu, hold 4 seconds" duration="4000"
           .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>` : nothing}
       </nav>
-      <main class="enter ${this.view} ${this.kidSafe || !kidUser(this.hass?.user?.name) ? '' : 'is-adult'}">
+      <main class="enter ${this.view} ${this.kidSafe || !kidUser(this.hass) ? '' : 'is-adult'}">
         ${this.renderAdultBar()}
         ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate()
           : this.view === 'calendar' ? this.renderCalendar() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
@@ -676,7 +713,6 @@ export class FamilyDashPanel extends LitElement {
     const wi = weatherInfo(w?.state, this.grade === 'evening');
     const today = this.daily?.[0];
     const ppl = people(h);
-    const unlock = new Set(this.kidSafe && kidUser(h.user?.name) ? adults(h).map((a) => a.id) : []);
     return html`<header class="top">
       <div class="clockrow">
         <button class="menu" aria-label="Home Assistant menu" @click=${() => this.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true }))}>${icon(mdiMenu)}</button>
@@ -692,10 +728,8 @@ export class FamilyDashPanel extends LitElement {
           ${ppl.map((p) => {
             const inner = html`<div class="av" style="background-color:${p.color};${p.picture ? `background-image:url('${p.picture}')` : ''}">${p.picture ? '' : p.initial}</div>
               <span>${p.name}</span>${p.where ? html`<small>${p.where}</small>` : nothing}`;
-            // On the kid-safe tablet, a grown-up taps their own name to unlock adult mode.
-            return p.entity && unlock.has(p.entity)
-              ? html`<button class="person tap ${p.away ? 'away' : ''}" style="--ring:${p.color}" aria-label=${`${p.name}: unlock adult mode`} @click=${(e: Event) => this.openPad(e, p.entity)}>${inner}</button>`
-              : html`<div class="person ${p.away ? 'away' : ''}" style="--ring:${p.color}">${inner}</div>`;
+            // Tap your name for adult mode. Every name answers: the pad says what to do when it can't unlock.
+            return html`<button class="person ${p.away ? 'away' : ''}" style="--ring:${p.color}" aria-label=${`${p.name}: adult mode`} @click=${(e: Event) => this.tapPerson(e, p.entity, p.name)}>${inner}</button>`;
           })}
         </div>` : nothing}
       </div>
@@ -889,7 +923,7 @@ export class FamilyDashPanel extends LitElement {
   /** Adult mode on the kid-safe tablet: a yellow bar across the top of every screen. Kid-safe is the quiet default. */
   private renderAdultBar(): TemplateResult | typeof nothing {
     const h = this.hass!;
-    if (!kidUser(h.user?.name) || this.kidSafe) return nothing;
+    if (!kidUser(h) || this.kidSafe) return nothing;
     const who = this.adultBy ? adults(h).find((a) => a.id === this.adultBy)?.name : '';
     return html`<div class="adultbar" role="status">${icon(mdiLockOpenVariant)}<b>${who ? `Adult mode · ${who}` : 'Adult mode'}</b>
       <span class="sub">Locks after ${Math.round(config.grownUpSeconds / 60) || 1} min without a touch</span>
@@ -900,7 +934,7 @@ export class FamilyDashPanel extends LitElement {
   /** The way in on Rooms, Climate, Calendar and Security (on Now, tap your name). Hidden in adult mode: the bar says it. */
   private renderGrownUp(): TemplateResult {
     const h = this.hass!;
-    if (!kidUser(h.user?.name) || !this.kidSafe) return html``;
+    if (!kidUser(h) || !this.kidSafe) return html``;
     return html`<div class="grown">
       <button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock adult mode with a PIN">${icon(mdiDialpad)}PIN</button>
       <hold-button label="Grown-up: hold" duration="4000" @confirm=${this.grownUp}></hold-button></div>`;
@@ -1219,15 +1253,18 @@ export class FamilyDashPanel extends LitElement {
     const rec = this.pins ?? emptyRecord();
     const stuck = !list.length ? html`No family member with a Home Assistant login found. Set <code>adults</code> in the dashboard settings.`
       : this.pinsErr ? html`PINs are unavailable right now.` : null;
+    if (p.step === 'info') return html`<div class="pad"><p class="pinhint" role="status">${p.msg}</p></div>`;
     if (stuck) {
       return html`<div class="pad"><p class="pinhint" role="status">${stuck}</p>
         ${this.kidSafe ? html`<p class="muted">Use the grown-up hold instead:</p>
           <hold-button style="--hold-h:56px;--hold-bg:var(--well);min-width:240px" label="Grown-up: hold" duration="4000" @confirm=${() => { this.closeSheet(); this.grownUp(); }}></hold-button>` : nothing}</div>`;
     }
     if (p.step === 'pick') {
-      return html`<div class="pad"><p class="muted">Who’s unlocking?</p>
+      return html`<div class="pad">${p.msg ? html`<p class="pinhint" role="status">${p.msg}</p>` : nothing}<p class="muted">Who’s unlocking?</p>
         <div class="who-list">${list.map((a) => html`<button class="adult" style="--pc:${a.color}" @click=${() => this.pickAdult(a.id)}>
-          <span class="av" style="background:${a.color}">${a.initial}</span>${a.name}</button>`)}</div></div>`;
+          <span class="av" style="background:${a.color}">${a.initial}</span>${a.name}</button>`)}</div>
+        <p class="muted">Or a grown-up holds:</p>
+        <hold-button style="--hold-h:56px;--hold-bg:var(--well);min-width:240px" label="Grown-up: hold" duration="4000" @confirm=${() => { this.closeSheet(); this.grownUp(); }}></hold-button></div>`;
     }
     if (p.step === 'manage') {
       const wait = lockedFor(rec, Date.now());
