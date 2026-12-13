@@ -91,7 +91,7 @@ const sheets = {
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.down(); await page.waitForTimeout(4300); await page.mouse.up();
   },
-  pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.grown .gbtn', { hasText: 'PINs' }).click(); },
+  pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click(); },
   device: async (p, page) => {
     const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
     await t.scrollIntoViewIfNeeded();
