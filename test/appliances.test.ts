@@ -127,3 +127,33 @@ test('fridge door open past the limit, and a warm freezer, need attention', () =
   assert.equal(vm.reason, 'Door open');
   assert.ok(vm.temps[0].warm);
 });
+
+test('Whirlpool/Maytag laundry: real state names', () => {
+  applyConfig(undefined);
+  const enumA = { device_class: 'enum' };
+  const end = new Date(NOW.getTime() + 42 * 60_000).toISOString();
+  const machine = (name: string, state: string, extra: Ent[] = []) => ({ id: name, name, platform: 'whirlpool', ents: [
+    [`sensor.${name.toLowerCase()}_state`, state, enumA],
+    [`sensor.${name.toLowerCase()}_end_time`, end, { device_class: 'timestamp' }],
+    [`binary_sensor.${name.toLowerCase()}_door`, 'off', { device_class: 'door' }],
+    [`binary_sensor.${name.toLowerCase()}_fault`, 'off', { device_class: 'problem', friendly_name: `${name} Fault` }],
+    [`sensor.${name.toLowerCase()}_fault_code`, 'none'],
+    ...extra,
+  ] as Ent[] });
+  const vmOf = (m: ReturnType<typeof machine>) => { const h = hass([m]); return applianceVM(h, findAppliances(h)[0], NOW); };
+  const w = vmOf(machine('Washer', 'cycle_washing', [['binary_sensor.washer_door_lock', 'on', { device_class: 'lock' }]]));
+  assert.equal(w.status, 'running');
+  assert.equal(w.kind, 'washer');
+  assert.equal(w.minutes, 42);
+  assert.equal(vmOf(machine('Washer', 'cycle_spinning')).status, 'running');
+  assert.equal(vmOf(machine('Dryer', 'running_maincycle')).status, 'running');
+  assert.equal(vmOf(machine('Dryer', 'pause')).status, 'paused');
+  assert.equal(vmOf(machine('Dryer', 'standby')).status, 'idle');
+  assert.equal(vmOf(machine('Dryer', 'cancelled')).status, 'idle');
+  const lo = vmOf(machine('Dryer', 'running_maincycle', [['binary_sensor.dryer_low_airflow', 'on', { device_class: 'problem', friendly_name: 'Dryer Low airflow' }]]));
+  assert.equal(lo.status, 'attention');
+  assert.equal(lo.reason, 'Low airflow');
+  const f = vmOf(machine('Washer', 'hard_stop_or_error'));
+  assert.equal(f.status, 'attention');
+  assert.equal(f.reason, 'Stopped: error');
+});

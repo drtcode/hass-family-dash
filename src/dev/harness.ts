@@ -393,7 +393,9 @@ async function boot() {
     },
   };
 
-  el.panel = { config: q.get('config') === '0' ? undefined : (house as any) };
+  const cfg = q.get('config') === '0' ? undefined : { ...(house as any) };
+  if (cfg && q.get('noadults') === '1') delete cfg.adults; // no one to unlock, whatever the settings say
+  el.panel = { config: cfg };
   if (q.get('pins') === '1' && !(PIN_KEY in userData())) {
     applyConfig(el.panel.config);
     const first = adults(hass)[0];

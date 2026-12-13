@@ -48,12 +48,21 @@ const STATUS: Record<string, Status> = {
   error: 'attention', fault: 'attention', failure: 'attention', actionrequired: 'attention', alarm: 'attention', problem: 'attention',
   off: 'off', poweroff: 'off', poweredoff: 'off',
   ready: 'idle', idle: 'idle', standby: 'idle', inactive: 'idle', stop: 'idle', stopped: 'idle', none: 'idle', initial: 'idle',
+  // Whirlpool / Maytag (sensor.<machine>_state)
+  cyclewashing: 'running', cyclerinsing: 'running', cyclespinning: 'running', cyclefilling: 'running', cyclesoaking: 'running',
+  cyclesensing: 'running', runningmaincycle: 'running', runningpostcycle: 'running', delaycountdown: 'running', smartdelay: 'running',
+  delaypaused: 'paused', smartgridpause: 'paused',
+  exception: 'attention', hardstoporerror: 'attention', powerfailure: 'attention',
+  setting: 'idle', cancelled: 'idle', systeminitialize: 'idle',
 };
 /** Words people use, for raw states that say more than the status. */
 const SAYS: Record<string, string> = {
   delayedstart: 'Starts later', delaywash: 'Starts later', reserved: 'Starts later', preheat: 'Preheating', preheating: 'Preheating',
   rinse: 'Rinsing', rinsing: 'Rinsing', spin: 'Spinning', spinning: 'Spinning', drying: 'Drying', dry: 'Drying', cooling: 'Cooling',
   actionrequired: 'Needs attention',
+  cyclewashing: 'Washing', cyclerinsing: 'Rinsing', cyclespinning: 'Spinning', cyclefilling: 'Filling', cyclesoaking: 'Soaking',
+  cyclesensing: 'Sensing load', runningpostcycle: 'Finishing', delaycountdown: 'Starts later', smartdelay: 'Starts later',
+  hardstoporerror: 'Stopped: error', powerfailure: 'Power cut', exception: 'Needs attention',
 };
 /** Status entities, best first. */
 const STATUS_KEYS = [/operation_?state/, /machine_?state/, /run_?state/, /appliance_?state/, /(washer|dryer|dishwasher|oven)_?state/, /job_?state/, /cycle_?state/, /current_?status|_status$|^status/];
@@ -165,6 +174,12 @@ function minutesOf(e?: HassEntity): number | undefined {
 }
 
 /** A raw value as people say it: "Dishcare.Dishwasher.Program.Eco50" or "dishcare_dishwasher_program_eco_50" → "Eco 50". */
+/** A problem sensor's own name, without the appliance's ("Dryer Low airflow" → "Low airflow"). */
+function problemName(e: HassEntity, device: string): string {
+  const n = String(e.attributes.friendly_name ?? '').replace(new RegExp(`^${device.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*`, 'i'), '').trim();
+  return !n || /^(problem|fault|error|alarm)$/i.test(n) ? 'Needs attention' : n.charAt(0).toUpperCase() + n.slice(1);
+}
+
 export function said(s: string): string {
   const t = s.split('.').pop()!.replace(/^.*?program_/i, '').replace(/_/g, ' ').replace(/([a-z])(\d)/gi, '$1 $2').trim();
   return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
@@ -200,7 +215,8 @@ export function applianceVM(h: Hass, a: Appliance, now: Date): ApplianceVM {
     const e = S(id);
     if (!live(e)) continue;
     const bad = domain(id) === 'binary_sensor' ? e!.state === 'on' : !['none', 'no_error', 'noerror', 'ok', 'normal', 'off', ''].includes(norm(e!.state));
-    if (bad) { vm.status = 'attention'; vm.reason = domain(id) === 'binary_sensor' ? 'Needs attention' : said(e!.state); }
+    // A problem sensor says what's wrong by its name ("Dryer Low airflow" → "Low airflow")
+    if (bad) { vm.status = 'attention'; vm.reason = domain(id) === 'binary_sensor' ? problemName(e!, a.name) : said(e!.state); }
   }
   if (vm.status === 'attention' && !vm.reason) vm.reason = SAYS[raw] ?? (st ? said(st.state) : 'Needs attention');
 

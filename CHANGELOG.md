@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.4
+- Whirlpool / Maytag washers and dryers: washing, rinsing, spinning, drying and paused now read as running or paused (they showed idle), with time left from the end time.
+- A problem sensor says what's wrong by name ("Low airflow") instead of "Needs attention"; machine errors and power cuts too.
+
 ## v0.9.3
 - Every name on Now answers a tap: a grown-up's opens their PIN pad; a name without a Home Assistant login says so and offers the adults and the grown-up hold; on a grown-up's own login it says everything is already unlocked.
 - The PIN pad shows the names Now shows (e.g. "David", not the HA username).
