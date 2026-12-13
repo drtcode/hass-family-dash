@@ -71,9 +71,11 @@ Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests: time zones, discovery, signing and the updater
-npm run test:ui    # 32 interaction checks in Chromium (needs `npm run dev` running)
+npm run test:ui    # ~200 interaction checks in Chromium (needs `npm run dev` running and a build)
 npm run shots      # screenshots to shots/ (needs `npm run dev`)
-npm run build      # dist/dash.js + dist/loader.js
+npm run build      # dist/dash.js + dist/loader.js, then the size report
+npm run size       # size, gzip, what takes the space, change since the latest release
+npm run fonts      # re-subset fonts/*.woff2 into src/assets/fonts (Latin ranges in src/font-ranges.ts)
 npm run package    # deploy/family_dash.yaml from house.config.json, plus the updater files in dist/
 npm run sign -- v0.3.0   # sign a release with your passphrase (DEPLOY.md → Publishing a release)
 ```

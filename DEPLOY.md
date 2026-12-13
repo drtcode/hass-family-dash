@@ -74,8 +74,14 @@ make `house.config.json` (README → Settings), run `npm run package`, copy `dep
    ```
 5. Developer tools → YAML → **Check configuration**, then restart HA.
 
-To update a manual install, copy a new `dash.js` over the old one. `loader.js` refetches it within 10 minutes,
-with no restart.
+To update a manual install, copy a new `dash.js` over the old one. Screens pick it up on their next reload
+(`loader.js` reads the version at the top of `dash.js`), with no restart.
+
+**Caching (v0.10.0):** `loader.js` checks the first 256 bytes of `dash.js` on each load and imports
+`dash.js?v=<version>`, so the browser keeps the full file until a new release is installed. If that check fails or takes
+over 2 seconds, it falls back to the old 10-minute stamp. The signed updater replaces only `dash.js`, so installs
+from before v0.10.0 need the new `loader.js` once: re-run the installer, or copy `loader.js` from the release to
+`/config/www/family-dash/`. Until then admins see a reminder on the dashboard (tap it to hide).
 
 ## 3. Updating
 

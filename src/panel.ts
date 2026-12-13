@@ -48,6 +48,7 @@ interface Draft extends EventFields { error: string; busy: boolean; editing?: Ca
 
 /** Calendar view state, remembered on this screen. */
 const CAL_KEY = 'family-dash-calendar';
+const LOADER_HINT_KEY = 'family-dash-loader-hint';
 const CAL_RANGES: Array<[CalRange, string]> = [['today', 'Today'], ['3days', '3 days'], ['week', 'Week'], ['month', 'Month']];
 /** HA calendar features: create and delete events. */
 const CAN_CREATE = 1, CAN_DELETE = 2, CAN_UPDATE = 4;
@@ -120,6 +121,7 @@ export class FamilyDashPanel extends LitElement {
   @state() private error = '';
   @state() private camTick = 0;
   @state() private updating = '';
+  @state() private loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
   @state() private phone = false;
   @state() private lastTouch = Date.now();
   @state() private sheet: Sheet | null = null;
@@ -780,11 +782,18 @@ export class FamilyDashPanel extends LitElement {
     const up = this.availableUpdate;
     const update: AlertVM[] = this.updating ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: this.updating }]
       : up ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: `Update ${up} ready`, detail: `You have ${__DASH_VERSION__}. Signed by you.`, action: { label: 'Hold to update', hold: true, domain: '', service: '', entity: up } }] : [];
+    // Installs from before v0.10.0 have the old loader, which re-downloads dash.js every 10 minutes.
+    const loader: AlertVM[] = h.user?.is_admin && (window as any).__FD_LOADER__ !== 2 && !this.loaderHintSeen
+      ? [{ id: 'loader', level: 'info', icon: mdiUpdate, title: 'Re-run the installer to turn on caching', detail: 'Or copy loader.js from the release to www/family-dash. Reloads then skip the full download. Tap to hide.' }] : [];
     const err: AlertVM[] = this.error ? [{ id: 'err', level: 'alert', icon: mdiLightbulbOutline, title: this.error, detail: 'Try again in a moment' }] : [];
-    return [...err, ...urgent, ...appl, ...update, ...base.filter((a) => a.level !== 'alert')];
+    return [...err, ...urgent, ...appl, ...update, ...base.filter((a) => a.level !== 'alert'), ...loader];
   }
 
   private renderChip(a: AlertVM): TemplateResult {
+    if (a.id === 'loader') {
+      return html`<button class="chip ${a.level}" @click=${() => { this.loaderHintSeen = true; try { localStorage.setItem(LOADER_HINT_KEY, '1'); } catch { /* ignore */ } }}>
+        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span></button>`;
+    }
     if (a.id === 'batteries') {
       return html`<button class="chip ${a.level} more" @click=${(e: Event) => this.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;

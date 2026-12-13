@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.10.0
+- Smaller: dash.js is about 282 KB (was 342; 134 KB gzipped). The fonts carry Latin letters only (accents included), so names in other scripts use the system font character by character. The code is fully minified.
+- Caching: a reload now downloads only the first 256 bytes of dash.js to check the version, and uses the browser's copy until a new release is installed. **Existing installs:** re-run the installer once, or copy the release's `loader.js` to `/config/www/family-dash/`. Admins see a reminder until then. The old loader keeps working.
+- Size budget raised to 450 KB. `npm run size` (also the last step of `npm run build`) shows the size, gzip, what takes the space, and the change since the latest release.
+
 ## v0.9.4
 - Whirlpool / Maytag washers and dryers: washing, rinsing, spinning, drying, cool-down and paused now read as running or paused (they showed idle), with time left from the end time.
 - A problem sensor says what's wrong by name ("Low airflow") instead of "Needs attention"; machine errors and power cuts too.

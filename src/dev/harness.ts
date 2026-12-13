@@ -97,6 +97,8 @@ function clip(): Promise<string> {
   }));
 }
 if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
+// The real loader.js sets this; ?oldloader=1 acts like an install from before v0.10.0.
+if (!q.get('oldloader')) (window as any).__FD_LOADER__ = 2;
 if (q.get('served')) Object.assign(window, { __DASH_SERVED__: q.get('served'), __DASH_RUNNING__: 'v0.3.0', __DASH_IDLE_MS__: 1000 });
 if (q.get('adultms')) (window as any).__DASH_ADULT_MS__ = Number(q.get('adultms'));
 (window as any).__DASH_RELOAD__ = (v: string) => console.info('[mock] reload to', v);

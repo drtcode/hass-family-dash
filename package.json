@@ -1,23 +1,29 @@
 {
   "name": "family-dash",
   "private": true,
-  "version": "0.9.4",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build && cp deploy/loader.js dist/",
+    "build": "tsc --noEmit && vite build && cp deploy/loader.js dist/ && node scripts/size.mjs",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
     "test:ui": "node scripts/interact.mjs",
     "package": "node scripts/package.mjs",
     "shots": "node scripts/shots.mjs",
-    "sign": "node scripts/sign.mjs"
+    "sign": "node scripts/sign.mjs",
+    "fonts": "node --experimental-strip-types --no-warnings scripts/fonts.mjs",
+    "size": "node scripts/size.mjs"
   },
   "dependencies": {
     "@mdi/js": "7.4.47",
     "lit": "3.2.1"
   },
   "devDependencies": {
+    "esbuild": "0.24.2",
+    "fontverter": "2.1.0",
+    "rollup-plugin-minify-template-literals": "2.2.0",
+    "subset-font": "2.10.0",
     "typescript": "5.6.3",
     "vite": "6.0.7"
   }
