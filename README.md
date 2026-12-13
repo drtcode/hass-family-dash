@@ -27,12 +27,12 @@ releases, and setting up a Windows wall tablet.
 
 | View | What it does |
 |---|---|
-| **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; forecast with rain drops (more drops, more rain; the chance of rain only when no amount is forecast); scenes; lights. Tap batteries, the forecast or an event for details |
+| **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; appliances at a glance (time left, done, problems in red); forecast with rain drops (more drops, more rain; the chance of rain only when no amount is forecast); scenes and lights (as many as fit, **N more** for the rest). Tap an appliance, batteries, the forecast or an event for details |
 | **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size; tap a room's name or **+N more** for everything in it |
 | **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up holds the button |
 | **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
 | **Security** | Front door lock (hold to lock or unlock), door contact, leak sensors, camera snapshots; tap one for live video, nearly full screen: WebRTC or HLS the way Home Assistant's own player does it, else the MJPEG stream, else a snapshot every 10 s. The badge says **Live** or **Snapshot**; the stream stops when the sheet closes or the screen sleeps |
-| **Media** | Anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups |
+| **Media** | Anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups. A TV that is on gets play/pause; **Turn on** only where the TV supports it |
 
 Also built in:
 - **Day and evening palettes**, switched by `sun.sun`, with a manual override on the rail.

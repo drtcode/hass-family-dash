@@ -5,6 +5,7 @@ import {
   mdiWeatherPartlyCloudy, mdiWeatherPouring, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSnowyRainy,
   mdiWeatherSunny, mdiWeatherWindy, mdiWeatherWindyVariant, mdiWashingMachine, mdiTumbleDryer, mdiDishwasher, mdiFridgeOutline,
   mdiStove, mdiMicrowave, mdiGasBurner, mdiFan, mdiPowerPlugOutline,
+  mdiWashingMachineAlert, mdiTumbleDryerAlert, mdiDishwasherAlert, mdiFridgeAlert,
 } from '@mdi/js';
 import { config } from './config.ts';
 import { house, PALETTE, roomOf } from './discover.ts';
@@ -169,6 +170,28 @@ export function alerts(h: Hass, now: Date, events: CalEvent[]): AlertVM[] {
 }
 
 /** Appliance news for the strip: running (least time left first), then done. */
+/** Needs a grown-up first, then running (least time left first), paused, done, then the rest. */
+const APPL_ORDER: Record<string, number> = { attention: 0, running: 1, paused: 2, done: 3, idle: 4, off: 5, unavailable: 6 };
+
+/** The appliances card on Now: every appliance, busiest first; past `max`, the last place says "+N". */
+export function nowAppliances(h: Hass, now: Date, max: number): { shown: ApplianceVM[]; more: number } {
+  const vms = house(h).appliances.map((a) => applianceVM(h, a, now))
+    .map((v, i) => ({ v, i }))
+    .sort((a, b) => (APPL_ORDER[a.v.status] - APPL_ORDER[b.v.status])
+      || (a.v.status === 'running' ? (a.v.minutes ?? 1e9) - (b.v.minutes ?? 1e9) : 0) || a.i - b.i)
+    .map((x) => x.v);
+  if (vms.length <= max) return { shown: vms, more: 0 };
+  const shown = vms.slice(0, Math.max(0, max - 1));
+  return { shown, more: vms.length - shown.length };
+}
+
+/** The appliance icon, or its alert version when it needs a grown-up. */
+export function applianceIcon(kind: Kind, problem: boolean): string {
+  if (!problem) return APPLIANCE_ICON[kind];
+  return kind === 'washer' || kind === 'washer_dryer' ? mdiWashingMachineAlert : kind === 'dryer' ? mdiTumbleDryerAlert
+    : kind === 'dishwasher' ? mdiDishwasherAlert : kind === 'fridge' || kind === 'freezer' ? mdiFridgeAlert : APPLIANCE_ICON[kind];
+}
+
 export function applianceChips(h: Hass, now: Date): AlertVM[] {
   const vms = house(h).appliances.map((a) => applianceVM(h, a, now));
   const running = vms.filter((v) => v.status === 'running' && !['fridge', 'freezer', 'range_hood'].includes(v.kind))
@@ -348,8 +371,9 @@ export function media(h: Hass): MediaVM[] {
       title: a.media_title, artist: a.media_artist ?? a.media_series_title ?? a.app_name, app: a.app_name,
       picture: a.entity_picture, volume: typeof a.volume_level === 'number' ? Math.round(a.volume_level * 100) : undefined,
       can: {
-        playPause: !!(f & (F.PAUSE | F.PLAY)) && (st === 'playing' || st === 'paused'), prev: !!(f & F.PREV), next: !!(f & F.NEXT),
-        volume: !!(f & F.VOLUME_SET) && typeof a.volume_level === 'number', on: !!(f & F.TURN_ON), off: !!(f & F.TURN_OFF),
+        // A TV that is just "on" (no app reporting) still takes play/pause; some ignore it when nothing plays.
+        playPause: !!(f & (F.PAUSE | F.PLAY)) && ['on', 'idle', 'playing', 'paused', 'buffering'].includes(st), prev: !!(f & F.PREV), next: !!(f & F.NEXT),
+        volume: !!(f & F.VOLUME_SET) && typeof a.volume_level === 'number', on: st === 'off' && !!(f & F.TURN_ON), off: !!(f & F.TURN_OFF) && st !== 'off' && !isUnavailable(e),
       },
     };
   });

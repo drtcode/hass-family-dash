@@ -159,3 +159,22 @@ test('Whirlpool/Maytag laundry: real state names', () => {
   assert.equal(f.status, 'attention');
   assert.equal(f.reason, 'Stopped: error');
 });
+
+test('Now card: needs a grown-up first, then running (least time left), then done; "+N" past the limit', async () => {
+  const { nowAppliances, applianceIcon, APPLIANCE_ICON } = await import('../src/model.ts');
+  applyConfig(undefined);
+  const h = hass([
+    { id: 'wp', name: 'Washer', platform: 'whirlpool', ents: [['sensor.washer_washer_state', 'cycle_finished', {}, { tk: 'washer_state', changed: ago(5) }]] },
+    bosch(),
+    { id: 'oven', name: 'Wall oven', ents: [['switch.wall_oven_power', 'on'], ['sensor.wall_oven_status', 'preheating']] },
+    { id: 'lg', name: 'Fridge', platform: 'lg_thinq', ents: [['binary_sensor.fridge_door', 'on', { device_class: 'door' }], ['sensor.fridge_fridge_temp', '4', { device_class: 'temperature', unit_of_measurement: '°C' }]] },
+  ]);
+  const all = nowAppliances(h, NOW, 6);
+  assert.deepEqual(all.shown.map((v) => [v.name, v.status]), [['Fridge', 'attention'], ['Dishwasher', 'running'], ['Wall oven', 'running'], ['Washer', 'done']]);
+  assert.equal(all.more, 0);
+  const cut = nowAppliances(h, NOW, 3);
+  assert.deepEqual(cut.shown.map((v) => v.name), ['Fridge', 'Dishwasher']);
+  assert.equal(cut.more, 2);
+  assert.notEqual(applianceIcon('dryer', true), APPLIANCE_ICON.dryer, 'dryer has an alert icon');
+  assert.equal(applianceIcon('oven', true), APPLIANCE_ICON.oven, 'no alert icon: the card adds "!"');
+});

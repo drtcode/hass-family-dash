@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline, mdiChevronDown,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -21,7 +21,7 @@ import {
   clearPin, emptyRecord, failed, hashPin, lockedFor, parseRecord, PIN_KEY, PIN_LEN, setPin, succeeded, verifyPin, type PinRecord,
 } from './pin';
 import {
-  adults, air, alerts, APPLIANCE_ICON, applianceChips, type AlertVM, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
+  adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
   tidySummary, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
@@ -38,7 +38,8 @@ type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
 type Sheet =
   | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
   | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
-  | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' };
+  | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
+  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' };
 
 /** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
 interface Pad { step: 'info' | 'pick' | 'hold' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
@@ -127,6 +128,10 @@ export class FamilyDashPanel extends LitElement {
   @state() private sheet: Sheet | null = null;
   @state() private sliding: Record<string, number> = {};
   @state() private showAll = false;
+  /** Rows of scenes and lights that fit in Now's right column (the wall tablet is short); null = all. */
+  @state() private sceneRows: number | null = null;
+  @state() private lightRows: number | null = null;
+  @state() private nowTight = false;
   @state() private camLive = true;
   /** The camera sheet: connecting (snapshot shown), video (WebRTC/HLS), mjpeg (proxy stream; snapshot if it fails). */
   @state() private camMode: 'connecting' | 'video' | 'mjpeg' = 'connecting';
@@ -193,6 +198,8 @@ export class FamilyDashPanel extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this.ro.disconnect();
+    this.colRo.disconnect();
+    this.observedCol = undefined;
     document.removeEventListener('visibilitychange', this.onVisibility);
     clearTimeout(this.visTimer);
     this.stopCam();
@@ -206,7 +213,52 @@ export class FamilyDashPanel extends LitElement {
   protected updated() {
     // One stream at most, and only while its sheet is open: closing, changing view, night and idle all end it.
     if (this.camStream && this.sheet?.kind !== 'camera') this.stopCam();
+    this.fitNow();
   }
+
+  private colRo = new ResizeObserver(() => this.fitNow());
+  private observedCol?: Element;
+
+  /**
+   * Now's right column fits without scrolling: scenes give up rows first (down to one), then lights.
+   * Spare room gives rows back, scenes first. The rest is one tap away ("More").
+   */
+  private fitNow() {
+    const col = this.renderRoot.querySelector('main.now .cols > .col.right') as HTMLElement | null;
+    if (col !== this.observedCol) {
+      if (this.observedCol) this.colRo.unobserve(this.observedCol);
+      if (col) this.colRo.observe(col);
+      this.observedCol = col ?? undefined;
+    }
+    if (!col) return;
+    if (this.phone) { if (this.sceneRows !== null || this.lightRows !== null || this.nowTight) { this.sceneRows = null; this.lightRows = null; this.nowTight = false; } return; }
+    const tile = col.querySelector('.grid3 .tile') as HTMLElement | null;
+    const last = col.lastElementChild as HTMLElement | null;
+    if (!tile || !last) return;
+    const rowH = tile.offsetHeight + 8;
+    const used = last.getBoundingClientRect().bottom - col.getBoundingClientRect().top + col.scrollTop;
+    // The column may grow with its content (tall screens): the screen's bottom is the limit too.
+    const main = col.closest('main') as HTMLElement;
+    const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+    const room = Math.min(col.clientHeight, window.innerHeight - pad - col.getBoundingClientRect().top);
+    const free = room - used;
+    const rowsOf = (sel: string) => Math.ceil((col.querySelectorAll(`${sel} .tile`).length || 0) / 3);
+    const sc = this.sceneRows ?? rowsOf('.scenes'), li = this.lightRows ?? rowsOf('.lights');
+    const allSc = Math.ceil(this.sceneCount / 3), allLi = Math.ceil(this.lightCount / 3);
+    if (free < -1) {
+      if (sc > 1) this.sceneRows = sc - 1;
+      else if (li > 1) this.lightRows = li - 1;
+      else this.nowTight = true; // last resort: the Scenes and Lights titles go (the tiles say what they are)
+    } else if (this.nowTight && free >= 64) {
+      this.nowTight = false;
+    } else if (!this.nowTight && free >= rowH + 2) {
+      if (this.lightRows !== null && li < allLi) this.lightRows = li + 1 >= allLi ? null : li + 1;
+      else if (this.sceneRows !== null && sc < allSc) this.sceneRows = sc + 1 >= allSc ? null : sc + 1;
+    }
+  }
+
+  private get sceneCount() { return scenes(this.hass!).filter((s) => !s.unavailable).length; }
+  private get lightCount() { return lights(this.hass!).length; }
 
   // ---------- live camera ----------
 
@@ -778,7 +830,8 @@ export class FamilyDashPanel extends LitElement {
     const h = this.hass!;
     const base = alerts(h, this.now, this.events);
     const urgent = base.filter((a) => a.level === 'alert');
-    const appl = applianceChips(h, this.now).filter((c) => !urgent.some((u) => u.id === c.id));
+    // The appliances card on Now shows running and done; the strip keeps only appliance alerts.
+    const appl = house(h).appliances.length ? [] : applianceChips(h, this.now).filter((c) => !urgent.some((u) => u.id === c.id));
     const up = this.availableUpdate;
     const update: AlertVM[] = this.updating ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: this.updating }]
       : up ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: `Update ${up} ready`, detail: `You have ${__DASH_VERSION__}. Signed by you.`, action: { label: 'Hold to update', hold: true, domain: '', service: '', entity: up } }] : [];
@@ -900,24 +953,64 @@ export class FamilyDashPanel extends LitElement {
     </section>`;
   }
 
-  private renderScenes(): TemplateResult {
+  /** A card's tiles, cut to `rows` rows when the column is short; the last place then opens all of them. */
+  private fitted<T>(list: T[], rows: number | null): { shown: T[]; more: number } {
+    if (rows === null || list.length <= rows * 3) return { shown: list, more: 0 };
+    const shown = list.slice(0, rows * 3 - 1);
+    return { shown, more: list.length - shown.length };
+  }
+
+  private moreTile(n: number, what: string, kind: 'scenes' | 'lights'): TemplateResult {
+    return html`<button class="tile moret" aria-label=${`${n} more ${what}: show all`} @click=${(e: Event) => this.openSheet({ kind }, e)}>
+      ${icon(mdiChevronDown)}<span>${n} more</span></button>`;
+  }
+
+  private sceneTile(s: { entity: string; name: string }): TemplateResult {
+    return html`<button class="tile ${this.pending[s.entity] ? 'recent' : ''}" title=${s.name} aria-label=${s.name} @click=${() => this.runScene(s.entity)}>
+      ${icon(mdiPalette)}<span class="two">${s.name}</span>
+    </button>`;
+  }
+
+  private renderScenes(full = false): TemplateResult {
     const list = scenes(this.hass!).filter((s) => !s.unavailable);
-    return html`<section class="card" aria-labelledby="sc">
-      <div class="hd"><h2 id="sc">Scenes</h2></div>
-      <div class="grid3">
-        ${list.map((s) => html`<button class="tile ${this.pending[s.entity] ? 'recent' : ''}" @click=${() => this.runScene(s.entity)}>
-          ${icon(mdiPalette)}<span>${s.name}</span>
-        </button>`)}
-      </div>
+    const { shown, more } = this.fitted(list, full ? null : this.sceneRows);
+    const grid = html`<div class="grid3">${shown.map((s) => this.sceneTile(s))}${more ? this.moreTile(more, 'scenes', 'scenes') : nothing}</div>`;
+    if (full) return grid;
+    return html`<section class="card scenes" aria-labelledby="sc">
+      <div class="hd"><h2 id="sc">Scenes</h2></div>${grid}
     </section>`;
   }
 
-  private renderLights(): TemplateResult {
+  private renderLights(full = false): TemplateResult {
     const list = lights(this.hass!);
     const onCount = list.filter((l) => (this.pending[l.entity] ?? (l.on ? 'on' : 'off')) === 'on').length;
-    return html`<section class="card" aria-labelledby="li">
-      <div class="hd"><h2 id="li">Lights</h2><span>${onCount} on</span></div>
-      <div class="grid3 lights-grid">${list.map((l) => this.renderToggle(l.entity, l.name))}</div>
+    const { shown, more } = this.fitted(list, full ? null : this.lightRows);
+    const grid = html`<div class="grid3 lights-grid">${shown.map((l) => this.renderToggle(l.entity, l.name))}${more ? this.moreTile(more, 'lights', 'lights') : nothing}</div>`;
+    if (full) return grid;
+    return html`<section class="card lights" aria-labelledby="li">
+      <div class="hd"><h2 id="li">Lights</h2><span>${onCount} on</span></div>${grid}
+    </section>`;
+  }
+
+  /** Every appliance at a glance, like the forecast hours: amber while running, red when it needs a grown-up. */
+  private renderAppliancesNow(): TemplateResult | typeof nothing {
+    const h = this.hass!;
+    if (!house(h).appliances.length) return nothing;
+    const { shown, more } = nowAppliances(h, this.now, this.phone ? 4 : 6);
+    const cell = (v: ApplianceVM) => {
+      const problem = v.status === 'attention';
+      const state = v.status === 'running' && v.minutes == null ? 'On' : v.line;
+      return html`<button class="acell ${v.status}" aria-label=${`${v.name}: ${v.line}`} title=${`${v.name}: ${v.line}`}
+        @click=${(e: Event) => this.openSheet({ kind: 'appliance', id: v.id }, e)}>
+        <span class="an">${v.name}</span>
+        <span class="ai">${icon(applianceIcon(v.kind, problem))}${problem && applianceIcon(v.kind, true) === APPLIANCE_ICON[v.kind] ? html`<b class="bang">!</b>` : nothing}</span>
+        <b class="as num">${v.status === 'done' ? html`${icon(mdiCheck, 'i ok')}Done` : state}</b>
+      </button>`;
+    };
+    return html`<section class="card appl-now" aria-labelledby="ap">
+      <div class="hd"><h2 id="ap">Appliances</h2></div>
+      <div class="acells" style=${`--n:${shown.length + (more ? 1 : 0)}`}>${shown.map(cell)}${more ? html`<button class="acell more" aria-label=${`${more} more appliances`} @click=${(e: Event) => this.openSheet({ kind: 'appliances' }, e)}>
+        <span class="an">&nbsp;</span><span class="ai"><b class="plus num">+${more}</b></span><b class="as">More</b></button>` : nothing}</div>
     </section>`;
   }
 
@@ -925,7 +1018,7 @@ export class FamilyDashPanel extends LitElement {
     return html`${this.renderHeader()}${this.renderStrip()}
       <div class="cols">
         <div class="col">${this.renderAgenda()}${this.renderWarmth()}</div>
-        <div class="col">${this.renderForecast()}${this.renderScenes()}${this.renderLights()}</div>
+        <div class="col right ${this.nowTight ? 'tight' : ''}">${this.renderAppliancesNow()}${this.renderForecast()}${this.renderScenes()}${this.renderLights()}</div>
       </div>`;
   }
 
@@ -1195,6 +1288,9 @@ export class FamilyDashPanel extends LitElement {
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
       case 'event': label = tidySummary(s.ev.summary); body = this.sheetEvent(s.ev); break;
       case 'add': label = this.draft?.editing ? 'Edit event' : 'New event'; body = this.sheetAdd(); break;
+      case 'scenes': label = 'Scenes'; body = this.renderScenes(true); break;
+      case 'lights': label = 'Lights'; body = this.renderLights(true); break;
+      case 'appliances': label = 'Appliances'; body = html`<div class="rtog full">${house(this.hass).appliances.map((a) => this.renderAppliance(a, applianceVM(this.hass!, a, this.now)))}</div>`; break;
       case 'strip': label = 'Notices'; body = html`<div class="strip col">${this.stripItems().map((a) => this.renderChip(a))}</div>`; break;
       case 'appliance': {
         const a = house(this.hass).appliances.find((x) => x.id === s.id);
@@ -1462,10 +1558,11 @@ export class FamilyDashPanel extends LitElement {
   }
 
   private renderMedia(): TemplateResult {
-    const list = media(this.hass!).filter((m) => !m.unavailable);
-    const active = list.filter((m) => m.active);
-    const rest = list.filter((m) => !m.active);
     const kindOf = (m: MediaVM) => mediaKind(this.hass!.states[m.entity], m.name);
+    // Screens stay listed when unavailable (a TV that is off at the wall reads that way), as a plain Off tile.
+    const list = media(this.hass!).filter((m) => !m.unavailable || kindOf(m) === 'device');
+    const active = list.filter((m) => m.active && !m.unavailable);
+    const rest = list.filter((m) => !m.active || m.unavailable);
     const isTv = (m: MediaVM) => kindOf(m) === 'device';
     return html`<div class="page-h"><h1>Media</h1><span class="muted">${active.length ? `${active.length} playing` : 'Nothing playing'}</span></div>
       ${active.length ? html`<div class="mgrid">${active.map((m) => html`<section class="card mcard" aria-label=${m.name}>
@@ -1488,7 +1585,7 @@ export class FamilyDashPanel extends LitElement {
           <div class="grid3 mrest">
             ${group.map((m) => m.can.on
               ? html`<button class="tile" @click=${() => this.call('media_player', 'turn_on', m.entity)} aria-label=${`Turn on ${m.name}`}>${icon(ic)}<span>${m.name}<small>Off</small></span></button>`
-              : html`<div class="tile off-line" style="border-style:solid">${icon(ic)}<span>${m.name}<small>${m.state === 'off' ? 'Off' : 'Idle'}</small></span></div>`)}
+              : html`<div class="tile off-line" style="border-style:solid">${icon(ic)}<span>${m.name}<small>${m.state === 'off' || m.unavailable ? 'Off' : 'Idle'}</small></span></div>`)}
           </div>
         </section>`;
       })}

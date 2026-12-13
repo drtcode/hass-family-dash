@@ -17,6 +17,7 @@
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players
+//   ?tv=on|unavailable|offon   the living-room TV: on with no app; unavailable; off but able to turn on
 //   ?sidebar=hidden    the user hides HA's sidebar (the wall tablet): shows the Exit hold
 //   ?air=1             sample air-quality readings in two rooms
 //   ?busy=1            five extra sample lights in the living room (room card shows "+N more")
@@ -200,6 +201,14 @@ async function boot() {
     states['media_player.living_room_tv'] = { ...lr, state: 'playing', attributes: { ...lr.attributes, media_title: 'Sample show', media_series_title: 'Season 2 · Episode 4', app_name: 'Sample app', volume_level: 0.32, supported_features: 24381 | 1 | 16384 } };
     const pr = states['media_player.playroom'];
     states['media_player.playroom'] = { ...pr, state: 'paused', attributes: { ...pr.attributes, media_title: 'Sample song', media_artist: 'Sample artist', app_name: 'Spotify', volume_level: 0.4 } };
+  }
+
+  if (q.get('tv')) {
+    const lr = states['media_player.living_room_tv'];
+    const v = q.get('tv');
+    const f = 24381 | (v === 'offon' ? 128 : 0); // a real TV's features (no turn_on) and the variant that has it
+    states['media_player.living_room_tv'] = { ...lr, state: v === 'on' ? 'on' : v === 'unavailable' ? 'unavailable' : 'off',
+      attributes: { friendly_name: lr.attributes.friendly_name, device_class: 'tv', supported_features: f, ...(v === 'on' ? { volume_level: 0.2 } : {}) } };
   }
 
   const cal: Record<string, unknown[]> = {

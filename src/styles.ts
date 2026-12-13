@@ -260,6 +260,28 @@ export const styles = css`
   .tile.appl.running svg.i { color: var(--lamp-icon); }
   .tile.appl.attention { background: var(--alert-bg); }
   .tile.appl.attention svg.i, .tile.appl.attention small { color: var(--alert); opacity: 1; }
+  /* Appliances on Now: one column each, like the forecast hours; each says its name, so no visible title */
+  .card.appl-now > .hd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .card.appl-now { padding-top: 10px; padding-bottom: 10px; }
+  .acells { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 6px; }
+  .acell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: var(--r-sm); text-align: center; min-height: var(--tap); color: var(--muted); }
+  .acell .an { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acell .ai { position: relative; display: flex; }
+  .acell .ai svg.i { width: 26px; height: 26px; }
+  .acell .as { font-size: 13px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 2px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acell .as svg.i.ok { width: 16px; height: 16px; }
+  .acell.running, .acell.paused { background: var(--glow); color: var(--glow-ink); box-shadow: inset 0 0 0 2px var(--lamp); }
+  .acell.running .ai svg.i, .acell.paused .ai svg.i { color: var(--lamp-icon); }
+  .acell.running .as, .acell.paused .as { color: var(--glow-ink); }
+  .acell.attention { background: var(--alert-bg); }
+  .acell.attention .ai svg.i, .acell.attention .as { color: var(--alert); }
+  .acell .bang { position: absolute; right: -8px; top: -4px; font-size: 14px; color: var(--alert); }
+  .acell.more .plus { font-size: 20px; color: var(--ink); line-height: 26px; }
+  .acell.off .ai, .acell.idle .ai, .acell.unavailable .ai { opacity: .7; }
+  /* Long scene names: two lines, then … (the full name is the tooltip and label) */
+  .tile span.two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+  .tile.moret { color: var(--muted); font-weight: 500; }
+  .col.right.tight .card.scenes > .hd, .col.right.tight .card.lights > .hd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tile.appl.unavailable, .tile.appl.off, .tile.appl.idle { color: var(--muted); font-weight: 500; }
   .tile.appl.unavailable { background: transparent; border: 1px dashed var(--line); }
   .tile.appl small { display: flex; align-items: center; gap: 3px; }
@@ -487,6 +509,7 @@ export const styles = css`
     .hours { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .hours div:nth-child(n + 7) { display: none; }
     .grid3 { gap: 8px; }
+    .acells { grid-template-columns: repeat(min(var(--n, 4), 4), minmax(0, 1fr)); }
     .tile { padding: 8px 10px; font-size: 14px; gap: 8px; }
     .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .cc .now { font-size: 38px; }
@@ -560,6 +583,8 @@ export const styles = css`
       .card { padding: 10px 16px; border-radius: 20px; }
       .card > .hd { margin-bottom: 6px; }
       main.now .card.fc > .hd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .acell { padding: 4px 2px; gap: 2px; }
+      .acell .ai svg.i { width: 22px; height: 22px; }
       .tile { padding: 8px 10px; gap: 8px; font-size: 14px; }
       .tile svg.i { width: 20px; height: 20px; }
       .ev { min-height: 50px; gap: 16px; }

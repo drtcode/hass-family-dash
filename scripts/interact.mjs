@@ -587,18 +587,23 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   const chips = await p.locator('.strip > .chip').count();
   check(`Strip: 3 chips at most (${vp.width})`, chips <= 3, String(chips));
   if (vp.width === 1097) check('Now still fits 1097×617 with appliances', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
-  if (vp.width !== 1280) { await page.close(); continue; }
+  await page.close();
+}
+{
+  // Running and done appliances live in the Now card; the strip overflows here with alerts, the update and batteries.
+  const { page } = await open('?sun=up&appliances=1&update=v9.9.9', { width: 1280, height: 800 });
+  const p = panel(page);
   check('Strip: "+N more" on overflow', /\+\d+ more/.test(await p.locator('.strip .smore').textContent()));
   await p.locator('.strip .smore').click();
   await page.waitForTimeout(300);
   const items = await p.locator('dash-modal .chip b').allTextContents();
   const at = (re) => items.findIndex((t) => re.test(t));
   check('Strip: fridge door alert shows', at(/^Fridge: door open/) >= 0, items.join(' | '));
-  check('Strip: washer done shows', at(/^Washer done/) >= 0);
-  check('Strip: alerts, then running, then done', at(/^Fridge/) < at(/^Dishwasher/) && at(/^Dishwasher/) < at(/^Washer done/), items.join(' | '));
-  await p.locator('dash-modal .chip', { hasText: 'Washer done' }).click();
+  check('Strip: no running or done appliance chips (the Now card has them)', at(/^Washer done/) < 0 && at(/^Dishwasher/) < 0, items.join(' | '));
+  check('Strip: alerts first, then the update', at(/^Fridge/) < at(/^Update/), items.join(' | '));
+  await p.locator('dash-modal .chip', { hasText: 'Fridge: door open' }).click();
   await page.waitForTimeout(300);
-  check('Strip: a chip opens its appliance', (await p.locator('dash-modal').getAttribute('label')) === 'Washer');
+  check('Strip: a chip opens its appliance', (await p.locator('dash-modal').getAttribute('label')) === 'Fridge');
   await page.close();
 }
 
@@ -966,6 +971,67 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   const k = await open('?sun=up&oldloader=1&user=kiosk');
   check('Old loader: no hint for non-admins', await panel(k.page).locator('.chip', { hasText: 'Re-run the installer' }).count() === 0);
   await k.page.close();
+}
+
+// 30. Now: appliances card, scenes and lights that fit, TV play/pause and turn on
+{
+  const vp = { width: 1097, height: 617 };
+  const fits = (page) => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight);
+  const colFits = (page) => page.evaluate(() => { const c = document.querySelector('family-dash-panel').shadowRoot.querySelector('.col.right'); return c.scrollHeight <= c.clientHeight + 1; });
+  const { page, calls } = await open('?sun=up&appliances=1', vp);
+  const p = panel(page);
+  const card = p.locator('.card.appl-now');
+  check('Appliances card on Now, above Next hours', await card.count() === 1
+    && await page.evaluate(() => { const r = document.querySelector('family-dash-panel').shadowRoot.querySelector('.col.right'); return r.children[0].classList.contains('appl-now') && r.children[1].classList.contains('fc'); }));
+  check('Appliances card: running is amber', await card.locator('.acell.running', { hasText: 'Dishwasher' }).count() === 1
+    && (await card.locator('.acell.running').first().evaluate((e) => getComputedStyle(e).boxShadow)).includes('rgb'));
+  check('Appliances card: a problem is red with its alert icon', await card.locator('.acell.attention', { hasText: 'Door open' }).count() === 1);
+  check('Appliances card: done says Done ✓', await card.locator('.acell.done', { hasText: 'Done' }).locator('svg').count() >= 2);
+  check('Strip: no running/done chips while the card shows', await p.locator('.strip .chip', { hasText: '38 min' }).count() === 0 && await p.locator('.strip .chip', { hasText: 'done' }).count() === 0);
+  check('Strip: appliance alerts still bubble up', await p.locator('.strip .chip.alert', { hasText: 'Fridge' }).count() === 1);
+  await card.locator('.acell', { hasText: 'Dishwasher' }).click(); await page.waitForTimeout(300);
+  check('Appliances card: a tap opens the appliance sheet', (await p.locator('dash-modal').getAttribute('label')) === 'Dishwasher');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  check('1097: Now fits with appliances (page and column)', await fits(page) && await colFits(page));
+  check('1097: scenes cut to one row with "more"', await p.locator('.card.scenes .tile').count() === 3 && await p.locator('.card.scenes .tile.moret').count() === 1);
+  await p.locator('.card.scenes .tile.moret').click(); await page.waitForTimeout(300);
+  check('Scenes "more" opens every scene', (await p.locator('dash-modal').getAttribute('label')) === 'Scenes' && await p.locator('dash-modal .tile').count() > 3);
+  await p.locator('dash-modal .tile').first().click(); await page.waitForTimeout(300);
+  check('Scenes sheet: a scene still runs', calls.some((c) => c.includes('scene turn_on')));
+  check('Scene labels: full name in the tooltip', !!(await p.locator('.card.scenes .tile').first().getAttribute('title')));
+  await page.close();
+  const k = await open('?sun=up&appliances=1&user=kiosk&view=climate', vp);
+  await hold(k.page, panel(k.page).locator('.grown hold-button button'), 4400);
+  await k.page.evaluate(() => { window.dash.el.go('now'); }); await k.page.waitForTimeout(600);
+  check('1097: adult mode + appliances still fits', await panel(k.page).locator('.adultbar').count() === 1 && await fits(k.page) && await colFits(k.page));
+  await k.page.close();
+  const big = await open('?sun=up&appliances=1', { width: 1920, height: 1080 });
+  check('1920×1080: every scene shows (no "more")', await panel(big.page).locator('.card.scenes .tile.moret').count() === 0);
+  await big.page.close();
+  const none = await open('?sun=up', vp);
+  check('No appliances: no card', await panel(none.page).locator('.card.appl-now').count() === 0);
+  await none.page.close();
+}
+{
+  const on = await open('?sun=up&tv=on&view=media');
+  const tv = panel(on.page).locator('.mcard', { hasText: /living room tv/i });
+  check('TV on (no app): shows play/pause', await tv.locator('button.pp').count() === 1);
+  await tv.locator('button.pp').click(); await on.page.waitForTimeout(300);
+  check('TV play/pause calls media_play_pause', on.calls.some((c) => c.includes('media_player media_play_pause')));
+  await on.page.close();
+  const un = await open('?sun=up&tv=unavailable&view=media');
+  const ut = panel(un.page).locator('.mrest .tile', { hasText: /living room tv/i });
+  check('TV unavailable: a plain Off tile, no button', await ut.count() === 1 && (await ut.textContent()).includes('Off') && await ut.evaluate((e) => e.tagName) === 'DIV');
+  await un.page.close();
+  const off = await open('?sun=up&tv=off&view=media');
+  check('TV off without turn_on: no Turn on button', await panel(off.page).getByRole('button', { name: /turn on living room tv/i }).count() === 0);
+  await off.page.close();
+  const offon = await open('?sun=up&tv=offon&view=media');
+  const b = panel(offon.page).getByRole('button', { name: /turn on living room tv/i });
+  check('TV off with turn_on: Turn on button', await b.count() === 1);
+  await b.click(); await offon.page.waitForTimeout(300);
+  check('Turn on calls media_player.turn_on', offon.calls.some((c) => c.includes('media_player turn_on')));
+  await offon.page.close();
 }
 
 await browser.close();

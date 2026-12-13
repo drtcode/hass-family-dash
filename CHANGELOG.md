@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.0
+- Appliances on Now, above Next hours: one column each with its time left or state. Amber while running, ✓ when done, red with an alert icon when it needs a grown-up. Tap for its sheet. Busy and problem ones come first; "+N" when there are more than fit.
+- The notices strip no longer repeats running/done appliances (the card shows them); appliance alerts (fridge door, low airflow…) still show there.
+- Scenes and lights show as many as fit, so Now never scrolls on the wall tablet; **N more** opens the rest. Long scene names wrap to 2 lines.
+- Media: a TV that is just "on" gets play/pause. **Turn on** shows only for an off TV that supports it. Unavailable TVs stay listed as Off.
+
 ## v0.10.0
 - Smaller: dash.js is about 282 KB (was 342; 134 KB gzipped). The fonts carry Latin letters only (accents included), so names in other scripts use the system font character by character. The code is fully minified.
 - Caching: a reload now downloads only the first 256 bytes of dash.js to check the version, and uses the browser's copy until a new release is installed. **Existing installs:** re-run the installer once, or copy the release's `loader.js` to `/config/www/family-dash/`. Admins see a reminder until then. The old loader keeps working.

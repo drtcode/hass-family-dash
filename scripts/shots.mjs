@@ -65,7 +65,7 @@ const shots = [
   ['tablet-real-appliances-now', 1097, 617, `?now=${evening}&sun=down&appliances=1&sidebar=hidden&user=kiosk`],
   ['tablet-real-appliances-rooms', 1097, 617, `?now=${evening}&sun=down&view=rooms&appliances=1&sidebar=hidden`],
   ['tablet-real-sheet-dishwasher', 1097, 617, `?now=${evening}&sun=down&view=rooms&appliances=1&sidebar=hidden`, 'dishwasher'],
-  ['tablet-real-sheet-notices', 1097, 617, `?now=${evening}&sun=down&appliances=1&sidebar=hidden`, 'notices'],
+  ['tablet-real-sheet-notices', 1097, 617, `?now=${evening}&sun=down&appliances=1&update=v9.9.9`, 'notices'],
   ['phone-appliances-now', 390, 844, `?now=${morning}&sun=up&appliances=1`],
   ['phone-sheet-dishwasher', 390, 844, `?now=${morning}&sun=up&view=rooms&appliances=1`, 'dishwasher'],
 ];
