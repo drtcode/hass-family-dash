@@ -1,0 +1,144 @@
+// Art mode: public-domain paintings on the idle screen. Pure parts (schedule,
+// URLs, parsing, picking) plus the two providers. Images are fetched at run time,
+// never bundled; only the style term leaves the house.
+
+import type { ArtCfg, ArtRate } from './settings.ts';
+
+export interface Art { id: string; url: string; title: string; artist: string; credit: string }
+
+/** A source of paintings: candidate ids for a style, then one painting by id. */
+export interface Provider {
+  list(style: string): Promise<string[]>;
+  get(id: string): Promise<Art | null>;
+}
+
+const HOUR = 3_600_000;
+export const periodMs = (rate: ArtRate): number =>
+  rate === 'hourly' ? HOUR : rate === 'daily' ? 24 * HOUR : rate === 'weekly' ? 7 * 24 * HOUR : Math.max(1, rate) * HOUR;
+
+/** Which painting period `now` falls in. Days and weeks follow the house's calendar, not UTC. */
+export function slotOf(now: Date, rate: ArtRate, tz: string): string {
+  if (rate === 'daily' || rate === 'weekly') {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    if (rate === 'daily') return `d${day}`;
+    const n = Math.floor(Date.parse(`${day}T00:00:00Z`) / (24 * HOUR));
+    return `w${Math.floor((n + 3) / 7)}`; // weeks start on Monday (1970-01-01 was a Thursday)
+  }
+  return `h${typeof rate === 'number' ? rate : 1}:${Math.floor(now.getTime() / periodMs(rate))}`;
+}
+
+/** Same period, same painting on every screen; the style changes the pick too. */
+export function pickIndex(slot: string, style: string, n: number): number {
+  let x = 2166136261;
+  for (const c of `${slot}|${style}`) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619); }
+  return n ? (x >>> 0) % n : 0;
+}
+
+// ---------- Art Institute of Chicago (default) ----------
+
+export const AIC_API = 'https://api.artic.edu/api/v1/artworks/search';
+/** The IIIF size AIC asks for; the screen scales it. */
+export const aicImageUrl = (imageId: string) => `https://www.artic.edu/iiif/2/${encodeURIComponent(imageId)}/full/1686,/0/default.jpg`;
+
+export function aicSearchUrl(style: string): string {
+  const u = new URL(AIC_API);
+  u.searchParams.set('q', style);
+  u.searchParams.set('query[term][is_public_domain]', 'true');
+  u.searchParams.set('fields', 'id,title,artist_display,image_id,credit_line');
+  u.searchParams.set('limit', '60');
+  return u.href;
+}
+
+export function parseAic(json: unknown): Art[] {
+  const data = (json as { data?: unknown })?.data;
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((d) => {
+    const x = d as Record<string, unknown>;
+    if (typeof x?.image_id !== 'string' || !x.image_id || x.id == null) return [];
+    return [{
+      id: `aic:${x.id}`, url: aicImageUrl(x.image_id), title: String(x.title ?? 'Untitled').slice(0, 140),
+      artist: String(x.artist_display ?? '').split('\n')[0].slice(0, 100), credit: 'Art Institute of Chicago',
+    }];
+  });
+}
+
+export function aic(fetcher: typeof fetch = fetch): Provider {
+  const seen = new Map<string, Art>();
+  return {
+    async list(style) {
+      const url = aicSearchUrl(style);
+      // AIC asks browsers to identify themselves with this header; generic, nothing about the house.
+      let r = await fetcher(url, { headers: { 'AIC-User-Agent': 'family-dash' } }).catch(() => null);
+      if (!r?.ok) r = await fetcher(url);
+      if (!r.ok) throw new Error(`AIC ${r.status}`);
+      const list = parseAic(await r.json());
+      for (const a of list) seen.set(a.id, a);
+      return list.map((a) => a.id);
+    },
+    async get(id) { return seen.get(id) ?? null; },
+  };
+}
+
+// ---------- The Met ----------
+
+export const MET_API = 'https://collectionapi.metmuseum.org/public/collection/v1';
+export const metSearchUrl = (style: string) => `${MET_API}/search?hasImages=true&q=${encodeURIComponent(style)}`;
+
+export function parseMetObject(json: unknown): Art | null {
+  const x = json as Record<string, unknown>;
+  if (!x || x.isPublicDomain !== true || typeof x.primaryImage !== 'string' || !x.primaryImage.startsWith('https://')) return null;
+  return {
+    id: `met:${x.objectID}`, url: String(x.primaryImageSmall || x.primaryImage), title: String(x.title ?? 'Untitled').slice(0, 140),
+    artist: String(x.artistDisplayName ?? '').slice(0, 100), credit: 'The Metropolitan Museum of Art',
+  };
+}
+
+export function met(fetcher: typeof fetch = fetch): Provider {
+  return {
+    async list(style) {
+      const r = await fetcher(metSearchUrl(style));
+      if (!r.ok) throw new Error(`Met ${r.status}`);
+      const ids = (await r.json() as { objectIDs?: unknown })?.objectIDs;
+      return Array.isArray(ids) ? ids.slice(0, 200).map((n) => `met:${n}`) : [];
+    },
+    async get(id) {
+      const r = await fetcher(`${MET_API}/objects/${encodeURIComponent(id.replace(/^met:/, ''))}`);
+      return r.ok ? parseMetObject(await r.json()) : null;
+    },
+  };
+}
+
+// ---------- choosing the painting ----------
+
+export interface Pick { slot: string; art: Art }
+
+/**
+ * The painting for `slot`: candidates from the provider, starting at a pick
+ * every screen agrees on; a painting whose image won't load is skipped (no
+ * retry loop: at most `tries` candidates). Null when nothing could be found,
+ * so the caller keeps the last painting.
+ */
+export async function choose(p: Provider, cfg: ArtCfg, slot: string, loads: (url: string) => Promise<boolean>, tries = 5): Promise<Pick | null> {
+  let ids: string[];
+  try { ids = await p.list(cfg.style); } catch { return null; }
+  if (!ids.length) return null;
+  const start = pickIndex(slot, cfg.style, ids.length);
+  for (let i = 0; i < Math.min(tries, ids.length); i++) {
+    const id = ids[(start + i) % ids.length];
+    let art: Art | null = null;
+    try { art = await p.get(id); } catch { art = null; }
+    if (art && await loads(art.url)) return { slot, art };
+  }
+  return null;
+}
+
+/** Stored per screen, so a reload keeps the painting. */
+export const ART_KEY = 'family-dash-art';
+export function readPick(raw: string | null): Pick | null {
+  try {
+    const x = JSON.parse(raw ?? 'null');
+    const a = x?.art;
+    if (typeof x?.slot !== 'string' || typeof a?.url !== 'string' || !/^(https:|data:image\/)/.test(a.url)) return null;
+    return { slot: x.slot, art: { id: String(a.id), url: a.url, title: String(a.title ?? ''), artist: String(a.artist ?? ''), credit: String(a.credit ?? '') } };
+  } catch { return null; }
+}

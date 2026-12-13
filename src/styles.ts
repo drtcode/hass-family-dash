@@ -386,6 +386,29 @@ export const styles = css`
     color: var(--ink); font: inherit; font-size: 17px; font-weight: 500; resize: vertical; line-height: 1.4;
   }
   .fld textarea:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+  /* Settings sheet */
+  .setsheet { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+  .setsheet .sh { margin-top: 14px; }
+  .setsheet .small { font-size: 14px; margin: 0; }
+  .setgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+  .setsheet .fld input[type='number'], .setsheet .fld select, .setrow input[type='text'] {
+    min-height: 48px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; width: 100%; box-sizing: border-box;
+  }
+  .setsheet .fld input[type='text'] { min-height: 48px; font-size: 16px; }
+  .setsheet .chk, .setrow .chk { flex-direction: row; align-items: center; gap: 10px; min-height: 48px; color: var(--ink); font-weight: 500; }
+  .setsheet input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
+  .setlist { display: flex; flex-direction: column; gap: 8px; }
+  .setrow { display: flex; align-items: center; gap: 10px; }
+  .setrow input[type='text'] { flex: 1; min-width: 0; }
+  .setrow input[type='color'] { width: 48px; height: 48px; border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
+  .setrow .pname { flex: 1; font-weight: 600; }
+  .iconbtn { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--well); color: var(--ink); }
+  .iconbtn:disabled { opacity: .35; }
+  .setsave { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+  .sbtn { min-height: 48px; padding: 0 22px; border-radius: 12px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; }
+  .setmsg { font-weight: 600; color: var(--glow-ink); background: var(--glow); padding: 10px 14px; border-radius: 12px; margin: 0; }
+  .setsheet.ro input, .setsheet.ro select { opacity: .7; }
+  .setlink { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); border-radius: var(--r-ctl); background: var(--well); color: var(--muted); font: inherit; font-weight: 600; margin-top: var(--s4); width: 100%; }
   .calfixed { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; color: var(--ink); font-size: 16px; font-weight: 500; }
   .calfixed i { width: 12px; height: 12px; border-radius: 50%; }
   /* Save stays in reach while the form scrolls (the modal body pads 24px below) */
@@ -452,6 +475,15 @@ export const styles = css`
   .showall { margin-top: 10px; }
 
   /* Night clock (wall tablet) */
+  /* Art mode */
+  .artmode { position: fixed; inset: 0; z-index: 20; background: #0b0b0c; display: grid; place-items: center; animation: fade 1.2s ease both; overflow: hidden; }
+  .artmode .painting { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; transform: translate(var(--dx), var(--dy)); }
+  .artcap { position: absolute; left: 24px; bottom: 18px; max-width: 60%; color: rgba(255,255,255,.62); font-size: 13px; line-height: 1.4; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  .artcap b { font-weight: 600; color: rgba(255,255,255,.78); }
+  .artcap small { display: block; font-size: 11px; opacity: .8; }
+  .artclock { position: absolute; right: calc(28px + var(--dx)); bottom: calc(18px + var(--dy)); color: rgba(255,255,255,.7); font-size: 34px; font-weight: 300; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .artclock small { font-size: 15px; margin-left: 4px; }
+  .artclock.big { position: static; font-size: clamp(72px, 14vw, 160px); font-weight: 200; color: #7A766F; }
   .night {
     position: fixed; inset: 0; z-index: 20; background: #050505; color: #7A766F;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;

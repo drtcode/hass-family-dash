@@ -1,0 +1,147 @@
+// Settings edited on the dashboard (the ⚙ sheet). Pure: validation, layering,
+// who may edit what. Two stored layers sit on top of the YAML:
+//   house:  Home Assistant's frontend *system* data (any user reads; only admins write)
+//   tablet: the kid-safe login's own frontend user data (shared by every screen on that login)
+// Effective settings = defaults ← YAML ← house ← tablet.
+// Who is kid-safe, who is an adult, and the update sensor stay YAML-only: a stored
+// layer can never loosen the tablet's locks.
+
+import type { DashConfig, CalendarCfg, PersonCfg } from './config.ts';
+
+export const SETTINGS_KEY = 'family-dash-settings';
+export type Layer = 'house' | 'tablet';
+
+export type ArtRate = 'hourly' | 'daily' | 'weekly' | number;
+export interface ArtCfg {
+  enabled: boolean; idleMinutes: number; rate: ArtRate; source: 'aic' | 'met'; style: string; clock: boolean; allScreens: boolean;
+}
+export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'aic', style: 'landscape', clock: true, allScreens: false };
+
+/** What the ⚙ sheet can store. */
+export interface Stored {
+  night?: { fromHour: number; toHour: number; idleMinutes: number };
+  lowBattery?: number;
+  fridgeDoorMinutes?: number;
+  cooktopAlertMinutes?: number;
+  grownUpSeconds?: number;
+  calendars?: CalendarCfg[];
+  people?: PersonCfg[];
+  names?: Record<string, string>;
+  hide?: string[];
+  art?: ArtCfg;
+}
+
+/** House-only keys: the tablet layer can't change how long adult mode lasts. */
+const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds']);
+
+const int = (v: unknown, min: number, max: number): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
+const str = (v: unknown, max: number, re?: RegExp): string | undefined =>
+  typeof v === 'string' && v.length <= max && (!re || re.test(v)) ? v : undefined;
+const COLOR = /^(#[0-9a-f]{3,8}|[a-z]{3,20}|var\(--[a-z0-9-]{1,30}\))$/i;
+const ENTITY = (domain: string) => new RegExp(`^${domain}\\.[a-z0-9_]{1,100}$`);
+const KEYLIKE = /^[a-z0-9_.*]{1,120}$/;
+
+/** Only known keys with values of the right type and range; anything else is dropped. */
+export function validate(raw: unknown, layer: Layer): Stored {
+  const out: Stored = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const r = raw as Record<string, unknown>;
+  const n = r.night as Record<string, unknown> | undefined;
+  if (n && typeof n === 'object') {
+    const fromHour = int(n.fromHour, 0, 23), toHour = int(n.toHour, 0, 23), idleMinutes = int(n.idleMinutes, 1, 120);
+    if (fromHour !== undefined && toHour !== undefined && idleMinutes !== undefined) out.night = { fromHour, toHour, idleMinutes };
+  }
+  const lb = int(r.lowBattery, 5, 90); if (lb !== undefined) out.lowBattery = lb;
+  const fd = int(r.fridgeDoorMinutes, 1, 60); if (fd !== undefined) out.fridgeDoorMinutes = fd;
+  const ck = int(r.cooktopAlertMinutes, 10, 600); if (ck !== undefined) out.cooktopAlertMinutes = ck;
+  const gs = int(r.grownUpSeconds, 30, 1800); if (gs !== undefined) out.grownUpSeconds = gs;
+  if (Array.isArray(r.calendars)) {
+    const list: CalendarCfg[] = [];
+    for (const c of r.calendars.slice(0, 50)) {
+      if (!c || typeof c !== 'object') continue;
+      const x = c as Record<string, unknown>;
+      const entity = str(x.entity, 120, ENTITY('calendar'));
+      if (!entity) continue;
+      const cal: CalendarCfg = { entity };
+      const color = str(x.color, 40, COLOR); if (color) cal.color = color;
+      const label = str(x.label, 40); if (label) cal.label = label;
+      if (typeof x.chore === 'boolean') cal.chore = x.chore;
+      list.push(cal);
+    }
+    out.calendars = list;
+  }
+  if (Array.isArray(r.people)) {
+    const list: PersonCfg[] = [];
+    for (const p of r.people.slice(0, 30)) {
+      if (!p || typeof p !== 'object') continue;
+      const x = p as Record<string, unknown>;
+      const entity = str(x.entity, 120, ENTITY('person'));
+      const name = str(x.name, 40);
+      if (!entity && !name) continue;
+      const person: PersonCfg = {};
+      if (entity) person.entity = entity;
+      if (name) person.name = name;
+      const color = str(x.color, 40, COLOR); if (color) person.color = color;
+      list.push(person);
+    }
+    out.people = list;
+  }
+  if (r.names && typeof r.names === 'object' && !Array.isArray(r.names)) {
+    const names: Record<string, string> = {};
+    for (const [k, v] of Object.entries(r.names as Record<string, unknown>).slice(0, 500)) {
+      const name = str(v, 60);
+      if (KEYLIKE.test(k) && name && name.trim()) names[k] = name.trim();
+    }
+    out.names = names;
+  }
+  if (Array.isArray(r.hide)) out.hide = r.hide.slice(0, 500).filter((h): h is string => typeof h === 'string' && KEYLIKE.test(h));
+  const a = r.art as Record<string, unknown> | undefined;
+  if (a && typeof a === 'object' && !Array.isArray(a)) {
+    const rate: ArtRate | undefined = a.rate === 'hourly' || a.rate === 'daily' || a.rate === 'weekly' ? a.rate : int(a.rate, 1, 720);
+    out.art = {
+      enabled: typeof a.enabled === 'boolean' ? a.enabled : ART_DEFAULTS.enabled,
+      idleMinutes: int(a.idleMinutes, 1, 240) ?? ART_DEFAULTS.idleMinutes,
+      rate: rate ?? ART_DEFAULTS.rate,
+      source: a.source === 'met' ? 'met' : 'aic',
+      style: str(a.style, 40, /^[\p{L}\p{N} '-]*$/u)?.trim() || ART_DEFAULTS.style,
+      clock: typeof a.clock === 'boolean' ? a.clock : ART_DEFAULTS.clock,
+      allScreens: typeof a.allScreens === 'boolean' ? a.allScreens : ART_DEFAULTS.allScreens,
+    };
+  }
+  if (layer === 'tablet') for (const k of HOUSE_ONLY) delete out[k];
+  return out;
+}
+
+/** YAML ← house ← tablet. Objects (night, art) merge key by key; lists and name maps replace. */
+export function effective(yaml: Partial<DashConfig> | undefined, house: Stored, tablet: Stored): Partial<DashConfig> & { art?: ArtCfg } {
+  const out: Record<string, unknown> = { ...(yaml ?? {}) };
+  for (const layer of [house, tablet]) {
+    for (const [k, v] of Object.entries(layer)) {
+      if (v === undefined) continue;
+      out[k] = (k === 'night' || k === 'art') && out[k] && typeof out[k] === 'object' ? { ...(out[k] as object), ...v } : v;
+    }
+  }
+  return out as Partial<DashConfig> & { art?: ArtCfg };
+}
+
+/**
+ * Saving one section: start from the latest stored value (another admin may have
+ * saved a different section meanwhile), replace that section, validate the whole.
+ */
+export function mergeSection(latest: unknown, patch: Stored, layer: Layer): Stored {
+  return validate({ ...validate(latest, layer), ...patch }, layer);
+}
+
+/** What the ⚙ sheet allows the person in front of the screen. */
+export type EditMode = 'hidden' | 'read' | 'house' | 'tablet';
+
+export function editMode(o: {
+  isAdmin: boolean; kidLogin: boolean; adultActive: boolean; adultBy: string | null; settingsAdults: string[];
+}): EditMode {
+  if (o.kidLogin) {
+    if (!o.adultActive) return 'hidden';
+    return o.adultBy && o.settingsAdults.includes(o.adultBy) ? 'tablet' : 'read';
+  }
+  return o.isAdmin ? 'house' : 'read';
+}

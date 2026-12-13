@@ -68,6 +68,15 @@ const shots = [
   ['tablet-real-sheet-notices', 1097, 617, `?now=${evening}&sun=down&appliances=1&update=v9.9.9`, 'notices'],
   ['phone-appliances-now', 390, 844, `?now=${morning}&sun=up&appliances=1`],
   ['phone-sheet-dishwasher', 390, 844, `?now=${morning}&sun=up&view=rooms&appliances=1`, 'dishwasher'],
+  ['tablet-real-tv-on', 1097, 617, `?now=${evening}&sun=down&tv=on&view=media`],
+  ['tablet-real-adult-appliances', 1097, 617, `?now=${morning}&sun=up&appliances=1&user=kiosk&view=climate`, 'grownupNow'],
+  ['tablet-settings', 1280, 800, `?now=${morning}&sun=up`, 'settings'],
+  ['tablet-real-settings-tablet', 1097, 617, `?now=${morning}&sun=up&user=kiosk&pins=1&view=climate`, 'settingsKiosk'],
+  ['phone-settings', 390, 844, `?now=${morning}&sun=up`, 'settings'],
+  ['tablet-real-art', 1097, 617, `?now=${morning.replace('07:42', '14:00')}&sun=up&user=kiosk&art=1`],
+  ['tablet-real-art-offline', 1097, 617, `?now=${morning.replace('07:42', '14:00')}&sun=up&user=kiosk&art=fail`],
+  ['tablet-real-intl-names', 1097, 617, `?now=${morning}&sun=up&intl=1`],
+  ['phone-intl-names', 390, 844, `?now=${morning}&sun=up&intl=1`],
 ];
 
 mkdirSync('shots', { recursive: true });
@@ -91,6 +100,14 @@ const sheets = {
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.down(); await page.waitForTimeout(4300); await page.mouse.up();
   },
+  settings: async (p) => { const g = p.locator('nav.rail button.gear'); if (await g.isVisible()) await g.click(); else await p.locator('button.setlink').click(); },
+  settingsKiosk: async (p, page) => {
+    await p.locator('.grown .gbtn').first().click(); await page.waitForTimeout(300);
+    if (await p.locator('dash-modal .adult').count()) await p.locator('dash-modal .adult').first().click();
+    for (const d of '2580') await p.locator(`dash-modal .key[aria-label="${d}"]`).click();
+    await page.waitForTimeout(600); await p.locator('nav.rail button.gear').click();
+  },
+  grownupNow: async (p, page) => { await sheets.grownup(p, page); await page.evaluate(() => window.dash.el.go('now')); },
   pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click(); },
   device: async (p, page) => {
     const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });

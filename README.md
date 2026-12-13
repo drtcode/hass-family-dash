@@ -46,6 +46,24 @@ Also built in:
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
   signed with the maintainer's passphrase.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
+- **Art mode** (off by default): outside night hours, after a while without a touch, the tablet shows a
+  public-domain painting from the Art Institute of Chicago (or The Met), with its title and a small clock. A new
+  painting each hour, day or week, by a style you pick ("landscape", "impressionism"…). The first tap only wakes
+  it. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
+- **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
+  screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
+  people's order and colours, names and hiding, appliance alerts. On the kid-safe tablet, a grown-up whose PIN is
+  in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
+  undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
+
+  | Timer | Default | Where |
+  |---|---|---|
+  | Adult mode ends | 2 min without a touch | `grownUpSeconds` |
+  | Night clock | 21:00–06:00, after 3 idle min (kid-safe only) | `night` |
+  | Art mode | after 10 idle min, outside night hours (kid-safe only unless "every screen") | Settings → Art mode |
+  | Exit closes the sidebar | 1 min idle | — |
+
+  Adult mode ends before art or the night clock come on; either one closes open sheets.
 - **Exit to Home Assistant:** where HA's sidebar is hidden (the wall tablet), **Exit** sits at the bottom of the
   rail. Hold it 4 s to open the sidebar. After a minute idle it closes again, and the kid-safe user is brought
   back to the dashboard.
@@ -60,8 +78,9 @@ Also built in:
   while running, **Done** for two hours (or until the door opens), red when it needs someone. Tap for program,
   progress, door and temperatures, plus start, pause and stop (hold 1.2 s) where the appliance allows remote
   start. Kids can look but not start or stop. Ovens preheat only in adult mode; cooktops never turn on from here.
-  Running and finished appliances, an open fridge door, a warm freezer, or an oven left on also show on Now's
-  strip (three chips at most; **+N more** opens the rest).
+  Now has an **Appliances** card above Next hours (amber while running, ✓ when done, red when it needs
+  someone). An open fridge door, a warm freezer, an oven left on or another problem also shows on Now's strip
+  (three chips at most; **+N more** opens the rest).
 
 ## Development
 
@@ -109,13 +128,17 @@ older HA).
 ## Settings
 
 With no settings at all, the panel discovers everything and works in any Home Assistant (2024.4 or newer for
-Rooms). Settings only override what discovery can't know:
+Rooms). Settings only override what discovery can't know. Most can also be changed on the dashboard (⚙), which
+layers on top of these: defaults ← YAML ← house (admins, for every screen) ← tablet login. Who is kid-safe,
+who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 
 | Key | Unset (discovered) | Set |
 |---|---|---|
 | `people` | every `person.*` except kid-safe users | the family in order; kids can be listed by name with no entity |
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
 | `adults` | the people above who have an HA user, except kid-safe users | who can unlock with a PIN (`person.*` ids) |
+| `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
+| `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "aic", "style": "landscape", "clock": true, "allScreens": false }` (`rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `aic` or `met`) |
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
 | `scenes`, `climate`, `cameras`, `media`, `leaks` | all, ordered by floor and room | which ones, in order |

@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline, mdiChevronDown,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -25,6 +25,8 @@ import {
   tidySummary, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
+import { aic, ART_KEY, choose, met, periodMs, readPick, slotOf, type Pick, type Provider } from './art';
+import { ART_DEFAULTS, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import { styles } from './styles';
 import {
@@ -39,7 +41,7 @@ type Sheet =
   | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
   | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
   | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
-  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' };
+  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' };
 
 /** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
 interface Pad { step: 'info' | 'pick' | 'hold' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
@@ -132,6 +134,21 @@ export class FamilyDashPanel extends LitElement {
   @state() private sceneRows: number | null = null;
   @state() private lightRows: number | null = null;
   @state() private nowTight = false;
+  /** Settings from the ⚙ sheet: the house layer (system data) and this login's layer (kid-safe tablet). */
+  @state() private houseLayer: Stored = {};
+  @state() private tabletLayer: Stored = {};
+  /** False when this Home Assistant has no system data store (older versions): YAML only. */
+  @state() private sysOk = true;
+  @state() private setDraft: Stored | null = null;
+  @state() private setMsg = '';
+  @state() private setFind = '';
+  /** The painting on screen in art mode (kept per screen, so a reload keeps it). */
+  @state() private artPick: Pick | null = null;
+  private artBusy = false;
+  private artRetryAt = 0;
+  private artProviders: Record<string, Provider> = {};
+  /** The section whose Save was pressed (its message shows there); '' = the top. */
+  private setMsgAt = '';
   @state() private camLive = true;
   /** The camera sheet: connecting (snapshot shown), video (WebRTC/HLS), mjpeg (proxy stream; snapshot if it fails). */
   @state() private camMode: 'connecting' | 'video' | 'mjpeg' = 'connecting';
@@ -175,7 +192,7 @@ export class FamilyDashPanel extends LitElement {
     }, { capture: true });
     this.addEventListener('click', (e) => { if (this.swallowClick) { this.swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, { capture: true });
     const t = (window as any).__DASH_NOW__ as string | undefined; // frozen clock for screenshots
-    const tick = () => { this.now = t ? new Date(t) : new Date(); };
+    const tick = () => { const f = (window as any).__DASH_NOW__ as string | undefined; this.now = f ? new Date(f) : new Date(); };
     tick();
     // Idle since boot, on the same clock as `now` (a frozen dev clock counts as long idle).
     this.lastTouch = this.now.getTime() - (t ? 86_400_000 : 0);
@@ -214,6 +231,7 @@ export class FamilyDashPanel extends LitElement {
     // One stream at most, and only while its sheet is open: closing, changing view, night and idle all end it.
     if (this.camStream && this.sheet?.kind !== 'camera') this.stopCam();
     this.fitNow();
+    if (this.artOn) this.ensureArt();
   }
 
   private colRo = new ResizeObserver(() => this.fitNow());
@@ -295,10 +313,10 @@ export class FamilyDashPanel extends LitElement {
   };
 
   protected willUpdate(changed: PropertyValues) {
-    if (changed.has('panel')) applyConfig(this.panel?.config);
+    if (changed.has('panel')) this.applyEffective();
     if (!this.hass) return;
     if (changed.has('hass')) {
-      if (!this.started) { this.started = true; this.subscribe(); this.loadEvents(); this.loadPins(); }
+      if (!this.started) { this.started = true; this.subscribe(); this.subscribeSettings(); this.loadEvents(); this.loadPins(); }
       // Drop optimistic states once HA agrees (or after they go stale)
       const p = { ...this.pending };
       let dirty = false;
@@ -307,7 +325,7 @@ export class FamilyDashPanel extends LitElement {
       }
       if (dirty) this.pending = p;
     }
-    if (this.sheet && this.sleeping) this.sheet = null;
+    if (this.sheet && (this.sleeping || this.artOn)) this.sheet = null;
     if (changed.has('view') && this.view === 'calendar') this.loadCalendar();
     const sun = this.hass.states['sun.sun']?.state;
     this.grade = this.gradeOverride ?? (sun === 'below_horizon' ? 'evening' : 'day');
@@ -329,6 +347,99 @@ export class FamilyDashPanel extends LitElement {
         else this.daily = [];
       }
     }
+  }
+
+  // ---------- settings (the ⚙ sheet) ----------
+
+  /** defaults ← YAML ← house ← tablet; discovery rebuilds when settings change. */
+  private applyEffective() {
+    applyConfig(effective(this.panel?.config as Partial<DashConfig> | undefined, this.houseLayer, this.tabletLayer) as Partial<DashConfig>);
+    this.requestUpdate();
+  }
+
+  /** Live: a change saved on one screen applies on every other at once. */
+  private async subscribeSettings() {
+    const h = this.hass!;
+    try {
+      const unsub = await h.connection.subscribeMessage<{ value: unknown }>((m) => {
+        this.houseLayer = validate(m?.value, 'house');
+        this.applyEffective();
+      }, { type: 'frontend/subscribe_system_data', key: SETTINGS_KEY });
+      this.unsubs.push(unsub);
+      this.sysOk = true;
+    } catch { this.sysOk = false; }
+    if (!kidUser(h)) return;
+    try {
+      const unsub = await h.connection.subscribeMessage<{ value: unknown }>((m) => {
+        this.tabletLayer = validate(m?.value, 'tablet');
+        this.applyEffective();
+      }, { type: 'frontend/subscribe_user_data', key: SETTINGS_KEY });
+      this.unsubs.push(unsub);
+    } catch { /* no tablet layer */ }
+  }
+
+  private get settingsMode(): EditMode {
+    const h = this.hass!;
+    const mode = editMode({
+      isAdmin: !!h.user?.is_admin, kidLogin: kidUser(h), adultActive: this.adultActive, adultBy: this.adultBy,
+      settingsAdults: config.settingsAdults ?? adults(h).map((a) => a.id),
+    });
+    return mode === 'house' && !this.sysOk ? 'read' : mode;
+  }
+
+  private openSettings(e: Event) {
+    this.draftSettings();
+    this.setMsg = '';
+    this.setFind = '';
+    this.openSheet({ kind: 'settings' }, e);
+  }
+
+  /** What the sheet edits: the settings in force now, for the keys the sheet knows. */
+  private draftSettings() {
+    const h = this.hass!;
+    const H = house(h);
+    this.setDraft = {
+      night: { ...config.night }, lowBattery: config.lowBattery, fridgeDoorMinutes: config.fridgeDoorMinutes,
+      cooktopAlertMinutes: config.cooktopAlertMinutes, grownUpSeconds: config.grownUpSeconds,
+      calendars: H.calendars.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
+      people: (config.people ?? H.people.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
+      names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
+    };
+  }
+
+  /** Saves one section: read the latest, replace the section, write the whole key (set_* replaces it). */
+  private async saveSettings(keys: Array<keyof Stored>) {
+    const h = this.hass!;
+    const mode = this.settingsMode;
+    if (!this.setDraft || (mode !== 'house' && mode !== 'tablet')) return;
+    const patch: Stored = {};
+    for (const k of keys) (patch as Record<string, unknown>)[k] = this.setDraft[k];
+    const sys = mode === 'house';
+    this.setMsgAt = keys[0];
+    try {
+      const got = await h.callWS<{ value?: unknown } | null>({ type: sys ? 'frontend/get_system_data' : 'frontend/get_user_data', key: SETTINGS_KEY });
+      const value = mergeSection(got?.value, patch, mode);
+      await h.callWS({ type: sys ? 'frontend/set_system_data' : 'frontend/set_user_data', key: SETTINGS_KEY, value });
+      if (sys) this.houseLayer = value; else this.tabletLayer = value;
+      this.applyEffective();
+      this.setMsg = sys ? 'Saved for every screen.' : 'Saved for this tablet login.';
+    } catch {
+      this.setMsg = 'Not saved: Home Assistant refused the change.';
+    }
+  }
+
+  /** Admins: clear the house layer. Tablet: drop its own layer and follow the house settings. */
+  private async resetSettings() {
+    const h = this.hass!;
+    const sys = this.settingsMode === 'house';
+    this.setMsgAt = '';
+    try {
+      await h.callWS({ type: sys ? 'frontend/set_system_data' : 'frontend/set_user_data', key: SETTINGS_KEY, value: null });
+      if (sys) this.houseLayer = {}; else this.tabletLayer = {};
+      this.applyEffective();
+      this.draftSettings();
+      this.setMsg = sys ? 'Back to the YAML settings.' : 'This tablet follows the house settings again.';
+    } catch { this.setMsg = 'Not reset: Home Assistant refused the change.'; }
   }
 
   /** Events from every calendar that's online, between two days of the house's calendar (end exclusive). */
@@ -382,17 +493,68 @@ export class FamilyDashPanel extends LitElement {
   // ---------- actions ----------
 
   /** Night mode: the kid-safe tablet, at night, left alone for a few minutes. */
+  private get nightHours(): boolean {
+    const hr = hour24(this.now, this.hass!.config.time_zone);
+    const { fromHour, toHour } = config.night;
+    return fromHour > toHour ? hr >= fromHour || hr < toHour : hr >= fromHour && hr < toHour;
+  }
+
   private get sleeping(): boolean {
     const h = this.hass;
     if (!h || !kidUser(h)) return false;
-    const hr = hour24(this.now, h.config.time_zone);
-    const { fromHour, toHour, idleMinutes } = config.night;
-    const night = fromHour > toHour ? hr >= fromHour || hr < toHour : hr >= fromHour && hr < toHour;
-    return night && this.now.getTime() - this.lastTouch > idleMinutes * 60_000;
+    return this.nightHours && this.now.getTime() - this.lastTouch > config.night.idleMinutes * 60_000;
+  }
+
+  /** Art mode: after its idle time, outside night hours (the Night clock wins at night). Kid-safe screens unless "every screen". */
+  private get artOn(): boolean {
+    const h = this.hass;
+    const a = config.art;
+    if (!h || !a?.enabled || (!a.allScreens && !kidUser(h)) || this.nightHours) return false;
+    return this.now.getTime() - this.lastTouch > a.idleMinutes * 60_000;
+  }
+
+  private artProvider(source: 'aic' | 'met'): Provider {
+    const injected = (window as any).__ART_PROVIDER__ as Provider | undefined; // dev harness
+    if (injected) return injected;
+    return (this.artProviders[source] ??= source === 'met' ? met() : aic());
+  }
+
+  /** The painting for this period: the stored one if current, else a new pick; on failure the last one stays. */
+  private async ensureArt() {
+    const a = config.art;
+    if (!a || this.artBusy) return;
+    const tz = this.hass!.config.time_zone;
+    const slot = `${slotOf(this.now, a.rate, tz)}|${a.source}|${a.style}`;
+    if (this.artPick?.slot === slot) return;
+    if (!this.artPick) {
+      let stored: Pick | null = null;
+      try { stored = readPick(localStorage.getItem(ART_KEY)); } catch { /* private mode */ }
+      if (stored) { this.artPick = stored; if (stored.slot === slot) return; }
+    }
+    if (Date.now() < this.artRetryAt) return;
+    this.artBusy = true;
+    const loads = (url: string) => new Promise<boolean>((res) => {
+      const img = new Image();
+      const t = window.setTimeout(() => res(false), 15_000);
+      img.onload = () => { clearTimeout(t); res(true); };
+      img.onerror = () => { clearTimeout(t); res(false); };
+      img.src = url;
+    });
+    try {
+      const p = this.artProvider(a.source);
+      const got = await choose(p, a, slot, loads);
+      if (got) {
+        this.artPick = got;
+        try { localStorage.setItem(ART_KEY, JSON.stringify(got)); } catch { /* private mode */ }
+        // Warm the browser cache with the next period's painting.
+        const next = `${slotOf(new Date(this.now.getTime() + periodMs(a.rate)), a.rate, tz)}|${a.source}|${a.style}`;
+        choose(p, a, next, loads).catch(() => {});
+      } else this.artRetryAt = Date.now() + 10 * 60_000; // keep the last painting; try again later
+    } finally { this.artBusy = false; }
   }
 
   private onActivity = (e: Event) => {
-    const wasAsleep = this.sleeping;
+    const wasAsleep = this.sleeping || this.artOn;
     const frozen = (window as any).__DASH_NOW__ as string | undefined;
     this.now = frozen ? new Date(frozen) : new Date();
     this.lastTouch = this.now.getTime(); // same clock as `now`
@@ -452,7 +614,7 @@ export class FamilyDashPanel extends LitElement {
   /** The idle clock, every 5 s: close a forgotten sheet; reload to a newer install. */
   private idleTick() {
     const idle = Date.now() - this.lastReal;
-    if (this.adultBy !== null && (!this.adultActive || this.sleeping)) this.lock();
+    if (this.adultBy !== null && (!this.adultActive || this.sleeping || this.artOn)) this.lock();
     if (this.sheet && idle > SHEET_IDLE_MS) this.closeSheet();
     const quiet = (window as any).__DASH_IDLE_MS__ ?? RELOAD_IDLE_MS; // dev harness can shorten it
     if (this.newer && idle > quiet && !this.sheet && !this.updating) reloadTo(this.newer);
@@ -727,6 +889,7 @@ export class FamilyDashPanel extends LitElement {
       <nav class="rail" aria-label="Sections">
         ${nav.map(([v, label, ic]) => html`<button aria-current=${this.view === v ? 'page' : 'false'} @click=${() => this.go(v)}>${icon(ic)}${label}</button>`)}
         <span class="spacer"></span>
+        ${this.settingsMode !== 'hidden' ? html`<button class="gear" aria-label="Settings" @click=${(e: Event) => this.openSettings(e)}>${icon(mdiCogOutline)}Settings</button>` : nothing}
         <button class="grade" @click=${this.cycleGrade} aria-label=${this.grade === 'day' ? 'Switch to evening colours' : 'Switch to day colours'}>
           ${icon(this.grade === 'day' ? mdiWeatherNight : mdiWeatherSunny)}${this.grade === 'day' ? 'Dim' : 'Bright'}
         </button>
@@ -739,7 +902,7 @@ export class FamilyDashPanel extends LitElement {
           : this.view === 'calendar' ? this.renderCalendar() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
       </main>
       <div class="ver" aria-hidden="true">${__DASH_VERSION__}</div>
-      ${this.sleeping ? this.renderNight() : nothing}
+      ${this.sleeping ? this.renderNight() : this.artOn ? this.renderArt() : nothing}
       ${this.renderSheet()}
     </div>`;
   }
@@ -754,6 +917,20 @@ export class FamilyDashPanel extends LitElement {
       <div class="nclock num">${c.time}</div>
       <div class="nsub">${longDate(this.now, h.config.time_zone)}${w && !isUnavailable(w) ? html` · ${round(w.attributes.temperature)}°` : nothing}</div>
       ${urgent.map((a) => html`<div class="nalert">${icon(a.icon)}${a.title}</div>`)}
+    </div>`;
+  }
+
+  /** Art mode: the painting, small credits, an optional corner clock; drifts a few px against burn-in. */
+  private renderArt(): TemplateResult {
+    const h = this.hass!;
+    const a = config.art!;
+    const pick = this.artPick?.art;
+    const c = clock(this.now, h.config.time_zone);
+    const drift = this.now.getMinutes() % 6;
+    return html`<div class="artmode" role="dialog" aria-label="Art. Tap to wake." style="--dx:${drift * 3}px;--dy:${drift * 2}px">
+      ${pick ? html`<img class="painting" src=${pick.url} alt=${pick.title}>
+        <div class="artcap"><b>${pick.title}</b>${pick.artist ? html` · ${pick.artist}` : nothing}<small>${pick.credit}</small></div>` : nothing}
+      ${a.clock || !pick ? html`<div class="artclock num ${pick ? '' : 'big'}">${c.time}<small>${c.ampm}</small></div>` : nothing}
     </div>`;
   }
 
@@ -1019,7 +1196,8 @@ export class FamilyDashPanel extends LitElement {
       <div class="cols">
         <div class="col">${this.renderAgenda()}${this.renderWarmth()}</div>
         <div class="col right ${this.nowTight ? 'tight' : ''}">${this.renderAppliancesNow()}${this.renderForecast()}${this.renderScenes()}${this.renderLights()}</div>
-      </div>`;
+      </div>
+      ${this.phone && this.settingsMode !== 'hidden' ? html`<button class="setlink" @click=${(e: Event) => this.openSettings(e)}>${icon(mdiCogOutline)}Settings</button>` : nothing}`;
   }
 
   /** Adult mode on the kid-safe tablet: a yellow bar across the top of every screen. Kid-safe is the quiet default. */
@@ -1288,6 +1466,7 @@ export class FamilyDashPanel extends LitElement {
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
       case 'event': label = tidySummary(s.ev.summary); body = this.sheetEvent(s.ev); break;
       case 'add': label = this.draft?.editing ? 'Edit event' : 'New event'; body = this.sheetAdd(); break;
+      case 'settings': label = 'Settings'; body = this.sheetSettings(); break;
       case 'scenes': label = 'Scenes'; body = this.renderScenes(true); break;
       case 'lights': label = 'Lights'; body = this.renderLights(true); break;
       case 'appliances': label = 'Appliances'; body = html`<div class="rtog full">${house(this.hass).appliances.map((a) => this.renderAppliance(a, applianceVM(this.hass!, a, this.now)))}</div>`; break;
@@ -1306,6 +1485,130 @@ export class FamilyDashPanel extends LitElement {
       }
     }
     return html`<dash-modal open ?wide=${s.kind === 'camera'} label=${label} @close=${this.closeSheet}>${body}</dash-modal>`;
+  }
+
+  // ---------- the ⚙ sheet ----------
+
+  private sheetSettings(): TemplateResult {
+    const h = this.hass!;
+    const d = this.setDraft;
+    if (!d) return html``;
+    const mode = this.settingsMode;
+    const ro = mode !== 'house' && mode !== 'tablet';
+    const upd = (patch: Stored) => { this.setDraft = { ...d, ...patch }; this.setMsg = ''; };
+    const num = (e: Event) => Number((e.target as HTMLInputElement).value);
+    const save = (keys: Array<keyof Stored>, label = 'Save') => ro ? nothing
+      : html`<div class="setsave">${this.setMsg && this.setMsgAt === keys[0] ? html`<p class="setmsg" role="status">${this.setMsg}</p>` : nothing}<button class="sbtn" @click=${() => this.saveSettings(keys)}>${label}</button></div>`;
+    const hours = Array.from({ length: 24 }, (_, i) => i);
+    const hourSel = (v: number, set: (n: number) => void) => html`<select ?disabled=${ro} @change=${(e: Event) => set(num(e))}>
+      ${hours.map((n) => html`<option value=${n} ?selected=${n === v}>${String(n).padStart(2, '0')}:00</option>`)}</select>`;
+    const hex = (c?: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
+    const night = d.night!, art = d.art!;
+
+    const note = mode === 'house' ? (this.sysOk ? 'Changes apply to every screen at once.' : '')
+      : mode === 'tablet' ? 'Saved for this tablet login. Edit from your phone to apply everywhere.'
+      : kidUser(h) ? 'Only a grown-up with a settings PIN can change these here.'
+      : !this.sysOk ? 'This Home Assistant can’t store dashboard settings, so the YAML settings apply.'
+      : 'Ask an admin to change these.';
+
+    // Names and hiding: search any entity by id or name.
+    const q = this.setFind.trim().toLowerCase();
+    const found = q.length < 2 ? [] : Object.values(h.states)
+      .filter((e) => e.entity_id.includes(q) || String(e.attributes.friendly_name ?? '').toLowerCase().includes(q)).slice(0, 25);
+    const hidden = new Set(d.hide ?? []);
+
+    // People: order and colour (who is an adult stays in the YAML).
+    const ppl = d.people ?? [];
+    const move = (i: number, by: number) => {
+      const list = [...ppl];
+      const [x] = list.splice(i, 1);
+      list.splice(Math.max(0, Math.min(list.length, i + by)), 0, x);
+      upd({ people: list });
+    };
+    const STYLES = ['landscape', 'impressionism', 'japanese print', 'abstract', 'still life', 'flowers'];
+
+    return html`<div class="setsheet ${ro ? 'ro' : ''}">
+      ${note ? html`<p class="pinhint">${note}</p>` : nothing}
+      ${this.setMsg && !this.setMsgAt ? html`<p class="setmsg" role="status">${this.setMsg}</p>` : nothing}
+
+      <h3 class="sh">Display</h3>
+      <div class="setgrid">
+        <label class="fld"><span>Night clock from</span>${hourSel(night.fromHour, (n) => upd({ night: { ...night, fromHour: n } }))}</label>
+        <label class="fld"><span>until</span>${hourSel(night.toHour, (n) => upd({ night: { ...night, toHour: n } }))}</label>
+        <label class="fld"><span>after idle <small>(min)</small></span><input type="number" min="1" max="120" ?disabled=${ro} .value=${String(night.idleMinutes)} @change=${(e: Event) => upd({ night: { ...night, idleMinutes: num(e) } })}></label>
+        <label class="fld"><span>Low battery below <small>(%)</small></span><input type="number" min="5" max="90" ?disabled=${ro} .value=${String(d.lowBattery)} @change=${(e: Event) => upd({ lowBattery: num(e) })}></label>
+        ${mode === 'house' || (ro && !kidUser(h)) ? html`<label class="fld"><span>Adult mode lasts <small>(min idle)</small></span><input type="number" min="1" max="30" ?disabled=${ro} .value=${String(Math.round((d.grownUpSeconds ?? 120) / 60))} @change=${(e: Event) => upd({ grownUpSeconds: num(e) * 60 })}></label>` : nothing}
+      </div>
+      ${save(mode === 'house' ? ['night', 'lowBattery', 'grownUpSeconds'] : ['night', 'lowBattery'])}
+
+      <h3 class="sh">Art mode</h3>
+      <p class="muted small">Full-screen public-domain paintings after a while without a touch, outside night hours. Images come from ${art.source === 'met' ? 'The Met' : 'the Art Institute of Chicago'}; only the style below is sent.</p>
+      <div class="setgrid">
+        <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.enabled} @change=${(e: Event) => upd({ art: { ...art, enabled: (e.target as HTMLInputElement).checked } })}><span>Art mode on</span></label>
+        <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.allScreens} @change=${(e: Event) => upd({ art: { ...art, allScreens: (e.target as HTMLInputElement).checked } })}><span>On every screen <small>(not only the tablet)</small></span></label>
+        <label class="fld"><span>After idle <small>(min)</small></span><input type="number" min="1" max="240" ?disabled=${ro} .value=${String(art.idleMinutes)} @change=${(e: Event) => upd({ art: { ...art, idleMinutes: num(e) } })}></label>
+        <label class="fld"><span>New painting</span><select ?disabled=${ro} @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; upd({ art: { ...art, rate: v === 'hourly' || v === 'daily' || v === 'weekly' ? v : Number(v) } }); }}>
+          ${([['hourly', 'Every hour'], ['3', 'Every 3 hours'], ['6', 'Every 6 hours'], ['daily', 'Every day'], ['weekly', 'Every week']] as const).map(([v, l]) => html`<option value=${v} ?selected=${String(art.rate) === v}>${l}</option>`)}
+        </select></label>
+        <label class="fld"><span>Source</span><select ?disabled=${ro} @change=${(e: Event) => upd({ art: { ...art, source: (e.target as HTMLSelectElement).value === 'met' ? 'met' : 'aic' } })}>
+          <option value="aic" ?selected=${art.source === 'aic'}>Art Institute of Chicago</option><option value="met" ?selected=${art.source === 'met'}>The Met</option></select></label>
+        <label class="fld"><span>Style</span><input type="text" list="artstyles" maxlength="40" ?disabled=${ro} .value=${art.style} @change=${(e: Event) => upd({ art: { ...art, style: (e.target as HTMLInputElement).value } })}>
+          <datalist id="artstyles">${STYLES.map((x) => html`<option value=${x}></option>`)}</datalist></label>
+        <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.clock} @change=${(e: Event) => upd({ art: { ...art, clock: (e.target as HTMLInputElement).checked } })}><span>Small clock in the corner</span></label>
+      </div>
+      ${save(['art'])}
+
+      <h3 class="sh">Calendars</h3>
+      <div class="setlist">
+        ${(d.calendars ?? []).map((c, i) => {
+          const set = (patch: Partial<typeof c>) => { const list = [...d.calendars!]; list[i] = { ...c, ...patch }; upd({ calendars: list }); };
+          return html`<div class="setrow">
+            <input type="color" aria-label=${`Colour of ${c.label ?? c.entity}`} ?disabled=${ro} .value=${hex(c.color)} @change=${(e: Event) => set({ color: (e.target as HTMLInputElement).value })}>
+            <input type="text" aria-label=${`Label of ${c.entity}`} maxlength="40" ?disabled=${ro} .value=${c.label ?? ''} placeholder=${c.entity} @change=${(e: Event) => set({ label: (e.target as HTMLInputElement).value || undefined })}>
+            <label class="chk"><input type="checkbox" ?disabled=${ro} .checked=${!!c.chore} @change=${(e: Event) => set({ chore: (e.target as HTMLInputElement).checked })}>Chore</label>
+          </div>`;
+        })}
+      </div>
+      ${save(['calendars'])}
+
+      <h3 class="sh">People</h3>
+      <div class="setlist">
+        ${ppl.map((p, i) => html`<div class="setrow">
+          <input type="color" aria-label=${`Colour of ${p.name ?? p.entity}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
+          <span class="pname">${p.name ?? h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity}</span>
+          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
+          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
+        </div>`)}
+      </div>
+      <p class="muted small">Who can unlock adult mode, and who is kid-safe, stay in the YAML.</p>
+      ${save(['people'])}
+
+      <h3 class="sh">Names and hiding</h3>
+      <label class="fld"><span>Find a device or room</span><input type="text" .value=${this.setFind} placeholder="porch, light.kitchen…" @input=${(e: Event) => { this.setFind = (e.target as HTMLInputElement).value; }}></label>
+      <div class="setlist">
+        ${found.map((e) => {
+          const id = e.entity_id;
+          return html`<div class="setrow">
+            <input type="text" aria-label=${`Name for ${id}`} maxlength="60" ?disabled=${ro} .value=${d.names?.[id] ?? ''} placeholder=${String(e.attributes.friendly_name ?? id)}
+              @change=${(ev: Event) => { const v = (ev.target as HTMLInputElement).value.trim(); const names = { ...d.names }; if (v) names[id] = v; else delete names[id]; upd({ names }); }}>
+            <label class="chk"><input type="checkbox" ?disabled=${ro} .checked=${hidden.has(id)} @change=${(ev: Event) => { const on = (ev.target as HTMLInputElement).checked; upd({ hide: on ? [...(d.hide ?? []), id] : (d.hide ?? []).filter((x) => x !== id) }); }}>Hide</label>
+          </div>`;
+        })}
+        ${q.length >= 2 && !found.length ? html`<p class="muted small">Nothing matches.</p>` : nothing}
+      </div>
+      ${save(['names', 'hide'])}
+
+      <h3 class="sh">Appliances</h3>
+      <div class="setgrid">
+        <label class="fld"><span>Fridge door alert after <small>(min)</small></span><input type="number" min="1" max="60" ?disabled=${ro} .value=${String(d.fridgeDoorMinutes)} @change=${(e: Event) => upd({ fridgeDoorMinutes: num(e) })}></label>
+        <label class="fld"><span>Oven or cooktop alert after <small>(min)</small></span><input type="number" min="10" max="600" ?disabled=${ro} .value=${String(d.cooktopAlertMinutes)} @change=${(e: Event) => upd({ cooktopAlertMinutes: num(e) })}></label>
+      </div>
+      ${save(['fridgeDoorMinutes', 'cooktopAlertMinutes'])}
+
+      ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small">Clears everything saved here; the YAML settings apply again.</p>
+        <hold-button label="Hold to reset" duration="2000" @confirm=${() => this.resetSettings()}></hold-button>`
+      : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" @click=${() => this.resetSettings()}>Use house settings</button></div>` : nothing}
+    </div>`;
   }
 
   private sheetAppliance(a: Appliance): TemplateResult {

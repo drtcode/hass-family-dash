@@ -179,6 +179,21 @@ PINs live in the tablet user's HA profile data (`family-dash-pins`), hashed; eve
 them. Forgot a PIN? Unlock with the 4 s hold, tap **PINs**, and clear or change it. The same screen resets the
 pause after wrong tries. Who appears: the `people` with an HA user, except kid-safe users (set `adults` to choose).
 
+**Settings (⚙).** Saved in Home Assistant, never in `/local` or the browser:
+- *House:* HA's frontend system data, key `family-dash-settings`. Every logged-in user can read it; only admins can
+  write it (HA checks this). Admin logins edit it from the ⚙ sheet; every screen applies a change at once.
+- *Tablet:* the kid-safe login's own profile data (same key). In adult mode, a grown-up whose PIN is in
+  `settingsAdults` (default: `adults`) edits it; it applies to every screen signed in as that login. **Use house
+  settings** clears it. Admin logins can't see it.
+- Both are checked field by field when read; unknown keys are dropped. Who is kid-safe, who is an adult,
+  `settingsAdults` and `updateSensor` come only from the YAML, so no saved setting can loosen the tablet's locks.
+  Like the PINs, the tablet layer is UI-only: a determined kid could write it through HA's API, which would change
+  only what the dashboard shows.
+- Home Assistant versions without system data: the sheet is read-only and the YAML applies.
+
+**Art mode** (off by default) fetches images from `api.artic.edu` / `www.artic.edu` (or `collectionapi.metmuseum.org`
+and its image host). Only the style term is sent. The chosen painting is remembered per screen in the browser.
+
 **Holds on touch.** The panel blocks the browser's long-press menu everywhere except text fields, and text
 selection is off across the panel. If a hold still opens a context menu
 on the tablet, turn off **Press and hold for right-click** (Pen & Windows Ink / Touch settings).

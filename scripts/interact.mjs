@@ -1034,6 +1034,112 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   await offon.page.close();
 }
 
+// 31. Settings (⚙): who can edit, house vs tablet layer, live apply, reset
+{
+  const batteryChip = (page) => panel(page).locator('.strip .chip', { hasText: 'batteries low' });
+  const kid = await open('?sun=up&user=kiosk');
+  check('Settings: hidden in kid-safe', await panel(kid.page).locator('nav.rail button.gear').count() === 0);
+  await kid.page.close();
+
+  // Admin: edits the house layer; a second screen in the same house follows live and after a reload.
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const a = await ctx.newPage(), b = await ctx.newPage();
+  for (const pg of [a, b]) { await pg.goto(base + '?sun=up', { waitUntil: 'networkidle' }); await pg.waitForTimeout(400); }
+  check('Settings: batteries chip before (threshold 40%)', await batteryChip(b).count() === 1);
+  await panel(a).locator('nav.rail button.gear').click(); await a.waitForTimeout(300);
+  check('Settings: admins can edit the house settings', (await panel(a).locator('dash-modal .pinhint').textContent()).includes('every screen') && await panel(a).locator('dash-modal .sbtn').count() >= 5);
+  const lb = panel(a).locator('dash-modal .fld', { hasText: 'Low battery' }).locator('input');
+  await lb.fill('30'); await lb.dispatchEvent('change');
+  await panel(a).locator('dash-modal .setsave .sbtn').first().click(); await a.waitForTimeout(500);
+  check('Settings: save says where it applies', (await panel(a).locator('dash-modal .setmsg').textContent()).includes('every screen'));
+  check('Settings: the other screen applies it live', await batteryChip(b).count() === 0);
+  await b.reload({ waitUntil: 'networkidle' }); await b.waitForTimeout(500);
+  check('Settings: still applied after a reload', await batteryChip(b).count() === 0);
+  const reset = panel(a).locator('dash-modal hold-button button', { hasText: /reset/i });
+  await reset.scrollIntoViewIfNeeded();
+  await hold(a, reset, 2400);
+  await a.waitForTimeout(400);
+  check('Settings: reset brings the YAML back everywhere', await batteryChip(b).count() === 1);
+  await ctx.close();
+
+  // Kiosk + a settings adult's PIN: edits the tablet layer; "Use house settings" clears it.
+  const { page } = await open('?sun=up&user=kiosk&pins=1&view=climate');
+  const p = panel(page);
+  await openPad(page); await type(page, PIN);
+  check('Settings: gear shows in adult mode', await p.locator('nav.rail button.gear').count() === 1);
+  await p.locator('nav.rail button.gear').click(); await page.waitForTimeout(300);
+  check('Settings: tablet edits say they stay on this login', (await p.locator('dash-modal .pinhint').textContent()).includes('this tablet login'));
+  check('Settings: the tablet can’t change how long adult mode lasts', await p.locator('dash-modal .fld', { hasText: 'Adult mode lasts' }).count() === 0);
+  const lbk = p.locator('dash-modal .fld', { hasText: 'Low battery' }).locator('input');
+  await lbk.fill('30'); await lbk.dispatchEvent('change');
+  await p.locator('dash-modal .setsave .sbtn').first().click(); await page.waitForTimeout(400);
+  check('Settings: tablet save', (await p.locator('dash-modal .setmsg').textContent()).includes('this tablet login'));
+  await page.keyboard.press('Escape'); await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(400);
+  check('Settings: the tablet layer applies', await batteryChip(page).count() === 0);
+  await p.locator('nav.rail button.gear').click(); await page.waitForTimeout(300);
+  await p.locator('dash-modal .sbtn', { hasText: 'Use house settings' }).click(); await page.waitForTimeout(400);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  check('Settings: "Use house settings" drops the tablet layer', await batteryChip(page).count() === 1);
+  await page.close();
+
+  // Kiosk + the 4 s hold: read-only.
+  const h = await open('?sun=up&user=kiosk&view=climate');
+  await hold(h.page, panel(h.page).locator('.grown hold-button button'), 4400);
+  await panel(h.page).locator('nav.rail button.gear').click(); await h.page.waitForTimeout(300);
+  check('Settings: the hold gives read-only settings', await panel(h.page).locator('dash-modal .sbtn').count() === 0
+    && await panel(h.page).locator('dash-modal input[type=number]').first().isDisabled());
+  await h.page.close();
+
+  // Older Home Assistant without system data: read-only, with a hint.
+  const old = await open('?sun=up&sysdata=0');
+  await panel(old.page).locator('nav.rail button.gear').click(); await old.page.waitForTimeout(300);
+  check('Settings: no system data → read-only with a hint', (await panel(old.page).locator('dash-modal .pinhint').textContent()).includes('YAML') && await panel(old.page).locator('dash-modal .sbtn').count() === 0);
+  await old.page.close();
+
+  // Phone: a Settings link at the end of Now.
+  const ph = await open('?sun=up', { width: 390, height: 844 });
+  check('Settings: phone link on Now', await panel(ph.page).locator('button.setlink').count() === 1);
+  await ph.page.close();
+}
+
+// 32. Art mode (fake provider)
+{
+  const day = '?now=2026-12-11T14:00:00Z&sun=up&user=kiosk&art=1';
+  const { page, calls } = await open(day, { width: 1097, height: 617 });
+  const p = panel(page);
+  check('Art: shows in the day after idle', await p.locator('.artmode img.painting').count() === 1);
+  check('Art: title, artist and credit', (await p.locator('.artcap').textContent()).includes('Sample museum'));
+  const before = await page.evaluate(() => window.dash.el.artPick?.slot);
+  await page.evaluate(() => { window.__ART__.lists = 0; });
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+  const lists = await page.evaluate(() => window.__ART__.lists);
+  check('Art: a reload keeps the painting (no new search)', await p.locator('.artmode img.painting').count() === 1 && lists === 0, String(lists));
+  await page.mouse.click(600, 500); await page.waitForTimeout(300);
+  check('Art: the first tap only wakes', await p.locator('.artmode').count() === 0 && !calls.some((c) => c.includes('callService')));
+  await page.evaluate(() => { window.__DASH_NOW__ = '2026-12-12T14:00:00Z'; window.dash.el.lastTouch = 0; });
+  await page.waitForTimeout(5600);
+  const after = await page.evaluate(() => window.dash.el.artPick?.slot);
+  check('Art: a new day brings a new painting', await p.locator('.artmode img.painting').count() === 1 && !!before && !!after && before !== after, `${before} → ${after}`);
+  await page.close();
+  const night = await open('?now=2026-12-11T23:30:00Z&sun=down&user=kiosk&art=1', { width: 1097, height: 617 });
+  check('Art: the Night clock wins at night', await panel(night.page).locator('.night').count() === 1 && await panel(night.page).locator('.artmode').count() === 0);
+  await night.page.close();
+  const off = await open('?now=2026-12-11T14:00:00Z&sun=up&user=kiosk&art=fail', { width: 1097, height: 617 });
+  check('Art: offline before the first painting → dark screen + clock', await panel(off.page).locator('.artmode .artclock.big').count() === 1 && await panel(off.page).locator('.artmode img').count() === 0);
+  await off.page.close();
+  const adult = await open('?now=2026-12-11T14:00:00Z&sun=up&user=kiosk&art=1&view=climate', { width: 1097, height: 617 });
+  await adult.page.mouse.click(600, 500); await adult.page.waitForTimeout(300); // wake from art first
+  await hold(adult.page, panel(adult.page).locator('.grown hold-button button'), 4400);
+  check('Art: not while someone is using the screen', await panel(adult.page).locator('.artmode').count() === 0 && await panel(adult.page).locator('.adultbar').count() === 1);
+  await adult.page.evaluate(() => { window.dash.el.lastTouch = 0; });
+  await adult.page.waitForTimeout(5600);
+  check('Art: art ends adult mode', await panel(adult.page).locator('.artmode').count() === 1 && await panel(adult.page).locator('.adultbar').count() === 0);
+  await adult.page.close();
+  const admin = await open('?now=2026-12-11T14:00:00Z&sun=up&art=1');
+  check('Art: kid-safe screens only, unless "every screen"', await panel(admin.page).locator('.artmode').count() === 0);
+  await admin.page.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

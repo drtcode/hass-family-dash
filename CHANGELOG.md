@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.12.0
+- **Settings (⚙)** on the rail (phone: end of Now): night hours, low-battery level, adult-mode length, art mode, calendar labels and colours, people's order and colours, names and hiding, appliance alerts.
+  - Admin logins save for every screen (Home Assistant's system data); other screens update at once.
+  - On the kid-safe tablet, a grown-up whose PIN is in `settingsAdults` (default: `adults`) saves for that login only; **Use house settings** undoes it. The 4 s hold and other logins get a read-only view.
+  - Who is kid-safe, who is an adult, and the update sensor stay YAML-only. Older Home Assistant without system data: read-only, YAML applies.
+- **Art mode** (off by default): public-domain paintings (Art Institute of Chicago, or The Met) after idle time outside night hours; new painting hourly/daily/weekly or every N hours, by style; small clock; first tap only wakes. Only the style term is sent; a failed image is skipped; offline keeps the last painting.
+
 ## v0.11.0
 - Appliances on Now, above Next hours: one column each with its time left or state. Amber while running, ✓ when done, red with an alert icon when it needs a grown-up. Tap for its sheet. Busy and problem ones come first; "+N" when there are more than fit.
 - The notices strip no longer repeats running/done appliances (the card shows them); appliance alerts (fridge door, low airflow…) still show there.

@@ -19,6 +19,10 @@ const make = () => ({
   grownUpSeconds: 120,
   /** Who can unlock the kid-safe tablet with a PIN. Unset: every person.* linked to an HA user, except kid-safe users. */
   adults: undefined as string[] | undefined,
+  /** Whose PIN lets them change settings on the kid-safe tablet (saved for that login). Unset: everyone in `adults`. YAML only. */
+  settingsAdults: undefined as string[] | undefined,
+  /** Art mode: full-screen public-domain art after idle time, outside night hours (src/settings.ts ArtCfg). */
+  art: undefined as import('./settings.ts').ArtCfg | undefined,
   /** Unset: the first weather.* entity. */
   weather: undefined as string | undefined,
   /** Unset: every calendar.* (garbage/recycling calendars become chore reminders). */

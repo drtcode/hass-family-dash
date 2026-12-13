@@ -17,6 +17,9 @@
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players
+//   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline
+//   ?intl=1            people named Zoë, Łukasz, Дарья, Søren (font fallback)
+//   ?sysdata=0         Home Assistant without system data (older versions): settings are read-only, YAML applies
 //   ?tv=on|unavailable|offon   the living-room TV: on with no app; unavailable; off but able to turn on
 //   ?sidebar=hidden    the user hides HA's sidebar (the wall tablet): shows the Exit hold
 //   ?air=1             sample air-quality readings in two rooms
@@ -37,6 +40,12 @@ const TEST_PIN = '2580';
 /** Frontend user data, as HA keeps it per user: here, per browser tab (so it survives a reload). */
 const USER_DATA = 'mock-user-data';
 const userData = (): Record<string, unknown> => { try { return JSON.parse(sessionStorage.getItem(USER_DATA) ?? '{}'); } catch { return {}; } };
+/** Frontend system data (every user reads, admins write): per browser context, so two pages see each other's saves. */
+const SYS_DATA = 'mock-system-data';
+const sysData = (): Record<string, unknown> => { try { return JSON.parse(localStorage.getItem(SYS_DATA) ?? '{}'); } catch { return {}; } };
+const sysSubs = new Set<() => void>();
+const userSubs = new Set<() => void>();
+window.addEventListener('storage', (e) => { if (e.key === SYS_DATA) sysSubs.forEach((f) => f()); });
 // Your own settings if present (house.config.json is never committed), else the example.
 const settings = import.meta.glob(['../../house.config.json', '../../house.example.json'], { eager: true, import: 'default' });
 const house = settings['../../house.config.json'] ?? settings['../../house.example.json'];
@@ -100,6 +109,17 @@ function clip(): Promise<string> {
 if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
 // The real loader.js sets this; ?oldloader=1 acts like an install from before v0.10.0.
 if (!q.get('oldloader')) (window as any).__FD_LOADER__ = 2;
+if (q.get('art')) {
+  if (!localStorage.getItem(SYS_DATA)) localStorage.setItem(SYS_DATA, JSON.stringify({ 'family-dash-settings': { art: { enabled: true, idleMinutes: 10, rate: 'daily', source: 'aic', style: 'landscape', clock: true, allScreens: false } } }));
+  const hues = [12, 48, 140, 200, 260, 320];
+  const svg = (i: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1686" height="1200"><rect width="100%" height="100%" fill="hsl(${hues[i % 6]} 45% 45%)"/><circle cx="843" cy="600" r="300" fill="hsl(${hues[(i + 3) % 6]} 50% 70%)"/></svg>`)}`;
+  const art = { lists: 0 };
+  (window as any).__ART__ = art;
+  (window as any).__ART_PROVIDER__ = {
+    async list() { art.lists++; if (q.get('art') === 'fail') throw new Error('offline'); return ['p0', 'p1', 'p2', 'p3', 'p4', 'p5']; },
+    async get(id: string) { const i = Number(id.slice(1)); return { id, url: svg(i), title: `Sample painting ${i}`, artist: 'Sample artist', credit: 'Sample museum' }; },
+  };
+}
 if (q.get('served')) Object.assign(window, { __DASH_SERVED__: q.get('served'), __DASH_RUNNING__: 'v0.3.0', __DASH_IDLE_MS__: 1000 });
 if (q.get('adultms')) (window as any).__DASH_ADULT_MS__ = Number(q.get('adultms'));
 (window as any).__DASH_RELOAD__ = (v: string) => console.info('[mock] reload to', v);
@@ -355,6 +375,16 @@ async function boot() {
       if (msg.type === 'frontend/set_user_data') {
         console.info('[mock] set_user_data', String(msg.key)); // the value holds hashes only; not logged either way
         sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [String(msg.key)]: msg.value }));
+        userSubs.forEach((f) => f());
+        return null as T;
+      }
+      if (String(msg.type).startsWith('frontend/') && String(msg.type).includes('system_data') && q.get('sysdata') === '0') throw new Error('unknown command');
+      if (msg.type === 'frontend/get_system_data') return { value: sysData()[String(msg.key)] ?? null } as T;
+      if (msg.type === 'frontend/set_system_data') {
+        if (!hass.user?.is_admin) throw new Error('Unauthorized');
+        console.info('[mock] set_system_data', String(msg.key));
+        localStorage.setItem(SYS_DATA, JSON.stringify({ ...sysData(), [String(msg.key)]: msg.value }));
+        sysSubs.forEach((f) => f());
         return null as T;
       }
       if (String(msg.type).startsWith('camera/')) {
@@ -396,6 +426,14 @@ async function boot() {
           say(180, { type: 'candidate', candidate: { candidate: 'candidate:3 1 udp 1 192.0.2.3 9 typ host', sdpMLineIndex: 0 } });
           return async () => { if (live) { live = false; cam.subs--; } };
         }
+        if (msg.type === 'frontend/subscribe_system_data' || msg.type === 'frontend/subscribe_user_data') {
+          const sys = msg.type === 'frontend/subscribe_system_data';
+          if (sys && q.get('sysdata') === '0') throw new Error('unknown command');
+          const push = () => cb({ value: (sys ? sysData() : userData())[String(msg.key)] ?? null } as T);
+          (sys ? sysSubs : userSubs).add(push);
+          setTimeout(push, 10);
+          return async () => { (sys ? sysSubs : userSubs).delete(push); };
+        }
         if (msg.type === 'weather/subscribe_forecast') {
           setTimeout(() => cb({ forecast: msg.forecast_type === 'hourly' ? hourly : daily } as T), 50);
         }
@@ -405,7 +443,9 @@ async function boot() {
   };
 
   const cfg = q.get('config') === '0' ? undefined : { ...(house as any) };
-  if (cfg && q.get('noadults') === '1') delete cfg.adults; // no one to unlock, whatever the settings say
+  if (cfg && q.get('noadults') === '1') delete cfg.adults;
+  // ?intl=1: names with accents (kept in the font) and in Cyrillic (the system font, letter by letter)
+  if (cfg && q.get('intl') === '1') cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
   el.panel = { config: cfg };
   if (q.get('pins') === '1' && !(PIN_KEY in userData())) {
     applyConfig(el.panel.config);
