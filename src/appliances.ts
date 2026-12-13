@@ -50,7 +50,7 @@ const STATUS: Record<string, Status> = {
   ready: 'idle', idle: 'idle', standby: 'idle', inactive: 'idle', stop: 'idle', stopped: 'idle', none: 'idle', initial: 'idle',
   // Whirlpool / Maytag (sensor.<machine>_state)
   cyclewashing: 'running', cyclerinsing: 'running', cyclespinning: 'running', cyclefilling: 'running', cyclesoaking: 'running',
-  cyclesensing: 'running', runningmaincycle: 'running', runningpostcycle: 'running', delaycountdown: 'running', smartdelay: 'running',
+  cyclesensing: 'running', cycledrying: 'running', cyclecooldown: 'running', runningmaincycle: 'running', runningpostcycle: 'running', delaycountdown: 'running', smartdelay: 'running',
   delaypaused: 'paused', smartgridpause: 'paused',
   exception: 'attention', hardstoporerror: 'attention', powerfailure: 'attention',
   setting: 'idle', cancelled: 'idle', systeminitialize: 'idle',
@@ -61,7 +61,7 @@ const SAYS: Record<string, string> = {
   rinse: 'Rinsing', rinsing: 'Rinsing', spin: 'Spinning', spinning: 'Spinning', drying: 'Drying', dry: 'Drying', cooling: 'Cooling',
   actionrequired: 'Needs attention',
   cyclewashing: 'Washing', cyclerinsing: 'Rinsing', cyclespinning: 'Spinning', cyclefilling: 'Filling', cyclesoaking: 'Soaking',
-  cyclesensing: 'Sensing load', runningpostcycle: 'Finishing', delaycountdown: 'Starts later', smartdelay: 'Starts later',
+  cyclesensing: 'Sensing load', cycledrying: 'Drying', cyclecooldown: 'Cooling down', runningpostcycle: 'Finishing', delaycountdown: 'Starts later', smartdelay: 'Starts later',
   hardstoporerror: 'Stopped: error', powerfailure: 'Power cut', exception: 'Needs attention',
 };
 /** Status entities, best first. */

@@ -147,6 +147,8 @@ test('Whirlpool/Maytag laundry: real state names', () => {
   assert.equal(w.minutes, 42);
   assert.equal(vmOf(machine('Washer', 'cycle_spinning')).status, 'running');
   assert.equal(vmOf(machine('Dryer', 'running_maincycle')).status, 'running');
+  assert.equal(vmOf(machine('Dryer', 'cycle_drying')).status, 'running');
+  assert.equal(vmOf(machine('Dryer', 'cycle_cool_down')).status, 'running');
   assert.equal(vmOf(machine('Dryer', 'pause')).status, 'paused');
   assert.equal(vmOf(machine('Dryer', 'standby')).status, 'idle');
   assert.equal(vmOf(machine('Dryer', 'cancelled')).status, 'idle');

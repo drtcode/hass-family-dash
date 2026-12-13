@@ -1,7 +1,7 @@
 # Changelog
 
 ## v0.9.4
-- Whirlpool / Maytag washers and dryers: washing, rinsing, spinning, drying and paused now read as running or paused (they showed idle), with time left from the end time.
+- Whirlpool / Maytag washers and dryers: washing, rinsing, spinning, drying, cool-down and paused now read as running or paused (they showed idle), with time left from the end time.
 - A problem sensor says what's wrong by name ("Low airflow") instead of "Needs attention"; machine errors and power cuts too.
 
 ## v0.9.3
