@@ -1140,6 +1140,22 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   await admin.page.close();
 }
 
+// 33. Art mode through the real AIC provider (museum hosts routed to fixtures)
+{
+  const ctx = await browser.newContext({ viewport: { width: 1097, height: 617 } });
+  const hits = { api: 0, img: 0 };
+  await ctx.route('https://api.artic.edu/**', (r) => { hits.api++; r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'aic-user-agent' },
+    body: JSON.stringify({ data: [{ id: 1, title: 'Fixture painting', artist_display: 'Fixture artist\nAmerican', image_id: 'fix-1' }, { id: 2, title: 'Second', image_id: 'fix-2' }] }) }); });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqLf/DwAD/wH+fT6ujgAAAABJRU5ErkJggg==', 'base64');
+  await ctx.route('https://www.artic.edu/iiif/**', (r) => { hits.img++; r.fulfill({ status: 200, contentType: 'image/png', body: png }); });
+  const page = await ctx.newPage();
+  await page.goto(base + '?now=2026-12-11T14:00:00Z&sun=up&user=kiosk&art=real', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1500);
+  check('Art (real AIC provider): a painting shows', await panel(page).locator('.artmode img.painting').count() === 1, JSON.stringify(hits));
+  check('Art (real AIC provider): IIIF image URL', ((await panel(page).locator('.artmode img.painting').getAttribute('src')) ?? '').startsWith('https://www.artic.edu/iiif/2/fix-'));
+  await ctx.close();
+}
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 if (results.some((r) => r[0] === 'FAIL')) process.exitCode = 1;

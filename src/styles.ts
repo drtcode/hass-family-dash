@@ -483,6 +483,7 @@ export const styles = css`
   .artcap small { display: block; font-size: 11px; opacity: .8; }
   .artclock { position: absolute; right: calc(28px + var(--dx)); bottom: calc(18px + var(--dy)); color: rgba(255,255,255,.7); font-size: 34px; font-weight: 300; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
   .artclock small { font-size: 15px; margin-left: 4px; }
+  .artwhy { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; color: #5A5650; font-size: 13px; }
   .artclock.big { position: static; font-size: clamp(72px, 14vw, 160px); font-weight: 200; color: #7A766F; }
   .night {
     position: fixed; inset: 0; z-index: 20; background: #050505; color: #7A766F;

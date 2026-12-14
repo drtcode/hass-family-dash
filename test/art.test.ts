@@ -69,18 +69,26 @@ test('choose: a provider that fails gives null (the caller keeps the last painti
   assert.equal(await choose(empty, ART_DEFAULTS, 's', async () => true), null);
 });
 
-test('aic provider: retries without the header when the first request fails', async () => {
-  const seen: Array<string | undefined> = [];
+test('aic provider: a plain GET (no custom header, so no CORS preflight)', async () => {
+  const seen: Array<RequestInit | undefined> = [];
   const f = (async (_url: string, init?: RequestInit) => {
-    const h = (init?.headers as Record<string, string> | undefined)?.['AIC-User-Agent'];
-    seen.push(h);
-    if (h) throw new TypeError('preflight failed');
+    seen.push(init);
     return new Response(JSON.stringify({ data: [{ id: 7, title: 'T', image_id: 'i7' }] }), { status: 200 });
   }) as typeof fetch;
   const p = aic(f);
   assert.deepEqual(await p.list('x'), ['aic:7']);
-  assert.deepEqual(seen, ['family-dash', undefined]);
+  assert.deepEqual(seen, [undefined]);
   assert.equal((await p.get('aic:7'))?.url, aicImageUrl('i7'));
+});
+
+test('choose says why it failed', async () => {
+  const why: string[] = [];
+  const blocked: Provider = { async list() { throw new TypeError('Failed to fetch'); }, async get() { return null; } };
+  await choose(blocked, ART_DEFAULTS, 's', async () => true, 5, (w) => why.push(w));
+  const empty: Provider = { async list() { return []; }, async get() { return null; } };
+  await choose(empty, ART_DEFAULTS, 's', async () => true, 5, (w) => why.push(w));
+  await choose(fake(['a']), ART_DEFAULTS, 's', async () => false, 5, (w) => why.push(w));
+  assert.deepEqual(why, ['couldn’t reach the museum (blocked or offline)', `no paintings found for “${ART_DEFAULTS.style}”`, 'the paintings’ images wouldn’t load']);
 });
 
 test('stored pick: only https or data images', () => {

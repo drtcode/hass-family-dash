@@ -145,6 +145,8 @@ export class FamilyDashPanel extends LitElement {
   /** The painting on screen in art mode (kept per screen, so a reload keeps it). */
   @state() private artPick: Pick | null = null;
   private artBusy = false;
+  /** Why no painting could be loaded (shown small on the fallback screen). */
+  @state() private artWhy = '';
   private artRetryAt = 0;
   private artProviders: Record<string, Provider> = {};
   /** The section whose Save was pressed (its message shows there); '' = the top. */
@@ -542,8 +544,9 @@ export class FamilyDashPanel extends LitElement {
     });
     try {
       const p = this.artProvider(a.source);
-      const got = await choose(p, a, slot, loads);
+      const got = await choose(p, a, slot, loads, 5, (why) => { this.artWhy = why; console.warn('[family-dash] art mode:', why); });
       if (got) {
+        this.artWhy = '';
         this.artPick = got;
         try { localStorage.setItem(ART_KEY, JSON.stringify(got)); } catch { /* private mode */ }
         // Warm the browser cache with the next period's painting.
@@ -931,6 +934,7 @@ export class FamilyDashPanel extends LitElement {
       ${pick ? html`<img class="painting" src=${pick.url} alt=${pick.title}>
         <div class="artcap"><b>${pick.title}</b>${pick.artist ? html` · ${pick.artist}` : nothing}<small>${pick.credit}</small></div>` : nothing}
       ${a.clock || !pick ? html`<div class="artclock num ${pick ? '' : 'big'}">${c.time}<small>${c.ampm}</small></div>` : nothing}
+      ${!pick ? html`<div class="artwhy">Art mode: ${this.artWhy || 'loading a painting…'}</div>` : nothing}
     </div>`;
   }
 

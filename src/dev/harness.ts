@@ -17,7 +17,7 @@
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players
-//   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline
+//   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline; ?art=real: the real providers
 //   ?intl=1            people named Zoë, Łukasz, Дарья, Søren (font fallback)
 //   ?sysdata=0         Home Assistant without system data (older versions): settings are read-only, YAML applies
 //   ?tv=on|unavailable|offon   the living-room TV: on with no app; unavailable; off but able to turn on
@@ -115,7 +115,8 @@ if (q.get('art')) {
   const svg = (i: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1686" height="1200"><rect width="100%" height="100%" fill="hsl(${hues[i % 6]} 45% 45%)"/><circle cx="843" cy="600" r="300" fill="hsl(${hues[(i + 3) % 6]} 50% 70%)"/></svg>`)}`;
   const art = { lists: 0 };
   (window as any).__ART__ = art;
-  (window as any).__ART_PROVIDER__ = {
+  // ?art=real: the real museum providers (tests route their hosts to fixtures)
+  if (q.get('art') !== 'real') (window as any).__ART_PROVIDER__ = {
     async list() { art.lists++; if (q.get('art') === 'fail') throw new Error('offline'); return ['p0', 'p1', 'p2', 'p3', 'p4', 'p5']; },
     async get(id: string) { const i = Number(id.slice(1)); return { id, url: svg(i), title: `Sample painting ${i}`, artist: 'Sample artist', credit: 'Sample museum' }; },
   };

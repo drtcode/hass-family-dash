@@ -62,15 +62,13 @@ export function parseAic(json: unknown): Art[] {
   });
 }
 
-export function aic(fetcher: typeof fetch = fetch): Provider {
+export function aic(fetcher: typeof fetch = (input, init) => fetch(input, init)): Provider {
   const seen = new Map<string, Art>();
   return {
     async list(style) {
-      const url = aicSearchUrl(style);
-      // AIC asks browsers to identify themselves with this header; generic, nothing about the house.
-      let r = await fetcher(url, { headers: { 'AIC-User-Agent': 'family-dash' } }).catch(() => null);
-      if (!r?.ok) r = await fetcher(url);
-      if (!r.ok) throw new Error(`AIC ${r.status}`);
+      // A plain GET (no custom header, so no CORS preflight for Cloudflare to block).
+      const r = await fetcher(aicSearchUrl(style));
+      if (!r.ok) throw new Error(`the museum answered ${r.status}`);
       const list = parseAic(await r.json());
       for (const a of list) seen.set(a.id, a);
       return list.map((a) => a.id);
@@ -93,7 +91,7 @@ export function parseMetObject(json: unknown): Art | null {
   };
 }
 
-export function met(fetcher: typeof fetch = fetch): Provider {
+export function met(fetcher: typeof fetch = (input, init) => fetch(input, init)): Provider {
   return {
     async list(style) {
       const r = await fetcher(metSearchUrl(style));
@@ -118,10 +116,15 @@ export interface Pick { slot: string; art: Art }
  * retry loop: at most `tries` candidates). Null when nothing could be found,
  * so the caller keeps the last painting.
  */
-export async function choose(p: Provider, cfg: ArtCfg, slot: string, loads: (url: string) => Promise<boolean>, tries = 5): Promise<Pick | null> {
+export async function choose(p: Provider, cfg: ArtCfg, slot: string, loads: (url: string) => Promise<boolean>, tries = 5,
+  report: (why: string) => void = () => {}): Promise<Pick | null> {
   let ids: string[];
-  try { ids = await p.list(cfg.style); } catch { return null; }
-  if (!ids.length) return null;
+  try { ids = await p.list(cfg.style); } catch (e) {
+    // A blocked or failed request reaches the page as a bare TypeError ("Failed to fetch").
+    report(e instanceof TypeError ? 'couldn’t reach the museum (blocked or offline)' : String((e as Error)?.message ?? e));
+    return null;
+  }
+  if (!ids.length) { report(`no paintings found for “${cfg.style}”`); return null; }
   const start = pickIndex(slot, cfg.style, ids.length);
   for (let i = 0; i < Math.min(tries, ids.length); i++) {
     const id = ids[(start + i) % ids.length];
@@ -129,6 +132,7 @@ export async function choose(p: Provider, cfg: ArtCfg, slot: string, loads: (url
     try { art = await p.get(id); } catch { art = null; }
     if (art && await loads(art.url)) return { slot, art };
   }
+  report('the paintings’ images wouldn’t load');
   return null;
 }
 

@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.12.1
+- Art mode: the painting search is a plain request (no custom header), so no CORS pre-check that Cloudflare can block. When no painting can be loaded, the dark clock screen now says why in small text (e.g. "couldn’t reach the museum").
+
 ## v0.12.0
 - **Settings (⚙)** on the rail (phone: end of Now): night hours, low-battery level, adult-mode length, art mode, calendar labels and colours, people's order and colours, names and hiding, appliance alerts.
   - Admin logins save for every screen (Home Assistant's system data); other screens update at once.
