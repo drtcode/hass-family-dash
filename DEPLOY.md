@@ -191,8 +191,8 @@ pause after wrong tries. Who appears: the `people` with an HA user, except kid-s
   only what the dashboard shows.
 - Home Assistant versions without system data: the sheet is read-only and the YAML applies.
 
-**Art mode** (off by default) fetches images from `api.artic.edu` / `www.artic.edu` (or `collectionapi.metmuseum.org`
-and its image host). Only the style term is sent. The chosen painting is remembered per screen in the browser.
+**Art mode** (off by default) fetches paintings from `openaccess-api.clevelandart.org` / `openaccess-cdn.clevelandart.org`,
+`api.artic.edu` / `www.artic.edu`, or `collectionapi.metmuseum.org` and its image host (Auto tries them in that order). Only the style term is sent. The chosen painting is remembered per screen in the browser.
 
 **Holds on touch.** The panel blocks the browser's long-press menu everywhere except text fields, and text
 selection is off across the panel. If a hold still opens a context menu

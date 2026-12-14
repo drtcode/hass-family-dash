@@ -40,6 +40,9 @@ test('validate: art fills defaults and checks the style term', () => {
   assert.equal(a.rate, 6); assert.equal(a.source, 'met'); assert.equal(a.style, 'Japanese prints'); assert.equal(a.idleMinutes, 15);
   assert.equal(validate({ art: { style: '<script>' } }, 'house').art!.style, ART_DEFAULTS.style);
   assert.equal(validate({ art: { rate: 'secondly' } }, 'house').art!.rate, ART_DEFAULTS.rate);
+  assert.equal(validate({ art: { source: 'cma' } }, 'house').art!.source, 'cma');
+  assert.equal(validate({ art: { source: 'evil.example' } }, 'house').art!.source, 'auto');
+  assert.equal(ART_DEFAULTS.source, 'auto');
 });
 
 test('effective: tablet beats house beats YAML; night and art merge key by key', () => {

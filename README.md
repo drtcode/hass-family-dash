@@ -47,7 +47,8 @@ Also built in:
   signed with the maintainer's passphrase.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
 - **Art mode** (off by default): outside night hours, after a while without a touch, the tablet shows a
-  public-domain painting from the Art Institute of Chicago (or The Met), with its title and a small clock. A new
+  public-domain painting from the Cleveland Museum of Art, the Art Institute of Chicago or The Met (Auto: the
+  first that answers), with its title and a small clock. A new
   painting each hour, day or week, by a style you pick ("landscape", "impressionism"…). The first tap only wakes
   it. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
@@ -138,7 +139,7 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
 | `adults` | the people above who have an HA user, except kid-safe users | who can unlock with a PIN (`person.*` ids) |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
-| `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "aic", "style": "landscape", "clock": true, "allScreens": false }` (`rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `aic` or `met`) |
+| `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscape", "clock": true, "allScreens": false }` (`rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
 | `scenes`, `climate`, `cameras`, `media`, `leaks` | all, ordered by floor and room | which ones, in order |

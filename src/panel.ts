@@ -25,8 +25,8 @@ import {
   tidySummary, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
-import { aic, ART_KEY, choose, met, periodMs, readPick, slotOf, type Pick, type Provider } from './art';
-import { ART_DEFAULTS, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
+import { ART_KEY, choose, periodMs, provider, readPick, slotOf, type Pick, type Provider } from './art';
+import { ART_DEFAULTS, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import { styles } from './styles';
 import {
@@ -52,6 +52,8 @@ interface Draft extends EventFields { error: string; busy: boolean; editing?: Ca
 /** Calendar view state, remembered on this screen. */
 const CAL_KEY = 'family-dash-calendar';
 const LOADER_HINT_KEY = 'family-dash-loader-hint';
+const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
+const SOURCE_SAYS: Record<ArtSource, string> = { auto: 'the Cleveland Museum of Art, the Art Institute of Chicago or The Met (the first that answers)', cma: 'the Cleveland Museum of Art', aic: 'the Art Institute of Chicago', met: 'The Met' };
 const CAL_RANGES: Array<[CalRange, string]> = [['today', 'Today'], ['3days', '3 days'], ['week', 'Week'], ['month', 'Month']];
 /** HA calendar features: create and delete events. */
 const CAN_CREATE = 1, CAN_DELETE = 2, CAN_UPDATE = 4;
@@ -515,10 +517,10 @@ export class FamilyDashPanel extends LitElement {
     return this.now.getTime() - this.lastTouch > a.idleMinutes * 60_000;
   }
 
-  private artProvider(source: 'aic' | 'met'): Provider {
+  private artProvider(source: ArtSource): Provider {
     const injected = (window as any).__ART_PROVIDER__ as Provider | undefined; // dev harness
     if (injected) return injected;
-    return (this.artProviders[source] ??= source === 'met' ? met() : aic());
+    return (this.artProviders[source] ??= provider(source));
   }
 
   /** The painting for this period: the stored one if current, else a new pick; on failure the last one stays. */
@@ -1546,7 +1548,7 @@ export class FamilyDashPanel extends LitElement {
       ${save(mode === 'house' ? ['night', 'lowBattery', 'grownUpSeconds'] : ['night', 'lowBattery'])}
 
       <h3 class="sh">Art mode</h3>
-      <p class="muted small">Full-screen public-domain paintings after a while without a touch, outside night hours. Images come from ${art.source === 'met' ? 'The Met' : 'the Art Institute of Chicago'}; only the style below is sent.</p>
+      <p class="muted small">Full-screen public-domain paintings after a while without a touch, outside night hours. Images come from ${SOURCE_SAYS[art.source]}; only the style below is sent.</p>
       <div class="setgrid">
         <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.enabled} @change=${(e: Event) => upd({ art: { ...art, enabled: (e.target as HTMLInputElement).checked } })}><span>Art mode on</span></label>
         <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.allScreens} @change=${(e: Event) => upd({ art: { ...art, allScreens: (e.target as HTMLInputElement).checked } })}><span>On every screen <small>(not only the tablet)</small></span></label>
@@ -1554,8 +1556,8 @@ export class FamilyDashPanel extends LitElement {
         <label class="fld"><span>New painting</span><select ?disabled=${ro} @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; upd({ art: { ...art, rate: v === 'hourly' || v === 'daily' || v === 'weekly' ? v : Number(v) } }); }}>
           ${([['hourly', 'Every hour'], ['3', 'Every 3 hours'], ['6', 'Every 6 hours'], ['daily', 'Every day'], ['weekly', 'Every week']] as const).map(([v, l]) => html`<option value=${v} ?selected=${String(art.rate) === v}>${l}</option>`)}
         </select></label>
-        <label class="fld"><span>Source</span><select ?disabled=${ro} @change=${(e: Event) => upd({ art: { ...art, source: (e.target as HTMLSelectElement).value === 'met' ? 'met' : 'aic' } })}>
-          <option value="aic" ?selected=${art.source === 'aic'}>Art Institute of Chicago</option><option value="met" ?selected=${art.source === 'met'}>The Met</option></select></label>
+        <label class="fld"><span>Source</span><select ?disabled=${ro} @change=${(e: Event) => upd({ art: { ...art, source: (e.target as HTMLSelectElement).value as ArtSource } })}>
+          ${(Object.keys(SOURCE_NAME) as ArtSource[]).map((k) => html`<option value=${k} ?selected=${art.source === k}>${SOURCE_NAME[k]}</option>`)}</select></label>
         <label class="fld"><span>Style</span><input type="text" list="artstyles" maxlength="40" ?disabled=${ro} .value=${art.style} @change=${(e: Event) => upd({ art: { ...art, style: (e.target as HTMLInputElement).value } })}>
           <datalist id="artstyles">${STYLES.map((x) => html`<option value=${x}></option>`)}</datalist></label>
         <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.clock} @change=${(e: Event) => upd({ art: { ...art, clock: (e.target as HTMLInputElement).checked } })}><span>Small clock in the corner</span></label>

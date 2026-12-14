@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aic, aicImageUrl, aicSearchUrl, choose, parseAic, parseMetObject, pickIndex, readPick, slotOf, type Provider } from '../src/art.ts';
+import { aic, auto, cmaSearchUrl, parseCma, aicImageUrl, aicSearchUrl, choose, parseAic, parseMetObject, pickIndex, readPick, slotOf, type Provider } from '../src/art.ts';
 import { ART_DEFAULTS } from '../src/settings.ts';
 
 test('slots: hourly, every N hours, daily and weekly in the house time zone', () => {
@@ -95,4 +95,32 @@ test('stored pick: only https or data images', () => {
   assert.equal(readPick(JSON.stringify({ slot: 's', art: { id: '1', url: 'javascript:alert(1)' } })), null);
   assert.equal(readPick('not json'), null);
   assert.equal(readPick(JSON.stringify({ slot: 's', art: { id: '1', url: 'https://img/1', title: 'T' } }))?.art.title, 'T');
+});
+
+test('Cleveland: CC0 paintings with a print-size image; artist without dates', () => {
+  const u = new URL(cmaSearchUrl('landscape'));
+  assert.equal(u.searchParams.get('cc0'), '1');
+  assert.equal(u.searchParams.get('type'), 'Painting');
+  const list = parseCma({ data: [
+    { id: 1, title: 'A', share_license_status: 'CC0', creators: [{ description: 'Jan Gossaert (Flemish, c. 1475/78–1532)' }], images: { web: { url: 'https://cdn/a_web.jpg' }, print: { url: 'https://cdn/a_print.jpg' } } },
+    { id: 2, title: 'Copyrighted', share_license_status: 'Copyrighted', images: { web: { url: 'https://cdn/b.jpg' } } },
+    { id: 3, title: 'No image' },
+  ] });
+  assert.equal(list.length, 1);
+  assert.deepEqual([list[0].id, list[0].url, list[0].artist], ['cma:1', 'https://cdn/a_print.jpg', 'Jan Gossaert']);
+  assert.deepEqual(parseCma('nope'), []);
+});
+
+test('Auto: the first source that answers; ids remember their source', async () => {
+  const mk = (k: string, ok: boolean | 'empty'): Provider => ({
+    async list() { if (ok === false) throw new TypeError('Failed to fetch'); return ok === 'empty' ? [] : [`${k}:1`]; },
+    async get(id) { return { id, url: `https://${k}/1`, title: k, artist: '', credit: k }; },
+  });
+  const a = auto({ cma: mk('cma', false), aic: mk('aic', 'empty'), met: mk('met', true) });
+  assert.deepEqual(await a.list('x'), ['met:1']);
+  assert.equal((await a.get('met:1'))?.credit, 'met');
+  const b = auto({ cma: mk('cma', true), aic: mk('aic', true), met: mk('met', true) });
+  assert.deepEqual(await b.list('x'), ['cma:1']);
+  const none = auto({ cma: mk('cma', false), aic: mk('aic', false), met: mk('met', false) });
+  await assert.rejects(none.list('x'));
 });

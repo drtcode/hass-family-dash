@@ -12,10 +12,13 @@ export const SETTINGS_KEY = 'family-dash-settings';
 export type Layer = 'house' | 'tablet';
 
 export type ArtRate = 'hourly' | 'daily' | 'weekly' | number;
+/** auto: Cleveland, then Chicago, then The Met, whichever answers first. */
+export type ArtSource = 'auto' | 'cma' | 'aic' | 'met';
+export const ART_SOURCES: ArtSource[] = ['auto', 'cma', 'aic', 'met'];
 export interface ArtCfg {
-  enabled: boolean; idleMinutes: number; rate: ArtRate; source: 'aic' | 'met'; style: string; clock: boolean; allScreens: boolean;
+  enabled: boolean; idleMinutes: number; rate: ArtRate; source: ArtSource; style: string; clock: boolean; allScreens: boolean;
 }
-export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'aic', style: 'landscape', clock: true, allScreens: false };
+export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'auto', style: 'landscape', clock: true, allScreens: false };
 
 /** What the ⚙ sheet can store. */
 export interface Stored {
@@ -103,7 +106,7 @@ export function validate(raw: unknown, layer: Layer): Stored {
       enabled: typeof a.enabled === 'boolean' ? a.enabled : ART_DEFAULTS.enabled,
       idleMinutes: int(a.idleMinutes, 1, 240) ?? ART_DEFAULTS.idleMinutes,
       rate: rate ?? ART_DEFAULTS.rate,
-      source: a.source === 'met' ? 'met' : 'aic',
+      source: ART_SOURCES.includes(a.source as ArtSource) ? a.source as ArtSource : ART_DEFAULTS.source,
       style: str(a.style, 40, /^[\p{L}\p{N} '-]*$/u)?.trim() || ART_DEFAULTS.style,
       clock: typeof a.clock === 'boolean' ? a.clock : ART_DEFAULTS.clock,
       allScreens: typeof a.allScreens === 'boolean' ? a.allScreens : ART_DEFAULTS.allScreens,

@@ -17,7 +17,7 @@
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players
-//   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline; ?art=real: the real providers
+//   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline; ?art=real: the real providers (&artsrc=auto|cma|aic|met)
 //   ?intl=1            people named Zoë, Łukasz, Дарья, Søren (font fallback)
 //   ?sysdata=0         Home Assistant without system data (older versions): settings are read-only, YAML applies
 //   ?tv=on|unavailable|offon   the living-room TV: on with no app; unavailable; off but able to turn on
@@ -110,7 +110,7 @@ if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
 // The real loader.js sets this; ?oldloader=1 acts like an install from before v0.10.0.
 if (!q.get('oldloader')) (window as any).__FD_LOADER__ = 2;
 if (q.get('art')) {
-  if (!localStorage.getItem(SYS_DATA)) localStorage.setItem(SYS_DATA, JSON.stringify({ 'family-dash-settings': { art: { enabled: true, idleMinutes: 10, rate: 'daily', source: 'aic', style: 'landscape', clock: true, allScreens: false } } }));
+  if (!localStorage.getItem(SYS_DATA)) localStorage.setItem(SYS_DATA, JSON.stringify({ 'family-dash-settings': { art: { enabled: true, idleMinutes: 10, rate: 'daily', source: q.get('artsrc') ?? 'aic', style: 'landscape', clock: true, allScreens: false } } }));
   const hues = [12, 48, 140, 200, 260, 320];
   const svg = (i: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1686" height="1200"><rect width="100%" height="100%" fill="hsl(${hues[i % 6]} 45% 45%)"/><circle cx="843" cy="600" r="300" fill="hsl(${hues[(i + 3) % 6]} 50% 70%)"/></svg>`)}`;
   const art = { lists: 0 };

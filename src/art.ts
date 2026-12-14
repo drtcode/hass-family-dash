@@ -2,7 +2,7 @@
 // URLs, parsing, picking) plus the two providers. Images are fetched at run time,
 // never bundled; only the style term leaves the house.
 
-import type { ArtCfg, ArtRate } from './settings.ts';
+import type { ArtCfg, ArtRate, ArtSource } from './settings.ts';
 
 export interface Art { id: string; url: string; title: string; artist: string; credit: string }
 
@@ -104,6 +104,74 @@ export function met(fetcher: typeof fetch = (input, init) => fetch(input, init))
       return r.ok ? parseMetObject(await r.json()) : null;
     },
   };
+}
+
+// ---------- Cleveland Museum of Art (CC0 open access) ----------
+
+export const CMA_API = 'https://openaccess-api.clevelandart.org/api/artworks/';
+export function cmaSearchUrl(style: string): string {
+  const u = new URL(CMA_API);
+  u.searchParams.set('q', style);
+  u.searchParams.set('cc0', '1');
+  u.searchParams.set('has_image', '1');
+  u.searchParams.set('type', 'Painting');
+  u.searchParams.set('limit', '60');
+  return u.href;
+}
+
+export function parseCma(json: unknown): Art[] {
+  const data = (json as { data?: unknown })?.data;
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((d) => {
+    const x = d as Record<string, any>;
+    // "print" is about 1500 px: sharp on a wall tablet; "web" (about 800 px) when there is no print size.
+    const url = x?.images?.print?.url ?? x?.images?.web?.url;
+    if (x?.id == null || typeof url !== 'string' || !url.startsWith('https://') || (x.share_license_status && x.share_license_status !== 'CC0')) return [];
+    const artist = Array.isArray(x.creators) && x.creators[0]?.description ? String(x.creators[0].description) : '';
+    return [{ id: `cma:${x.id}`, url, title: String(x.title ?? 'Untitled').slice(0, 140), artist: artist.replace(/\s*\(.*$/, '').slice(0, 100), credit: 'Cleveland Museum of Art' }];
+  });
+}
+
+export function cma(fetcher: typeof fetch = (input, init) => fetch(input, init)): Provider {
+  const seen = new Map<string, Art>();
+  return {
+    async list(style) {
+      const r = await fetcher(cmaSearchUrl(style));
+      if (!r.ok) throw new Error(`the museum answered ${r.status}`);
+      const list = parseCma(await r.json());
+      for (const a of list) seen.set(a.id, a);
+      return list.map((a) => a.id);
+    },
+    async get(id) { return seen.get(id) ?? null; },
+  };
+}
+
+// ---------- Auto: the first museum that answers ----------
+
+/** Tries each source in order until one returns paintings; ids carry their source, so `get` asks the right one. */
+export function auto(sources: Record<'cma' | 'aic' | 'met', Provider>, order: Array<'cma' | 'aic' | 'met'> = ['cma', 'aic', 'met']): Provider {
+  return {
+    async list(style) {
+      let last: unknown = null;
+      for (const k of order) {
+        try {
+          const ids = await sources[k].list(style);
+          if (ids.length) return ids;
+        } catch (e) { last = e; }
+      }
+      if (last) throw last;
+      return [];
+    },
+    async get(id) {
+      const k = id.split(':')[0] as 'cma' | 'aic' | 'met';
+      return sources[k] ? sources[k].get(id) : null;
+    },
+  };
+}
+
+export function provider(source: ArtSource): Provider {
+  const all = { cma: cma(), aic: aic(), met: met() };
+  return source === 'auto' ? auto(all) : all[source];
 }
 
 // ---------- choosing the painting ----------

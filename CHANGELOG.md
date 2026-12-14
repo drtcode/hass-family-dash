@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.12.2
+- Art mode: new source, the **Cleveland Museum of Art** (CC0 open access, no key), and **Auto** (the new default): Cleveland, then the Art Institute of Chicago, then The Met, whichever answers first. Pick it in Settings → Art mode → Source.
+- Fixed: tall paintings were cropped; every painting now fits the screen.
+
 ## v0.12.1
 - Art mode: the painting search is a plain request (no custom header), so no CORS pre-check that Cloudflare can block. When no painting can be loaded, the dark clock screen now says why in small text (e.g. "couldn’t reach the museum").
 
