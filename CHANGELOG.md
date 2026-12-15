@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.0
+- **One-command release** (maintainer): `npm run release -- vX.Y.Z` pulls, checks the version and CHANGELOG, shows what's in it, tags (or accepts an existing tag on main), waits for the GitHub build, then asks for the passphrase and signs. `--dry-run` checks only. See DEPLOY.md §4.
+- **Slide-to-dim, reworked for touch screens:** the tile holds the finger from the first touch, the level follows the finger from where it was (no jump), the slide starts after 8 px, and a touch the browser cancels puts the light back instead of committing. A big % shows while sliding.
+- **Warmth:** tap a room on Now to open its thermostat: temperature, heating, humidity, mode and target. Auto (heat/cool) thermostats get a Heat to / Cool to range. Locked in kid-safe mode.
+- **Running and paused appliances** look like lights that are on: amber, no ring.
+- **Chore notices** use the event's own name ("Yard waste tomorrow") instead of "Garbage/Recycling day".
+
 ## v0.12.2
 - Art mode: new source, the **Cleveland Museum of Art** (CC0 open access, no key), and **Auto** (the new default): Cleveland, then the Art Institute of Chicago, then The Met, whichever answers first. Pick it in Settings → Art mode → Source.
 - Fixed: tall paintings were cropped; every painting now fits the screen.

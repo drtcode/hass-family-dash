@@ -142,7 +142,8 @@ export const styles = css`
 
   /* Climate summary + climate view */
   .warm { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 18px; }
-  .wcell { display: flex; flex-direction: column; gap: 2px; }
+  .wcell { display: flex; flex-direction: column; gap: 2px; min-height: var(--tap); justify-content: center; text-align: left; width: 100%; border-radius: 12px; padding: 4px 6px; margin: -4px -6px; color: inherit; }
+  .wcell:active { background: var(--well); }
   .wcell .n { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wcell .v { display: flex; align-items: center; gap: 6px; }
   .wcell .c { font-size: 22px; font-weight: 500; }
@@ -173,7 +174,9 @@ export const styles = css`
   .tile span { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
   .tile small { display: block; font-size: 13px; font-weight: 500; color: inherit; opacity: .75; }
   .tile.on { background: var(--glow); color: var(--glow-ink); }
-  .tile.light { touch-action: pan-y; }
+  /* Every part of a tile, so the finger never lands on something that lets the browser take a sideways move. */
+  .tile.light, .tile.light * { touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .tile.sliding small.num { font-size: 1.6em; font-weight: 700; color: var(--glow-ink); line-height: 1.1; }
   .tile.sliding { background: linear-gradient(90deg, var(--glow) var(--lvl), var(--well) var(--lvl)); transform: none !important; }
   .tile.on svg.i { color: var(--lamp-icon); }
   .tile.light:not(.on) { color: var(--muted); font-weight: 500; }
@@ -220,6 +223,8 @@ export const styles = css`
   .cc { display: flex; flex-direction: column; gap: 10px; min-height: 200px; }
   .cc .now { font-size: 52px; font-weight: 300; letter-spacing: -0.03em; line-height: 1; }
   .cc .st { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+  .cc.insheet { min-height: 0; }
+  .cc .range { margin-top: auto; display: grid; gap: 8px; }
   .modes { display: flex; gap: 4px; background: var(--well); border-radius: var(--r-ctl); padding: 4px; flex-wrap: wrap; }
   .modes button { flex: 1 1 auto; min-height: 48px; padding: 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
   .modes button[aria-checked='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
@@ -256,8 +261,8 @@ export const styles = css`
   .gbtn:focus-visible, .key:focus-visible, .adult:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 
   /* Appliances */
-  .tile.appl.running, .tile.appl.paused { background: var(--glow); color: var(--glow-ink); box-shadow: inset 0 0 0 2px var(--lamp); }
-  .tile.appl.running svg.i { color: var(--lamp-icon); }
+  .tile.appl.running, .tile.appl.paused { background: var(--glow); color: var(--glow-ink); box-shadow: none; }
+  .tile.appl.running svg.i, .tile.appl.paused svg.i { color: var(--lamp-icon); }
   .tile.appl.attention { background: var(--alert-bg); }
   .tile.appl.attention svg.i, .tile.appl.attention small { color: var(--alert); opacity: 1; }
   /* Appliances on Now: one column each, like the forecast hours; each says its name, so no visible title */
@@ -270,7 +275,7 @@ export const styles = css`
   .acell .ai svg.i { width: 26px; height: 26px; }
   .acell .as { font-size: 13px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 2px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acell .as svg.i.ok { width: 16px; height: 16px; }
-  .acell.running, .acell.paused { background: var(--glow); color: var(--glow-ink); box-shadow: inset 0 0 0 2px var(--lamp); }
+  .acell.running, .acell.paused { background: var(--glow); color: var(--glow-ink); box-shadow: none; }
   .acell.running .ai svg.i, .acell.paused .ai svg.i { color: var(--lamp-icon); }
   .acell.running .as, .acell.paused .as { color: var(--glow-ink); }
   .acell.attention { background: var(--alert-bg); }

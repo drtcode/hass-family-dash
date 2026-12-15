@@ -174,6 +174,8 @@ export class FamilyDashPanel extends LitElement {
   private opener?: HTMLElement;
   private gest = new Gestures();
   private slideSent: Record<string, number> = {};
+  /** Per light, during a slide: the level it started from and whether anything was sent yet. */
+  private slideFrom: Record<string, { start: number; sent: boolean }> = {};
   private swallowClick = false;
   private ro = new ResizeObserver(([e]) => { this.phone = e.contentRect.width <= 760; });
 
@@ -603,14 +605,23 @@ export class FamilyDashPanel extends LitElement {
     window.setTimeout(() => { const p = { ...this.pending }; delete p[entity]; this.pending = p; }, 2_500);
   }
 
-  private nudge(c: ClimateVM, dir: 1 | -1) {
-    const cur = this.targets[c.entity] ?? c.target ?? 20;
-    const next = Math.min(c.max, Math.max(c.min, Math.round((cur + dir * c.step) * 10) / 10));
-    this.targets = { ...this.targets, [c.entity]: next };
+  /** One step up or down; sent once the taps stop. A range (heat_cool) moves one end and sends both. */
+  private nudge(c: ClimateVM, dir: 1 | -1, end?: 'low' | 'high') {
+    const key = end ? `${c.entity}|${end}` : c.entity;
+    const cur = this.targets[key] ?? (end ? c[end] : c.target) ?? 20;
+    let next = Math.min(c.max, Math.max(c.min, Math.round((cur + dir * c.step) * 10) / 10));
+    if (end) { // keep the ends apart by at least one step
+      const other = this.targets[`${c.entity}|${end === 'low' ? 'high' : 'low'}`] ?? c[end === 'low' ? 'high' : 'low'];
+      if (other != null) next = end === 'low' ? Math.min(next, other - c.step) : Math.max(next, other + c.step);
+    }
+    this.targets = { ...this.targets, [key]: next };
     clearTimeout(this.sendTimers[c.entity]);
     this.sendTimers[c.entity] = window.setTimeout(async () => {
-      await this.call('climate', 'set_temperature', c.entity, { temperature: next });
-      window.setTimeout(() => { const t = { ...this.targets }; delete t[c.entity]; this.targets = t; }, 4_000);
+      const keys = end ? [`${c.entity}|low`, `${c.entity}|high`] : [c.entity];
+      await this.call('climate', 'set_temperature', c.entity, end
+        ? { target_temp_low: this.targets[keys[0]] ?? c.low, target_temp_high: this.targets[keys[1]] ?? c.high }
+        : { temperature: next });
+      window.setTimeout(() => { const t = { ...this.targets }; for (const k of keys) delete t[k]; this.targets = t; }, 4_000);
     }, 900);
   }
 
@@ -735,19 +746,33 @@ export class FamilyDashPanel extends LitElement {
   }
 
   /** Dimming by slide: show the level at once, send at most ~4 a second, and always the last. */
-  private dim(entity: string, pct: number, final: boolean) {
+  private dim(entity: string, pct: number, final: boolean, start = pct) {
+    this.slideFrom[entity] ??= { start, sent: false };
     this.sliding = { ...this.sliding, [entity]: pct };
     const send = () => {
       this.slideSent[entity] = Date.now();
+      this.slideFrom[entity].sent = true;
       this.pending = { ...this.pending, [entity]: pct > 0 ? 'on' : 'off' };
       if (pct > 0) this.call('light', 'turn_on', entity, { brightness_pct: pct });
       else this.call('light', 'turn_off', entity);
     };
     if (final) {
       send();
+      delete this.slideFrom[entity];
       window.setTimeout(() => { const s = { ...this.sliding }; delete s[entity]; this.sliding = s; }, 1_500);
       window.setTimeout(() => { if (this.pending[entity]) { const p = { ...this.pending }; delete p[entity]; this.pending = p; } }, 6_000);
     } else if (Date.now() - (this.slideSent[entity] ?? 0) > 250) send();
+  }
+
+  /** A slide the browser cancelled: drop the live level, and if a step already went out, send the old one back. */
+  private undim(entity: string) {
+    const from = this.slideFrom[entity];
+    delete this.slideFrom[entity];
+    const s = { ...this.sliding }; delete s[entity]; this.sliding = s;
+    if (!from?.sent) return;
+    this.slideSent[entity] = Date.now();
+    if (from.start > 0) this.call('light', 'turn_on', entity, { brightness_pct: from.start });
+    else this.call('light', 'turn_off', entity);
   }
 
   private setMode(c: ClimateVM, mode: string) {
@@ -1105,11 +1130,12 @@ export class FamilyDashPanel extends LitElement {
     return html`<section class="card link" aria-labelledby="wm">
       <div class="hd"><h2 id="wm">Warmth</h2><span>${list.filter((c) => c.heating).length} heating</span></div>
       <div class="warm">
-        ${list.map((c) => html`<div class="wcell">
+        ${list.map((c) => html`<button class="wcell" aria-label=${`${c.name}: ${c.current}°, open`}
+          @click=${(e: Event) => this.openSheet({ kind: 'device', id: c.entity, name: c.name }, e)}>
           <span class="n">${c.name}</span>
           <span class="v">${icon(mdiFire, `i flame ${c.heating ? '' : 'idle'}`)}<b class="c num">${c.current}°</b>
-          <span class="tg num">${c.off ? 'Off' : c.target != null ? `→ ${c.target}°` : ''}</span></span>
-        </div>`)}
+          <span class="tg num">${c.off ? 'Off' : c.target != null ? `→ ${c.target}°` : c.low != null && c.high != null ? `${c.low}–${c.high}°` : ''}</span></span>
+        </button>`)}
       </div>
     </section>`;
   }
@@ -1240,11 +1266,15 @@ export class FamilyDashPanel extends LitElement {
     const pct = lvl ?? (on ? t.brightness : undefined);
     const gesture = {
       long: () => this.openSheet({ kind: 'device', id, name }),
-      slide: caps?.dimmable ? { start: on ? t.brightness ?? 100 : 0, change: (p: number, final: boolean) => this.dim(id, p, final) } : undefined,
+      slide: caps?.dimmable ? (() => {
+        const start = on ? t.brightness ?? 100 : 0;
+        return { start, change: (p: number, final: boolean) => this.dim(id, p, final, start), revert: () => this.undim(id) };
+      })() : undefined,
     };
     return html`<button class="tile light ${on || (lvl ?? 0) > 0 ? 'on' : ''} ${lvl != null ? 'sliding' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked}
       style=${lvl != null ? `--lvl:${lvl}%` : ''}
       @pointerdown=${(e: PointerEvent) => this.gest.down(e, gesture)}
+      @contextmenu=${(e: Event) => e.preventDefault()}
       @click=${() => { if (!this.gest.consumed()) this.toggle(id, on); }}>${icon(on || (lvl ?? 0) > 0 ? onIc : off)}<span>${name}${locked ? html`<small>Grown-up</small>`
         : pct != null && (lvl != null || (on && !this.pending[id])) ? html`<small class="num">${pct}%</small>` : nothing}</span></button>`;
   }
@@ -1314,30 +1344,34 @@ export class FamilyDashPanel extends LitElement {
   }
 
   private renderClimate(): TemplateResult {
-    const list = climates(this.hass!);
-    const locked = this.kidSafe;
     return html`<div class="page-h"><h1>Climate</h1>${this.renderGrownUp()}</div>
       <div class="cgrid">
-        ${list.map((c) => {
-          const target = this.targets[c.entity] ?? c.target;
-          const mode = this.pending[c.entity] ?? c.mode;
-          const off = mode === 'off';
-          return html`<section class="card cc" aria-label=${c.name}>
-            <h2>${c.name}</h2>
-            <div class="now num">${c.current}°</div>
-            <div class="st">${c.unavailable ? 'Offline' : off ? 'Off' : html`${icon(mdiFire, `i flame ${c.heating ? '' : 'idle'}`)}${c.heating ? 'Heating' : 'Holding'}`}</div>
-            ${!c.unavailable && c.modes.length > 1 ? html`<div class="modes" role="radiogroup" aria-label=${`${c.name} mode`}>
-              ${c.modes.map((m) => html`<button role="radio" aria-checked=${m === mode ? 'true' : 'false'} ?disabled=${locked}
-                @click=${() => { if (m !== mode) this.setMode(c, m); }}>${MODE_LABEL[m] ?? m}</button>`)}
-            </div>` : nothing}
-            ${c.unavailable || off || target == null ? nothing : html`<div class="stepper">
-              <button aria-label=${`Lower ${c.name}`} ?disabled=${locked || target <= c.min} @click=${() => this.nudge(c, -1)}>${icon(mdiMinus)}</button>
-              <b class="num">${target}°<small>${locked ? 'Locked' : this.targets[c.entity] != null ? 'Setting…' : 'Target'}</small></b>
-              <button aria-label=${`Raise ${c.name}`} ?disabled=${locked || target >= c.max} @click=${() => this.nudge(c, 1)}>${icon(mdiPlus)}</button>
-            </div>`}
-          </section>`;
-        })}
+        ${climates(this.hass!).map((c) => html`<section class="card cc" aria-label=${c.name}><h2>${c.name}</h2>${this.climateBody(c)}</section>`)}
       </div>`;
+  }
+
+  /** A thermostat's controls: on the Climate page and in its sheet (from a Warmth cell). Locked in kid-safe mode. */
+  private climateBody(c: ClimateVM): TemplateResult {
+    const locked = this.kidSafe;
+    const mode = this.pending[c.entity] ?? c.mode;
+    const off = mode === 'off';
+    const range = !off && c.target == null && c.low != null && c.high != null;
+    const target = this.targets[c.entity] ?? c.target;
+    const stepper = (label: string, value: number | null, end?: 'low' | 'high') => value == null ? nothing : html`<div class="stepper">
+      <button aria-label=${`Lower ${c.name}${end ? ` ${label.toLowerCase()}` : ''}`} ?disabled=${locked || value <= c.min} @click=${() => this.nudge(c, -1, end)}>${icon(mdiMinus)}</button>
+      <b class="num">${value}°<small>${locked ? 'Locked' : this.targets[end ? `${c.entity}|${end}` : c.entity] != null ? 'Setting…' : label}</small></b>
+      <button aria-label=${`Raise ${c.name}${end ? ` ${label.toLowerCase()}` : ''}`} ?disabled=${locked || value >= c.max} @click=${() => this.nudge(c, 1, end)}>${icon(mdiPlus)}</button>
+    </div>`;
+    const doing = c.heating ? 'Heating' : c.action === 'cooling' ? 'Cooling' : 'Holding';
+    return html`<div class="now num">${c.current}°</div>
+      <div class="st">${c.unavailable ? 'Offline' : off ? 'Off' : html`${icon(mdiFire, `i flame ${c.heating ? '' : 'idle'}`)}${doing}`}${c.humidity != null && !c.unavailable ? html` · <span class="num">${c.humidity}%</span> humidity` : nothing}</div>
+      ${!c.unavailable && c.modes.length > 1 ? html`<div class="modes" role="radiogroup" aria-label=${`${c.name} mode`}>
+        ${c.modes.map((m) => html`<button role="radio" aria-checked=${m === mode ? 'true' : 'false'} ?disabled=${locked}
+          @click=${() => { if (m !== mode) this.setMode(c, m); }}>${MODE_LABEL[m] ?? m}</button>`)}
+      </div>` : nothing}
+      ${c.unavailable || off ? nothing : range
+        ? html`<div class="range">${stepper('Heat to', this.targets[`${c.entity}|low`] ?? c.low, 'low')}${stepper('Cool to', this.targets[`${c.entity}|high`] ?? c.high, 'high')}</div>`
+        : stepper('Target', target)}`;
   }
 
   // ---------- calendar ----------
@@ -1818,7 +1852,7 @@ export class FamilyDashPanel extends LitElement {
     return html`<div class="devsheet">
       ${vm.room ? html`<p class="muted">${vm.room}</p>` : nothing}
       <div class="devctl">${isUnavailable(e) ? html`<p class="muted">Offline</p>` : html`
-        <div class="grid3">${this.renderToggle(id, name)}</div>
+        ${d === 'climate' ? nothing : html`<div class="grid3">${this.renderToggle(id, name)}</div>`}
         ${caps?.dimmable ? html`<label class="slider"><span>Brightness <b class="num">${level}%</b></span>
           <input type="range" min="0" max="100" step="1" .value=${String(level)} aria-label=${`${name} brightness`}
             @input=${(ev: Event) => this.dim(id, Number((ev.target as HTMLInputElement).value), false)}
@@ -1830,7 +1864,8 @@ export class FamilyDashPanel extends LitElement {
             @click=${() => this.call('light', 'turn_on', id, { color_temp_kelvin: Math.min(caps.temp!.max, Math.max(caps.temp!.min, k)) })}>${n}</button>`)}</div>` : nothing}
         ${caps?.color ? html`<div class="swatches">${SWATCHES.map(([n, hue, sat]) => html`<button class="sw" aria-label=${n} style="background:hsl(${hue} ${sat}% 55%)"
           @click=${() => this.call('light', 'turn_on', id, { hs_color: [hue, sat] })}></button>`)}</div>` : nothing}
-        ${d === 'media_player' ? this.mediaControls(id, name, locked) : nothing}`}
+        ${d === 'media_player' ? this.mediaControls(id, name, locked) : nothing}
+        ${d === 'climate' ? html`<div class="cc insheet">${this.climateBody(climateVM(h, id, name))}</div>` : nothing}`}
       </div>
       ${list.length ? html`<h3 class="sh">Readings</h3><dl class="facts readings">${list.map((r) => html`<div><dt>${r.name}</dt><dd class="num">${r.value}</dd></div>`)}</dl>
         ${vm.readings.length > 12 && !this.showAll ? html`<button class="tile showall" @click=${() => { this.showAll = true; }}>Show all ${vm.readings.length}</button>` : nothing}` : nothing}

@@ -77,6 +77,9 @@ const shots = [
   ['tablet-real-art-offline', 1097, 617, `?now=${morning.replace('07:42', '14:00')}&sun=up&user=kiosk&art=fail`],
   ['tablet-real-intl-names', 1097, 617, `?now=${morning}&sun=up&intl=1`],
   ['phone-intl-names', 390, 844, `?now=${morning}&sun=up&intl=1`],
+  ['tablet-real-sheet-thermostat', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden`, 'thermostat'],
+  ['phone-sheet-thermostat', 390, 844, `?now=${morning}&sun=up&user=kiosk`, 'thermostat'],
+  ['tablet-real-dimming', 1097, 617, `?now=${evening}&sun=down&sidebar=hidden`, 'dimming'],
 ];
 
 mkdirSync('shots', { recursive: true });
@@ -109,6 +112,13 @@ const sheets = {
   },
   grownupNow: async (p, page) => { await sheets.grownup(p, page); await page.evaluate(() => window.dash.el.go('now')); },
   pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click(); },
+  thermostat: async (p) => { const c = p.locator('.warm button.wcell').first(); await c.scrollIntoViewIfNeeded(); await c.click(); },
+  // Mid-slide: the live level and the big %, finger still down.
+  dimming: async (p, page) => {
+    const b = await p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' }).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+    for (let i = 1; i <= 6; i++) { await page.mouse.move(b.x + b.width / 2 - i * 8, b.y + b.height / 2); await page.waitForTimeout(30); }
+  },
   device: async (p, page) => {
     const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
     await t.scrollIntoViewIfNeeded();

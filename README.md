@@ -68,8 +68,11 @@ Also built in:
 - **Exit to Home Assistant:** where HA's sidebar is hidden (the wall tablet), **Exit** sits at the bottom of the
   rail. Hold it 4 s to open the sidebar. After a minute idle it closes again, and the kid-safe user is brought
   back to the dashboard.
-- **Light tiles:** tap to switch; press and slide sideways to dim; press and hold for details (brightness,
-  colour temperature, colour presets, and the device's other readings such as power or battery).
+- **Light tiles:** tap to switch; press and slide sideways to dim (the level follows your finger from where
+  it was, with a big % while you slide); press and hold for details (brightness, colour temperature, colour
+  presets, and the device's other readings such as power or battery).
+- **Warmth:** tap a room on Now for its thermostat: temperature, heating or not, humidity, mode, and the
+  target (a Heat to / Cool to range on auto thermostats). Locked in kid-safe mode, like the Climate page.
 - **Stays current:** every screen checks the installed version every 10 minutes and reloads itself, when
   nobody is touching it, to pick up a new release.
 - **Version:** the running version sits in light grey at the bottom right.
@@ -97,6 +100,7 @@ npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
 npm run fonts      # re-subset fonts/*.woff2 into src/assets/fonts (Latin ranges in src/font-ranges.ts)
 npm run package    # deploy/family_dash.yaml from house.config.json, plus the updater files in dist/
+npm run release -- v0.3.0  # check, tag, wait for the build, sign (DEPLOY.md → Publishing a release)
 npm run sign -- v0.3.0   # sign a release with your passphrase (DEPLOY.md → Publishing a release)
 ```
 

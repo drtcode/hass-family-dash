@@ -107,7 +107,26 @@ always gives the same key, so nothing needs storing or backing up. Installs hold
 can check a signature but never make one. The signature (`dash.js.sig`) and the public key are public. Only
 the passphrase is secret.
 
-**Each release, on your own computer** (Node 22+, and the `gh` CLI logged in):
+**Each release, on your own computer** (Node 22+, git, and the `gh` CLI logged in): one command.
+```
+npm run release -- v0.13.0
+```
+It:
+1. Pulls main and stops unless your copy is clean and the same as GitHub's.
+2. Checks that `package.json` says 0.13.0 and `CHANGELOG.md` has a `## v0.13.0` section.
+3. Shows that section and the commits since the last tag, then asks y/N.
+4. Tags main and pushes the tag. If the tag already exists (for example, Claude tagged it), it checks that the
+   tagged commit has the right version and is on main, and skips tagging.
+5. Waits for GitHub Actions to build the release (about 2 minutes). It stops early if the build fails.
+6. Asks for the passphrase (hidden), signs, and uploads `dash.js.sig`.
+
+`--dry-run` runs the checks only. `--yes` skips the y/N question (it's needed outside a terminal). The
+passphrase is only ever typed into the hidden prompt: never in arguments, environment variables or files.
+
+**Who does what:** Claude may tag a release through the GitHub API. It never signs. Only you sign, on your
+computer.
+
+**By hand, if you prefer:**
 1. `git pull`, then `git tag v0.3.0 && git push origin v0.3.0`.
 2. Wait about 2 minutes. GitHub Actions (`.github/workflows/release.yml`) builds and tests the release, then
    publishes `dash.js`, `loader.js` and `dash.js.sha256`.

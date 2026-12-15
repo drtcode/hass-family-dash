@@ -164,3 +164,14 @@ test('adults: linked people only, never kid-safe users; the setting wins', async
   assert.deepEqual(adults(h).map((a) => a.id), ['person.kiosk']);
   applyConfig(undefined);
 });
+
+test('chore notice uses the event name, nearest day only', async () => {
+  const { alerts } = await import('../src/model.ts');
+  applyConfig({ kidSafeUsers: ['kiosk'] });
+  const now = new Date('2026-03-02T09:00:00Z');
+  const ev = (summary: string, day: string) => ({ calendar: 'calendar.garbage', summary, start: new Date(`${day}T00:00:00Z`), end: new Date(`${day}T23:59:00Z`), allDay: true });
+  const chore = (evs: ReturnType<typeof ev>[]) => alerts(hass(), now, evs).find((a) => a.id === 'chore');
+  assert.equal(chore([ev('Yard waste', '2026-03-03')])?.title, 'Yard waste tomorrow');
+  assert.equal(chore([ev('Recycling', '2026-03-03'), ev('Organics cart, garbage cart, and recycling', '2026-03-02')])?.title, 'Organics, garbage and recycling today');
+  assert.equal(chore([ev('Bins', '2026-03-05')]), undefined);
+});

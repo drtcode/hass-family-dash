@@ -983,8 +983,8 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   const card = p.locator('.card.appl-now');
   check('Appliances card on Now, above Next hours', await card.count() === 1
     && await page.evaluate(() => { const r = document.querySelector('family-dash-panel').shadowRoot.querySelector('.col.right'); return r.children[0].classList.contains('appl-now') && r.children[1].classList.contains('fc'); }));
-  check('Appliances card: running is amber', await card.locator('.acell.running', { hasText: 'Dishwasher' }).count() === 1
-    && (await card.locator('.acell.running').first().evaluate((e) => getComputedStyle(e).boxShadow)).includes('rgb'));
+  check('Appliances card: running is amber, like a light that is on (no ring)', await card.locator('.acell.running', { hasText: 'Dishwasher' }).count() === 1
+    && (await card.locator('.acell.running').first().evaluate((e) => getComputedStyle(e).boxShadow)) === 'none');
   check('Appliances card: a problem is red with its alert icon', await card.locator('.acell.attention', { hasText: 'Door open' }).count() === 1);
   check('Appliances card: done says Done ✓', await card.locator('.acell.done', { hasText: 'Done' }).locator('svg').count() >= 2);
   check('Strip: no running/done chips while the card shows', await p.locator('.strip .chip', { hasText: '38 min' }).count() === 0 && await p.locator('.strip .chip', { hasText: 'done' }).count() === 0);
@@ -1172,6 +1172,138 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
   const srcUrl = (await panel(page).locator('.artmode img.painting').getAttribute('src').catch(() => '')) ?? '';
   check(`Art (${src}${cmaUp ? '' : ', Cleveland down'}): painting from ${want}`, srcUrl.includes(want), srcUrl);
   if (src === 'cma') check('Art (Cleveland): artist without the dates', (await panel(page).locator('.artcap').textContent()).includes('Fixture painter ·') || (await panel(page).locator('.artcap').textContent()).includes('Fixture painter'));
+  await ctx.close();
+}
+
+// 35. Warmth cells open the thermostat sheet; running/paused appliances have no ring
+{
+  const vp = { width: 1097, height: 617 };
+  const { page, calls } = await open('?sun=up&appliances=1', vp);
+  const p = panel(page);
+  const cell = p.locator('.warm button.wcell').first();
+  const label = await cell.getAttribute('aria-label');
+  check('Warmth: cells are buttons with a name, temperature and "open"', /^.+: .+°, open$/.test(label ?? ''), label);
+  check('Warmth: cells are at least 56px tall', (await cell.boundingBox()).height >= 55.5, String((await cell.boundingBox()).height));
+  check('1097: Now still fits with Warmth buttons', await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+  await cell.click(); await page.waitForTimeout(300);
+  const sheet = p.locator('dash-modal');
+  check('Warmth: a tap opens the thermostat sheet', await sheet.count() === 1 && await sheet.locator('.cc .now').count() === 1 && await sheet.locator('.stepper').count() >= 1);
+  check('Thermostat sheet: no light-style toggle tile', await sheet.locator('.grid3').count() === 0);
+  await sheet.getByRole('button', { name: /^Raise / }).first().click();
+  await page.waitForTimeout(1300);
+  check('Thermostat sheet: adult raise calls set_temperature', calls.some((c) => c.includes('climate set_temperature')), calls.at(-1));
+  // heat_cool (auto): a range, both ends sent together
+  const cid = /entity_id: (climate\.\w+)/.exec(calls.find((c) => c.includes('set_temperature')) ?? '')?.[1];
+  await page.evaluate((id) => { const a = window.dash.states[id].attributes;
+    window.dash.set({ [id]: { state: 'heat_cool', attributes: { ...a, temperature: null, target_temp_low: 19, target_temp_high: 24, hvac_modes: ['off', 'heat', 'cool', 'heat_cool'] } } }); }, cid);
+  await page.waitForTimeout(1500);
+  calls.length = 0;
+  check('Thermostat sheet: heat_cool shows a Heat to / Cool to range', await sheet.locator('.range .stepper').count() === 2 && /Heat to/.test(await sheet.locator('.range').textContent()));
+  await sheet.getByRole('button', { name: /^Lower .* heat to$/ }).click();
+  await page.waitForTimeout(1300);
+  check('Thermostat sheet: a range change sends both ends', calls.some((c) => c.includes('target_temp_low: 18.5') && c.includes('target_temp_high: 24')), calls.at(-1));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  // paused appliance: same amber, no ring
+  await page.evaluate(() => window.dash.set({ 'sensor.sample_washer_machine_state': { state: 'pause' } }));
+  await page.waitForTimeout(300);
+  const paused = p.locator('.card.appl-now .acell.paused');
+  check('Appliances card: paused is amber with no ring, and says Paused', await paused.count() === 1
+    && (await paused.first().evaluate((e) => getComputedStyle(e).boxShadow)) === 'none' && /Paused/.test(await paused.first().textContent()));
+  await page.evaluate(() => window.dash.el.go('rooms')); await page.waitForTimeout(400);
+  const tiles = p.locator('.tile.appl.running, .tile.appl.paused');
+  const shadows = await tiles.evaluateAll((els) => els.map((e) => getComputedStyle(e).boxShadow));
+  check('Rooms: running and paused appliance tiles have no ring', shadows.length >= 2 && shadows.every((x) => x === 'none'), shadows.join(' | '));
+  await page.close();
+  const k = await open('?sun=up&user=kiosk', vp);
+  await panel(k.page).locator('.warm button.wcell').first().click(); await k.page.waitForTimeout(300);
+  const ks = panel(k.page).locator('dash-modal');
+  check('Thermostat sheet: locked in kid-safe mode', await ks.getByRole('button', { name: /^Raise / }).first().isDisabled() && /Locked/.test(await ks.locator('.stepper').first().textContent()));
+  await k.page.close();
+}
+
+// 34. Slide-to-dim with real touch (CDP touch events, so the browser's own pan/cancel rules apply)
+{
+  const ctx = await browser.newContext({ viewport: { width: 1097, height: 617 }, hasTouch: true });
+  async function touchPage(qs = '?sun=up') {
+    const page = await ctx.newPage();
+    const calls = [];
+    page.on('console', (m) => { if (m.text().startsWith('[mock] callService')) calls.push(m.text()); });
+    await page.goto(base + qs, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(400);
+    const cdp = await ctx.newCDPSession(page);
+    const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+    const lamp = panel(page).locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
+    const b = await lamp.boundingBox();
+    return { page, calls, t, lamp, b, y: b.y + b.height / 2 };
+  }
+  const swipe = async (t, page, x0, y0, dx, dy, n, ms = 25, end = 'touchEnd') => {
+    await t('touchStart', x0, y0);
+    for (let i = 1; i <= n; i++) { await t('touchMove', x0 + (dx * i) / n, y0 + (dy * i) / n); await page.waitForTimeout(ms); }
+    await t(end); await page.waitForTimeout(400);
+  };
+  const lastPct = (calls) => { const m = /brightness_pct: (\d+)/.exec(calls.filter((c) => c.includes('light')).at(-1) ?? ''); return m ? Number(m[1]) : null; };
+
+  { // slow 1px steps still dim
+    const { page, calls, t, b, y } = await touchPage();
+    await swipe(t, page, b.x + b.width * 0.7, y, -24, 0, 24, 30);
+    check('touch: a slow 1px-a-step slide dims', calls.some((c) => c.includes('brightness_pct')), calls.at(-1));
+    check('touch: the slide does not open details or toggle', await panel(page).locator('dash-modal').count() === 0 && !calls.some((c) => c.includes('turn_off')), calls.join(' | '));
+    await page.close();
+  }
+  { // a tap with 3px jitter still toggles
+    const { page, calls, t, b, y } = await touchPage();
+    await swipe(t, page, b.x + b.width / 2, y, 3, 2, 3, 15);
+    check('touch: a tap with 3px jitter toggles', calls.some((c) => c.includes('light turn_off') || (c.includes('light turn_on') && !c.includes('brightness_pct'))), calls.join(' | '));
+    await page.close();
+  }
+  { // pause, then slide: dims, no details sheet
+    const { page, calls, t, b, y } = await touchPage();
+    const x0 = b.x + b.width * 0.7;
+    await t('touchStart', x0, y); await page.waitForTimeout(300);
+    for (let i = 1; i <= 10; i++) { await t('touchMove', x0 - i * 5, y); await page.waitForTimeout(25); }
+    await t('touchEnd'); await page.waitForTimeout(400);
+    check('touch: a 300 ms pause then a slide dims, no sheet', calls.some((c) => c.includes('brightness_pct')) && await panel(page).locator('dash-modal').count() === 0, calls.join(' | '));
+    await page.close();
+  }
+  { // edges: far right is 100, far left is off; the level follows the finger without a jump
+    const { page, calls, t, b, y } = await touchPage();
+    await swipe(t, page, b.x + b.width / 2, y, 400, 0, 20);
+    check('touch: sliding to the right edge gives 100', lastPct(calls) === 100, calls.at(-1));
+    calls.length = 0;
+    await page.waitForTimeout(1600);
+    await swipe(t, page, b.x + b.width / 2, y, -400, 0, 20);
+    check('touch: sliding to the left edge turns it off', calls.at(-1)?.includes('light turn_off'), calls.at(-1));
+    calls.length = 0;
+    await page.waitForTimeout(1600);
+    await swipe(t, page, b.x + b.width / 2, y, 40, 0, 4); // somewhere in the middle
+    const before = lastPct(calls);
+    await page.waitForTimeout(1600);
+    await t('touchStart', b.x + b.width / 2, y);
+    await t('touchMove', b.x + b.width / 2 + 10, y); await page.waitForTimeout(30);
+    await t('touchMove', b.x + b.width / 2 + 11, y); await page.waitForTimeout(300);
+    const tile = panel(page).locator('.lights-grid button.tile.sliding');
+    const live = Number(/--lvl:\s?(\d+)%/.exec((await tile.getAttribute('style')) ?? '')?.[1]);
+    const big = await tile.locator('small.num').evaluate((e) => parseFloat(getComputedStyle(e).fontSize) > parseFloat(getComputedStyle(e.parentElement).fontSize));
+    await t('touchEnd'); await page.waitForTimeout(300);
+    check('touch: the slide starts from the current level (no jump)', before != null && Math.abs(live - before) <= 3, `${before} → ${live}`);
+    check('touch: the live level shows a big %', big);
+    await page.close();
+  }
+  { // the browser cancels the touch: the slide is undone
+    const { page, calls, t, b, y } = await touchPage();
+    const startPct = await page.evaluate(() => Math.round((document.querySelector('family-dash-panel').hass.states['light.living_room_lamp'].attributes.brightness ?? 255) / 2.55));
+    await swipe(t, page, b.x + b.width / 2, y, -60, 0, 8, 40, 'touchCancel');
+    const sliding = await panel(page).locator('.lights-grid button.tile.sliding').count();
+    const restored = calls.length === 0 || lastPct(calls) === startPct;
+    check('touch: a cancelled slide reverts (no live level, old level sent back if anything went out)', sliding === 0 && restored, calls.join(' | '));
+    await page.close();
+  }
+  { // a vertical swipe on a tile calls nothing
+    const { page, calls, t, b, y } = await touchPage();
+    await swipe(t, page, b.x + b.width / 2, y, 2, -60, 6);
+    check('touch: a vertical swipe calls nothing', calls.length === 0 && await panel(page).locator('dash-modal').count() === 0, calls.join(' | '));
+    await page.close();
+  }
   await ctx.close();
 }
 

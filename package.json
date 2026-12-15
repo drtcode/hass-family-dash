@@ -1,7 +1,7 @@
 {
   "name": "family-dash",
   "private": true,
-  "version": "0.12.2",
+  "version": "0.13.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "package": "node scripts/package.mjs",
     "shots": "node scripts/shots.mjs",
     "sign": "node scripts/sign.mjs",
+    "release": "node scripts/release.mjs",
     "fonts": "node --experimental-strip-types --no-warnings scripts/fonts.mjs",
     "size": "node scripts/size.mjs"
   },

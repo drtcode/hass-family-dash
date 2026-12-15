@@ -156,15 +156,16 @@ export function alerts(h: Hass, now: Date, events: CalEvent[]): AlertVM[] {
     out.push({ id: 'batteries', level: 'info', icon: mdiBatteryAlertVariantOutline, title: low.length === 1 ? '1 battery low' : `${low.length} batteries low`, detail: names.join(' · ') });
   }
 
-  const chore = events.find((ev) => {
+  // Chore calendars (bins, recycling, …): the event's own name, today or tomorrow, nearest day first.
+  const chores = events.filter((ev) => {
     const cal = H.calendars.find((c) => c.entity === ev.calendar);
     const off = dayOffset(ev.start, now, tz);
     return cal?.chore && (off === 0 || off === 1);
   });
-  if (chore) {
-    const off = dayOffset(chore.start, now, tz);
-    const what = /recycl/i.test(chore.summary) && !/garbage/i.test(chore.summary) ? 'Recycling' : 'Garbage';
-    out.push({ id: 'chore', level: 'info', icon: mdiTrashCanOutline, title: off === 0 ? `${what} day today` : `${what} day tomorrow`, detail: tidySummary(chore.summary) });
+  if (chores.length) {
+    const off = Math.min(...chores.map((ev) => dayOffset(ev.start, now, tz)));
+    const names = [...new Set(chores.filter((ev) => dayOffset(ev.start, now, tz) === off).map((ev) => tidySummary(ev.summary)).filter(Boolean))];
+    out.push({ id: 'chore', level: 'info', icon: mdiTrashCanOutline, title: `${names.join(' · ') || 'Chore'} ${off === 0 ? 'today' : 'tomorrow'}` });
   }
   return out;
 }
@@ -223,7 +224,9 @@ export function tidySummary(s: string): string {
 
 // ---------- climate ----------
 
-export interface ClimateVM { entity: string; name: string; current: number | '–'; target: number | null; heating: boolean; off: boolean; unavailable: boolean; step: number; min: number; max: number; mode: string; modes: string[] }
+export interface ClimateVM { entity: string; name: string; current: number | '–'; target: number | null;
+  /** heat_cool (auto) thermostats: a range instead of one target. */
+  low: number | null; high: number | null; humidity: number | null; action: string | null; heating: boolean; off: boolean; unavailable: boolean; step: number; min: number; max: number; mode: string; modes: string[] }
 
 export function climates(h: Hass): ClimateVM[] {
   return house(h).climate.map((c) => climate(h, c.entity, c.name));
@@ -238,6 +241,10 @@ export function climate(h: Hass, entity: string, name: string): ClimateVM {
     return {
       entity: c.entity, name: c.name, current: round(a.current_temperature) as number | '–',
       target: typeof a.temperature === 'number' ? a.temperature : null,
+      low: typeof a.target_temp_low === 'number' ? a.target_temp_low : null,
+      high: typeof a.target_temp_high === 'number' ? a.target_temp_high : null,
+      humidity: typeof a.current_humidity === 'number' ? Math.round(a.current_humidity) : null,
+      action: typeof action === 'string' ? action : null,
       heating: action === 'heating', off: e?.state === 'off', unavailable: isUnavailable(e),
       step: a.target_temp_step ?? 0.5, min: a.min_temp ?? 5, max: a.max_temp ?? 30,
       mode: e?.state ?? 'off', modes: Array.isArray(a.hvac_modes) ? a.hvac_modes.map(String) : [],
