@@ -27,6 +27,7 @@ import {
 } from './model';
 import { rain, type RainPer } from './rain';
 import { ART_KEY, choose, periodMs, provider, readPick, slotOf, type Pick, type Provider } from './art';
+import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from './art-styles';
 import { ART_DEFAULTS, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import { styles } from './styles';
@@ -132,6 +133,8 @@ export class FamilyDashPanel extends LitElement {
   @state() private lastTouch = Date.now();
   /** Sleep (rail button): the Night clock or art right away, until the next touch. */
   @state() private sleepNow = false;
+  /** Settings sheet: Custom… picked, text not typed yet. */
+  @state() private artCustom = false;
   @state() private sheet: Sheet | null = null;
   @state() private sliding: Record<string, number> = {};
   @state() private showAll = false;
@@ -410,6 +413,7 @@ export class FamilyDashPanel extends LitElement {
   private openSettings(e: Event) {
     this.draftSettings();
     this.setMsg = '';
+    this.artCustom = false;
     this.setFind = '';
     this.openSheet({ kind: 'settings' }, e);
   }
@@ -542,8 +546,9 @@ export class FamilyDashPanel extends LitElement {
 
   /** The painting for this period: the stored one if current, else a new pick; on failure the last one stays. */
   private async ensureArt() {
-    const a = config.art;
-    if (!a || this.artBusy) return;
+    const raw = config.art;
+    if (!raw || this.artBusy) return;
+    const a = { ...raw, style: normalizeStyle(raw.style) }; // YAML may still hold old free text
     const tz = this.hass!.config.time_zone;
     const slot = `${slotOf(this.now, a.rate, tz)}|${a.source}|${a.style}`;
     if (this.artPick?.slot === slot) return;
@@ -1025,7 +1030,7 @@ export class FamilyDashPanel extends LitElement {
     const c = clock(this.now, h.config.time_zone);
     const drift = this.now.getMinutes() % 6;
     return html`<div class="artmode" role="dialog" aria-label="Art. Tap to wake." style="--dx:${drift * 3}px;--dy:${drift * 2}px">
-      ${pick ? html`<img class="painting" src=${pick.url} alt=${pick.title}>
+      ${pick ? html`<img class="painting ${a.fit === 'cover' ? 'cover' : ''}" src=${pick.url} alt=${pick.title}>
         <div class="artcap"><b>${pick.title}</b>${pick.artist ? html` · ${pick.artist}` : nothing}<small>${pick.credit}</small></div>` : nothing}
       ${a.clock || !pick ? html`<div class="artclock num ${pick ? '' : 'big'}">${c.time}<small>${c.ampm}</small></div>` : nothing}
       ${!pick ? html`<div class="artwhy">Art mode: ${this.artWhy || 'loading a painting…'}</div>` : nothing}
@@ -1647,7 +1652,6 @@ export class FamilyDashPanel extends LitElement {
       list.splice(Math.max(0, Math.min(list.length, i + by)), 0, x);
       upd({ people: list });
     };
-    const STYLES = ['landscape', 'impressionism', 'japanese print', 'abstract', 'still life', 'flowers'];
 
     return html`<div class="setsheet ${ro ? 'ro' : ''}">
       ${note ? html`<p class="pinhint">${note}</p>` : nothing}
@@ -1674,8 +1678,23 @@ export class FamilyDashPanel extends LitElement {
         </select></label>
         <label class="fld"><span>Source</span><select ?disabled=${ro} @change=${(e: Event) => upd({ art: { ...art, source: (e.target as HTMLSelectElement).value as ArtSource } })}>
           ${(Object.keys(SOURCE_NAME) as ArtSource[]).map((k) => html`<option value=${k} ?selected=${art.source === k}>${SOURCE_NAME[k]}</option>`)}</select></label>
-        <label class="fld"><span>Style</span><input type="text" list="artstyles" maxlength="40" ?disabled=${ro} .value=${art.style} @change=${(e: Event) => upd({ art: { ...art, style: (e.target as HTMLInputElement).value } })}>
-          <datalist id="artstyles">${STYLES.map((x) => html`<option value=${x}></option>`)}</datalist></label>
+        ${(() => {
+          const style = normalizeStyle(art.style);
+          const custom = isCustom(style) || this.artCustom;
+          return html`<label class="fld"><span>Style</span><select class="artstyle" ?disabled=${ro} @change=${(e: Event) => {
+            const v = (e.target as HTMLSelectElement).value;
+            this.artCustom = v === 'custom';
+            if (v !== 'custom') upd({ art: { ...art, style: v } });
+          }}>
+            ${STYLE_PRESETS.map((p) => html`<option value=${p.id} ?selected=${!custom && style === p.id}>${p.label}</option>`)}
+            <option value=${SURPRISE} ?selected=${!custom && style === SURPRISE}>Surprise me (changes each time)</option>
+            <option value="custom" ?selected=${custom}>Custom…</option></select></label>
+          ${custom ? html`<label class="fld"><span>Your own words <small>(sent to the museum)</small></span><input class="artcustom" type="text" maxlength="40" ?disabled=${ro}
+            placeholder="e.g. lighthouses" .value=${customText(style)} @change=${(e: Event) => { const t = (e.target as HTMLInputElement).value.trim(); if (t) upd({ art: { ...art, style: normalizeStyle(customStyle(t)) } }); }}></label>` : nothing}`;
+        })()}
+        <label class="fld"><span>Picture</span><select class="artfit" ?disabled=${ro} @change=${(e: Event) => upd({ art: { ...art, fit: (e.target as HTMLSelectElement).value === 'cover' ? 'cover' : 'contain' } })}>
+          <option value="contain" ?selected=${(art.fit ?? 'contain') === 'contain'}>Show the whole picture</option>
+          <option value="cover" ?selected=${art.fit === 'cover'}>Fill the screen (may crop)</option></select></label>
         <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.clock} @change=${(e: Event) => upd({ art: { ...art, clock: (e.target as HTMLInputElement).checked } })}><span>Small clock in the corner</span></label>
       </div>
       ${save(['art'])}

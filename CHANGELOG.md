@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.15.0
+- **Art style is a list now:** Landscapes, Seascapes, Impressionism, Still life, Flowers, Japanese woodblock prints, Portraits, Animals, Cityscapes, Winter scenes, Dutch Golden Age, Botanical illustrations; **Surprise me** (a different style each period, the same on every screen); or **Custom…** for your own words. Each preset uses the right search for each museum (prints for Japanese woodblocks on Cleveland).
+  - An older free-text style moves to the matching preset ("landscape" → Landscapes), or stays as your own words.
+  - Every preset finds at least 30 public-domain images on Cleveland (`npm run art-presets`). Post-Impressionism and Abstract fell short and were left out.
+- **Picture:** "Show the whole picture" (default) or "Fill the screen" (may crop). A house setting, with a tablet override.
+
 ## v0.14.0
 - **Changed: the 4 s grown-up hold is gone.** Adult mode is PIN only.
   - New PINs are set only while an admin allows it: on a phone, ⚙ Settings → **PINs** → **Allow PIN setup on the tablet for 10 min** (or **Close PIN setup now**). The tablet shows "PIN setup open · 9:41 left" and times the window on its own clock.

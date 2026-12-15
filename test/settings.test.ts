@@ -37,8 +37,11 @@ test('validate: garbage in, nothing out', () => {
 test('validate: art fills defaults and checks the style term', () => {
   assert.deepEqual(validate({ art: { enabled: true } }, 'house').art, { ...ART_DEFAULTS, enabled: true });
   const a = validate({ art: { enabled: true, rate: 6, source: 'met', style: 'Japanese prints', idleMinutes: 15 } }, 'house').art!;
-  assert.equal(a.rate, 6); assert.equal(a.source, 'met'); assert.equal(a.style, 'Japanese prints'); assert.equal(a.idleMinutes, 15);
+  assert.equal(a.rate, 6); assert.equal(a.source, 'met'); assert.equal(a.style, 'custom:Japanese prints'); assert.equal(a.fit, 'contain'); assert.equal(a.idleMinutes, 15);
   assert.equal(validate({ art: { style: '<script>' } }, 'house').art!.style, ART_DEFAULTS.style);
+  assert.equal(validate({ art: { style: 'landscape', fit: 'cover' } }, 'house').art!.style, 'landscapes'); // old free text migrates
+  assert.equal(validate({ art: { fit: 'cover' } }, 'house').art!.fit, 'cover');
+  assert.equal(validate({ art: { fit: 'stretch' } }, 'house').art!.fit, 'contain');
   assert.equal(validate({ art: { rate: 'secondly' } }, 'house').art!.rate, ART_DEFAULTS.rate);
   assert.equal(validate({ art: { source: 'cma' } }, 'house').art!.source, 'cma');
   assert.equal(validate({ art: { source: 'evil.example' } }, 'house').art!.source, 'auto');

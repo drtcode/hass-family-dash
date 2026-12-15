@@ -6,6 +6,7 @@
 // Who is kid-safe, who is an adult, and the update sensor stay YAML-only: a stored
 // layer can never loosen the tablet's locks.
 
+import { DEFAULT_STYLE, normalizeStyle } from './art-styles.ts';
 import type { DashConfig, CalendarCfg, PersonCfg } from './config.ts';
 
 export const SETTINGS_KEY = 'family-dash-settings';
@@ -16,9 +17,14 @@ export type ArtRate = 'hourly' | 'daily' | 'weekly' | number;
 export type ArtSource = 'auto' | 'cma' | 'aic' | 'met';
 export const ART_SOURCES: ArtSource[] = ['auto', 'cma', 'aic', 'met'];
 export interface ArtCfg {
-  enabled: boolean; idleMinutes: number; rate: ArtRate; source: ArtSource; style: string; clock: boolean; allScreens: boolean;
+  enabled: boolean; idleMinutes: number; rate: ArtRate; source: ArtSource;
+  /** A preset id, 'surprise', or 'custom:<text>' (art-styles.ts). */
+  style: string;
+  /** 'contain': the whole picture (default); 'cover': fill the screen, may crop. */
+  fit: ArtFit; clock: boolean; allScreens: boolean;
 }
-export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'auto', style: 'landscape', clock: true, allScreens: false };
+export type ArtFit = 'contain' | 'cover';
+export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'auto', style: DEFAULT_STYLE, fit: 'contain', clock: true, allScreens: false };
 
 /** What the ⚙ sheet can store. */
 export interface Stored {
@@ -107,7 +113,8 @@ export function validate(raw: unknown, layer: Layer): Stored {
       idleMinutes: int(a.idleMinutes, 1, 240) ?? ART_DEFAULTS.idleMinutes,
       rate: rate ?? ART_DEFAULTS.rate,
       source: ART_SOURCES.includes(a.source as ArtSource) ? a.source as ArtSource : ART_DEFAULTS.source,
-      style: str(a.style, 40, /^[\p{L}\p{N} '-]*$/u)?.trim() || ART_DEFAULTS.style,
+      style: normalizeStyle(a.style),
+      fit: a.fit === 'cover' || a.fit === 'contain' ? a.fit : ART_DEFAULTS.fit,
       clock: typeof a.clock === 'boolean' ? a.clock : ART_DEFAULTS.clock,
       allScreens: typeof a.allScreens === 'boolean' ? a.allScreens : ART_DEFAULTS.allScreens,
     };

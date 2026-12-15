@@ -486,6 +486,7 @@ export const styles = css`
   /* Art mode */
   .artmode { position: fixed; inset: 0; z-index: 20; background: #0b0b0c; display: grid; place-items: center; animation: fade 1.2s ease both; overflow: hidden; }
   .artmode .painting { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: translate(var(--dx), var(--dy)); }
+  .artmode .painting.cover { object-fit: cover; }
   .artcap { position: absolute; left: 24px; bottom: 18px; max-width: 60%; color: rgba(255,255,255,.62); font-size: 13px; line-height: 1.4; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
   .artcap b { font-weight: 600; color: rgba(255,255,255,.78); }
   .artcap small { display: block; font-size: 11px; opacity: .8; }

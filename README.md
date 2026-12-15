@@ -51,8 +51,9 @@ Also built in:
 - **Art mode** (off by default): outside night hours, after a while without a touch, the tablet shows a
   public-domain painting from the Cleveland Museum of Art, the Art Institute of Chicago or The Met (Auto: the
   first that answers), with its title and a small clock. A new
-  painting each hour, day or week, by a style you pick ("landscape", "impressionism"…). The first tap only wakes
-  it. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
+  painting each hour, day or week, by a style you pick from a list (Landscapes, Japanese woodblock prints,
+  Winter scenes…), **Surprise me** (a different style each time), or your own words. **Picture:** show the whole
+  painting (default) or fill the screen (may crop). The first tap only wakes it. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
   people's order and colours, names and hiding, appliance alerts. On the kid-safe tablet, a grown-up whose PIN is
@@ -102,6 +103,7 @@ npm run test:ui    # ~200 interaction checks in Chromium (needs `npm run dev` ru
 npm run shots      # screenshots to shots/ (needs `npm run dev`)
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
+npm run art-presets -- --all  # check each art style finds enough public-domain images
 npm run fonts      # re-subset fonts/*.woff2 into src/assets/fonts (Latin ranges in src/font-ranges.ts)
 npm run package    # deploy/family_dash.yaml from house.config.json, plus the updater files in dist/
 npm run release -- v0.3.0  # check, tag, wait for the build, sign (DEPLOY.md → Publishing a release)
@@ -147,7 +149,7 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
 | `adults` | the people above who have an HA user, except kid-safe users | who can unlock with a PIN (`person.*` ids) |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
-| `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscape", "clock": true, "allScreens": false }` (`rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |
+| `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscapes", "fit": "contain", "clock": true, "allScreens": false }` (`style`: a preset id such as `landscapes`, `japanese-prints`, `winter`, or `surprise`, or `custom:your words`; `fit`: `contain` or `cover`; `rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
 | `scenes`, `climate`, `cameras`, `media`, `leaks` | all, ordered by floor and room | which ones, in order |

@@ -23,7 +23,7 @@ test('pick: the same slot and style agree everywhere', () => {
 });
 
 test('AIC URLs: public domain search and the IIIF size AIC asks for', () => {
-  const u = new URL(aicSearchUrl('japanese print'));
+  const u = new URL(aicSearchUrl({ q: 'japanese print', cmaType: 'Painting' }));
   assert.equal(u.origin + u.pathname, 'https://api.artic.edu/api/v1/artworks/search');
   assert.equal(u.searchParams.get('q'), 'japanese print');
   assert.equal(u.searchParams.get('query[term][is_public_domain]'), 'true');
@@ -88,7 +88,7 @@ test('choose says why it failed', async () => {
   const empty: Provider = { async list() { return []; }, async get() { return null; } };
   await choose(empty, ART_DEFAULTS, 's', async () => true, 5, (w) => why.push(w));
   await choose(fake(['a']), ART_DEFAULTS, 's', async () => false, 5, (w) => why.push(w));
-  assert.deepEqual(why, ['couldn’t reach the museum (blocked or offline)', `no paintings found for “${ART_DEFAULTS.style}”`, 'the paintings’ images wouldn’t load']);
+  assert.deepEqual(why, ['couldn’t reach the museum (blocked or offline)', "no paintings found for “Landscapes”", 'the paintings’ images wouldn’t load']);
 });
 
 test('stored pick: only https or data images', () => {
@@ -98,9 +98,10 @@ test('stored pick: only https or data images', () => {
 });
 
 test('Cleveland: CC0 paintings with a print-size image; artist without dates', () => {
-  const u = new URL(cmaSearchUrl('landscape'));
+  const u = new URL(cmaSearchUrl({ q: 'landscape', cmaType: 'Painting' }));
   assert.equal(u.searchParams.get('cc0'), '1');
   assert.equal(u.searchParams.get('type'), 'Painting');
+  assert.equal(new URL(cmaSearchUrl({ q: 'japanese woodblock', cmaType: 'Print' })).searchParams.get('type'), 'Print');
   const list = parseCma({ data: [
     { id: 1, title: 'A', share_license_status: 'CC0', creators: [{ description: 'Jan Gossaert (Flemish, c. 1475/78–1532)' }], images: { web: { url: 'https://cdn/a_web.jpg' }, print: { url: 'https://cdn/a_print.jpg' } } },
     { id: 2, title: 'Copyrighted', share_license_status: 'Copyrighted', images: { web: { url: 'https://cdn/b.jpg' } } },
@@ -123,4 +124,31 @@ test('Auto: the first source that answers; ids remember their source', async () 
   assert.deepEqual(await b.list('x'), ['cma:1']);
   const none = auto({ cma: mk('cma', false), aic: mk('aic', false), met: mk('met', false) });
   await assert.rejects(none.list('x'));
+});
+
+test('Art styles: presets, per-museum words, Surprise, custom text, migration', async () => {
+  const { normalizeStyle, queryFor, surprisePreset, styleLabel, STYLE_PRESETS, customStyle } = await import('../src/art-styles.ts');
+  // migration from the old free text
+  assert.equal(normalizeStyle('landscape'), 'landscapes');
+  assert.equal(normalizeStyle('Still life'), 'still-life');
+  assert.equal(normalizeStyle('portraits'), 'portraits');
+  assert.equal(normalizeStyle('lighthouses'), 'custom:lighthouses');
+  assert.equal(normalizeStyle('custom:  snowy owls '), 'custom:snowy owls');
+  assert.equal(normalizeStyle('custom:<script>'), 'landscapes');
+  assert.equal(normalizeStyle(42), 'landscapes');
+  assert.equal(normalizeStyle('surprise'), 'surprise');
+  // per-museum queries
+  assert.deepEqual(queryFor('japanese-prints', 'cma'), { q: 'japanese woodblock', cmaType: 'Print' });
+  assert.deepEqual(queryFor('japanese-prints', 'met'), { q: 'ukiyo-e', cmaType: 'Print' });
+  assert.deepEqual(queryFor('seascapes', 'cma'), { q: 'sea', cmaType: 'Painting' });
+  assert.deepEqual(queryFor('seascapes', 'aic'), { q: 'seascape', cmaType: 'Painting' });
+  assert.deepEqual(queryFor(customStyle('owls'), 'cma'), { q: 'owls', cmaType: 'Painting' });
+  // Surprise: deterministic per period, and it moves between periods
+  const s1 = surprisePreset('d2026-12-13', pickIndex), s1b = surprisePreset('d2026-12-13', pickIndex);
+  assert.equal(s1.id, s1b.id);
+  const seen = new Set(Array.from({ length: 30 }, (_, i) => surprisePreset(`d${i}`, pickIndex).id));
+  assert.ok(seen.size > 4, 'rotates');
+  assert.deepEqual(queryFor('surprise', 'cma', s1), queryFor(s1.id, 'cma'));
+  assert.equal(styleLabel('custom:owls'), 'owls');
+  assert.equal(STYLE_PRESETS.length, 12);
 });

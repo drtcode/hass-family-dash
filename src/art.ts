@@ -3,12 +3,14 @@
 // never bundled; only the style term leaves the house.
 
 import type { ArtCfg, ArtRate, ArtSource } from './settings.ts';
+import { queryFor, styleLabel, SURPRISE, surprisePreset, type ArtQuery, type StylePreset } from './art-styles.ts';
 
 export interface Art { id: string; url: string; title: string; artist: string; credit: string }
 
-/** A source of paintings: candidate ids for a style, then one painting by id. */
+/** A source of paintings: candidate ids for a style (a preset id, 'surprise' with this period's preset, or
+ *  'custom:<text>'), then one painting by id. */
 export interface Provider {
-  list(style: string): Promise<string[]>;
+  list(style: string, surprise?: StylePreset): Promise<string[]>;
   get(id: string): Promise<Art | null>;
 }
 
@@ -40,9 +42,9 @@ export const AIC_API = 'https://api.artic.edu/api/v1/artworks/search';
 /** The IIIF size AIC asks for; the screen scales it. */
 export const aicImageUrl = (imageId: string) => `https://www.artic.edu/iiif/2/${encodeURIComponent(imageId)}/full/1686,/0/default.jpg`;
 
-export function aicSearchUrl(style: string): string {
+export function aicSearchUrl(query: ArtQuery): string {
   const u = new URL(AIC_API);
-  u.searchParams.set('q', style);
+  u.searchParams.set('q', query.q);
   u.searchParams.set('query[term][is_public_domain]', 'true');
   u.searchParams.set('fields', 'id,title,artist_display,image_id,credit_line');
   u.searchParams.set('limit', '60');
@@ -65,9 +67,9 @@ export function parseAic(json: unknown): Art[] {
 export function aic(fetcher: typeof fetch = (input, init) => fetch(input, init)): Provider {
   const seen = new Map<string, Art>();
   return {
-    async list(style) {
+    async list(style, surprise) {
       // A plain GET (no custom header, so no CORS preflight for Cloudflare to block).
-      const r = await fetcher(aicSearchUrl(style));
+      const r = await fetcher(aicSearchUrl(queryFor(style, 'aic', surprise)));
       if (!r.ok) throw new Error(`the museum answered ${r.status}`);
       const list = parseAic(await r.json());
       for (const a of list) seen.set(a.id, a);
@@ -80,7 +82,7 @@ export function aic(fetcher: typeof fetch = (input, init) => fetch(input, init))
 // ---------- The Met ----------
 
 export const MET_API = 'https://collectionapi.metmuseum.org/public/collection/v1';
-export const metSearchUrl = (style: string) => `${MET_API}/search?hasImages=true&q=${encodeURIComponent(style)}`;
+export const metSearchUrl = (query: ArtQuery) => `${MET_API}/search?hasImages=true&q=${encodeURIComponent(query.q)}`;
 
 export function parseMetObject(json: unknown): Art | null {
   const x = json as Record<string, unknown>;
@@ -93,8 +95,8 @@ export function parseMetObject(json: unknown): Art | null {
 
 export function met(fetcher: typeof fetch = (input, init) => fetch(input, init)): Provider {
   return {
-    async list(style) {
-      const r = await fetcher(metSearchUrl(style));
+    async list(style, surprise) {
+      const r = await fetcher(metSearchUrl(queryFor(style, 'met', surprise)));
       if (!r.ok) throw new Error(`Met ${r.status}`);
       const ids = (await r.json() as { objectIDs?: unknown })?.objectIDs;
       return Array.isArray(ids) ? ids.slice(0, 200).map((n) => `met:${n}`) : [];
@@ -109,12 +111,12 @@ export function met(fetcher: typeof fetch = (input, init) => fetch(input, init))
 // ---------- Cleveland Museum of Art (CC0 open access) ----------
 
 export const CMA_API = 'https://openaccess-api.clevelandart.org/api/artworks/';
-export function cmaSearchUrl(style: string): string {
+export function cmaSearchUrl(query: ArtQuery): string {
   const u = new URL(CMA_API);
-  u.searchParams.set('q', style);
+  u.searchParams.set('q', query.q);
   u.searchParams.set('cc0', '1');
   u.searchParams.set('has_image', '1');
-  u.searchParams.set('type', 'Painting');
+  u.searchParams.set('type', query.cmaType);
   u.searchParams.set('limit', '60');
   return u.href;
 }
@@ -135,8 +137,8 @@ export function parseCma(json: unknown): Art[] {
 export function cma(fetcher: typeof fetch = (input, init) => fetch(input, init)): Provider {
   const seen = new Map<string, Art>();
   return {
-    async list(style) {
-      const r = await fetcher(cmaSearchUrl(style));
+    async list(style, surprise) {
+      const r = await fetcher(cmaSearchUrl(queryFor(style, 'cma', surprise)));
       if (!r.ok) throw new Error(`the museum answered ${r.status}`);
       const list = parseCma(await r.json());
       for (const a of list) seen.set(a.id, a);
@@ -151,11 +153,11 @@ export function cma(fetcher: typeof fetch = (input, init) => fetch(input, init))
 /** Tries each source in order until one returns paintings; ids carry their source, so `get` asks the right one. */
 export function auto(sources: Record<'cma' | 'aic' | 'met', Provider>, order: Array<'cma' | 'aic' | 'met'> = ['cma', 'aic', 'met']): Provider {
   return {
-    async list(style) {
+    async list(style, surprise) {
       let last: unknown = null;
       for (const k of order) {
         try {
-          const ids = await sources[k].list(style);
+          const ids = await sources[k].list(style, surprise);
           if (ids.length) return ids;
         } catch (e) { last = e; }
       }
@@ -187,12 +189,13 @@ export interface Pick { slot: string; art: Art }
 export async function choose(p: Provider, cfg: ArtCfg, slot: string, loads: (url: string) => Promise<boolean>, tries = 5,
   report: (why: string) => void = () => {}): Promise<Pick | null> {
   let ids: string[];
-  try { ids = await p.list(cfg.style); } catch (e) {
+  const surprise = cfg.style === SURPRISE ? surprisePreset(slot, pickIndex) : undefined;
+  try { ids = await p.list(cfg.style, surprise); } catch (e) {
     // A blocked or failed request reaches the page as a bare TypeError ("Failed to fetch").
     report(e instanceof TypeError ? 'couldn’t reach the museum (blocked or offline)' : String((e as Error)?.message ?? e));
     return null;
   }
-  if (!ids.length) { report(`no paintings found for “${cfg.style}”`); return null; }
+  if (!ids.length) { report(`no paintings found for “${surprise?.label ?? styleLabel(cfg.style)}”`); return null; }
   const start = pickIndex(slot, cfg.style, ids.length);
   for (let i = 0; i < Math.min(tries, ids.length); i++) {
     const id = ids[(start + i) % ids.length];

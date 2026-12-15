@@ -80,6 +80,8 @@ const shots = [
   ['tablet-real-pin-setup-open', 1097, 617, `?now=${morning}&sun=up&view=climate&user=kiosk&sidebar=hidden`, 'pinSetup'],
   ['phone-settings-pins', 390, 844, `?now=${morning}&sun=up`, 'settingsPins'],
   ['tablet-real-sleep', 1097, 617, `?now=${morning}&sun=up&user=kiosk&sidebar=hidden`, 'sleep'],
+  ['phone-settings-art', 390, 844, `?now=${morning}&sun=up`, 'settingsArt'],
+  ['tablet-real-art-cover', 1097, 617, `?now=${morning.replace('07:42', '14:00')}&sun=up&user=kiosk&art=1`, 'artCover'],
   ['tablet-real-sheet-thermostat', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden`, 'thermostat'],
   ['phone-sheet-thermostat', 390, 844, `?now=${morning}&sun=up&user=kiosk`, 'thermostat'],
   ['tablet-real-dimming', 1097, 617, `?now=${evening}&sun=down&sidebar=hidden`, 'dimming'],
@@ -116,6 +118,10 @@ const sheets = {
   },
   grownupNow: async (p, page) => { await sheets.grownup(p, page); await page.evaluate(() => window.dash.el.go('now')); },
   pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click(); },
+  settingsArt: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal select.artstyle').selectOption('custom'); await page.waitForTimeout(200); await p.locator('dash-modal select.artfit').scrollIntoViewIfNeeded(); },
+  artCover: async (p, page) => {
+    await page.evaluate(() => { const all = JSON.parse(localStorage.getItem('mock-system-data')); window.dash.sysSet('family-dash-settings', { ...all['family-dash-settings'], art: { ...all['family-dash-settings'].art, fit: 'cover' } }); });
+  },
   sleep: (p) => p.locator('nav.rail button.sleep').click(),
   thermostat: async (p) => { const c = p.locator('.warm button.wcell').first(); await c.scrollIntoViewIfNeeded(); await c.click(); },
   // Mid-slide: the live level and the big %, finger still down.
