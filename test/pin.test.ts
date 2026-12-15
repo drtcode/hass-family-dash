@@ -73,3 +73,25 @@ test('malformed or missing records become an empty record', () => {
   const s = setPin(emptyRecord(), 'person.a', 'AAAA.BBBB');
   assert.deepEqual(clearPin(s, 'person.a').pins, {});
 });
+
+test('PIN admin: parse, setup window from the tablet clock, stale ignored, close, one-shot reset', async () => {
+  const { parseAdmin, setupWindow, applyReset, SETUP_MS, newId } = await import('../src/pin.ts');
+  assert.deepEqual(parseAdmin(null), {});
+  assert.deepEqual(parseAdmin({ setup: { nonce: 'x', at: 1, forMs: 1 } }), {}); // nonce too short
+  assert.equal(parseAdmin({ setup: { nonce: 'abcdef12', at: 1, forMs: 9e9 } }).setup?.forMs, SETUP_MS); // capped
+  assert.match(newId(), /^[0-9a-f]{24}$/);
+  const now = 1_000_000_000;
+  const open = parseAdmin({ setup: { nonce: 'nonce-aaa', at: now + 3 * 60_000, forMs: SETUP_MS } }); // phone 3 min ahead
+  const w = setupWindow(open, { until: 0 }, now);
+  assert.equal(w.until, now + SETUP_MS); // the tablet's own 10 minutes
+  assert.deepEqual(setupWindow(open, w, now + 60_000), w); // same nonce: no restart
+  const stale = parseAdmin({ setup: { nonce: 'nonce-old', at: now - 20 * 60_000, forMs: SETUP_MS } });
+  assert.equal(setupWindow(stale, { until: 0 }, now).until, 0);
+  const close = parseAdmin({ setup: { nonce: 'nonce-bbb', at: now, forMs: 0 } });
+  assert.equal(setupWindow(close, w, now + 1000).until, 0);
+  const rec = failed(setPin(emptyRecord(), 'person.a', 'x.y'), now);
+  const reset = parseAdmin({ reset: { id: 'reset-111', at: now } });
+  const after = applyReset(reset, rec)!;
+  assert.deepEqual(after.pins, {}); assert.equal(after.lock.fails, 0); assert.equal(after.resetSeen, 'reset-111');
+  assert.equal(applyReset(reset, parseRecord(JSON.parse(JSON.stringify(after)))), null); // one-shot, survives storage
+});

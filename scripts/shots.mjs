@@ -77,6 +77,9 @@ const shots = [
   ['tablet-real-art-offline', 1097, 617, `?now=${morning.replace('07:42', '14:00')}&sun=up&user=kiosk&art=fail`],
   ['tablet-real-intl-names', 1097, 617, `?now=${morning}&sun=up&intl=1`],
   ['phone-intl-names', 390, 844, `?now=${morning}&sun=up&intl=1`],
+  ['tablet-real-pin-setup-open', 1097, 617, `?now=${morning}&sun=up&view=climate&user=kiosk&sidebar=hidden`, 'pinSetup'],
+  ['phone-settings-pins', 390, 844, `?now=${morning}&sun=up`, 'settingsPins'],
+  ['tablet-real-sleep', 1097, 617, `?now=${morning}&sun=up&user=kiosk&sidebar=hidden`, 'sleep'],
   ['tablet-real-sheet-thermostat', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden`, 'thermostat'],
   ['phone-sheet-thermostat', 390, 844, `?now=${morning}&sun=up&user=kiosk`, 'thermostat'],
   ['tablet-real-dimming', 1097, 617, `?now=${evening}&sun=down&sidebar=hidden`, 'dimming'],
@@ -98,11 +101,12 @@ const sheets = {
   dishwasher: (p) => p.locator('button.tile.appl', { hasText: 'Dishwasher' }).first().click(),
   notices: (p) => p.locator('.strip .smore').click(),
   pin: async (p) => { await p.locator('.grown .gbtn').first().click(); if (await p.locator('dash-modal .adult').count()) await p.locator('dash-modal .adult').first().click(); },
-  grownup: async (p, page) => {
-    const b = await p.locator('.grown hold-button button').boundingBox();
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    await page.mouse.down(); await page.waitForTimeout(4300); await page.mouse.up();
+  grownup: async (p, page) => { await page.evaluate(() => window.dash.adult()); }, // as if the first adult typed their PIN
+  pinSetup: async (p, page) => {
+    await page.evaluate(() => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: `shot-${Date.now()}`, at: Date.now(), forMs: 600000 } }));
+    await page.waitForTimeout(300); await sheets.pin(p);
   },
+  settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .pinadmin').scrollIntoViewIfNeeded(); },
   settings: async (p) => { const g = p.locator('nav.rail button.gear'); if (await g.isVisible()) await g.click(); else await p.locator('button.setlink').click(); },
   settingsKiosk: async (p, page) => {
     await p.locator('.grown .gbtn').first().click(); await page.waitForTimeout(300);
@@ -112,6 +116,7 @@ const sheets = {
   },
   grownupNow: async (p, page) => { await sheets.grownup(p, page); await page.evaluate(() => window.dash.el.go('now')); },
   pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click(); },
+  sleep: (p) => p.locator('nav.rail button.sleep').click(),
   thermostat: async (p) => { const c = p.locator('.warm button.wcell').first(); await c.scrollIntoViewIfNeeded(); await c.click(); },
   // Mid-slide: the live level and the big %, finger still down.
   dimming: async (p, page) => {

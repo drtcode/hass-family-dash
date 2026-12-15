@@ -67,7 +67,6 @@ test('editMode: admins edit the house; the kid-safe login edits its own layer on
   assert.equal(editMode({ ...base, isAdmin: true }), 'house');
   assert.equal(editMode(base), 'read');
   assert.equal(editMode({ ...base, kidLogin: true }), 'hidden');
-  assert.equal(editMode({ ...base, kidLogin: true, adultActive: true, adultBy: '' }), 'read', 'the 4 s hold');
   assert.equal(editMode({ ...base, kidLogin: true, adultActive: true, adultBy: 'person.mum' }), 'read', 'not a settings adult');
   assert.equal(editMode({ ...base, kidLogin: true, adultActive: true, adultBy: 'person.dad' }), 'tablet');
 });

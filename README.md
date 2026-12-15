@@ -29,7 +29,7 @@ releases, and setting up a Windows wall tablet.
 |---|---|
 | **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; appliances at a glance (time left, done, problems in red); forecast with rain drops (more drops, more rain; the chance of rain only when no amount is forecast); scenes and lights (as many as fit, **N more** for the rest). Tap an appliance, batteries, the forecast or an event for details |
 | **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size; tap a room's name or **+N more** for everything in it |
-| **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up holds the button |
+| **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up enters their PIN |
 | **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
 | **Security** | Front door lock (hold to lock or unlock), door contact, leak sensors, camera snapshots; tap one for live video, nearly full screen: WebRTC or HLS the way Home Assistant's own player does it, else the MJPEG stream, else a snapshot every 10 s. The badge says **Live** or **Snapshot**; the stream stops when the sheet closes or the screen sleeps |
 | **Media** | Anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups. A TV that is on gets play/pause; **Turn on** only where the TV supports it |
@@ -37,10 +37,12 @@ releases, and setting up a Windows wall tablet.
 Also built in:
 - **Day and evening palettes**, switched by `sun.sun`, with a manual override on the rail.
 - **Kid-safe profile** for the tablet user. Lights always work, but climate, unlocking, and switches and fans
-  (which can run heaters or tools) need a grown-up: **tap your name** on Now (or **PIN** on the other screens) and enter your 4-digit PIN, or hold
-  a button for 4 s. Kid-safe is the quiet default; in adult mode an amber **Adult mode · Name** bar runs across the top of every
+  (which can run heaters or tools) need a grown-up: **tap your name** on Now (or **PIN** on the other screens) and enter your
+  4-digit PIN. Kid-safe is the quiet default; in adult mode an amber **Adult mode · Name** bar runs across the top of every
   screen, with **Lock**. Adult mode ends after 2 minutes without a touch, with **Lock**, or at night.
-- **Adult PINs:** the first time, a grown-up holds 4 s and sets one. In adult mode, **PINs** changes or clears
+- **Adult PINs:** an admin opens **Settings → PINs → Allow PIN setup on the tablet for 10 min** on their phone;
+  while it's open (an amber "PIN setup open" note shows), each adult taps their name and sets a PIN. **Close PIN
+  setup now** ends it early, and **Reset tablet PINs** clears them all. In adult mode, **PINs** changes or clears
   any adult's PIN. Five wrong tries pause the pad for a minute (longer each time). PINs are stored hashed in
   the tablet user's HA profile data, so all kid-safe tablets share them; no YAML, no restart.
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
@@ -66,8 +68,10 @@ Also built in:
 
   Adult mode ends before art or the night clock come on; either one closes open sheets.
 - **Exit to Home Assistant:** where HA's sidebar is hidden (the wall tablet), **Exit** sits at the bottom of the
-  rail. Hold it 4 s to open the sidebar. After a minute idle it closes again, and the kid-safe user is brought
-  back to the dashboard.
+  rail. On the kid-safe tablet it shows only in adult mode, as a plain tap; other logins hold it 4 s. After a
+  minute idle the sidebar closes again, and the kid-safe user is brought back to the dashboard.
+- **Sleep:** a rail button on the kid-safe tablet. It shows the Night clock at once (or the painting by day, when
+  art mode is on), ends adult mode and closes sheets. The first tap only wakes it.
 - **Light tiles:** tap to switch; press and slide sideways to dim (the level follows your finger from where
   it was, with a big % while you slide); press and hold for details (brightness, colour temperature, colour
   presets, and the device's other readings such as power or battery).
@@ -111,7 +115,7 @@ Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?
 (sample family events), `?calfeat=7` (Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality), `?busy=1` (a room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
-`?pins=1` (an adult already has a PIN), `?adultms=2000` (adult mode ends sooner),
+`?pins=1` (an adult already has a PIN), `?adult=1` (start in adult mode), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA).
 

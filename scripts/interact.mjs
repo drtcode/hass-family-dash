@@ -17,6 +17,8 @@ async function open(qs, viewport = { width: 1280, height: 800 }) {
   return { page, calls };
 }
 const panel = (page) => page.locator('family-dash-panel');
+/** Adult mode as if the first adult typed their PIN (the harness helper; the pad itself is tested in 23–27). */
+async function grownUp(page) { await page.evaluate(() => window.dash.adult()); await page.waitForTimeout(300); }
 async function hold(page, locator, ms) {
   const box = await locator.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -59,10 +61,8 @@ async function hold(page, locator, ms) {
   const { page, calls } = await open('?sun=down&view=climate&user=kiosk');
   const plus = panel(page).getByRole('button', { name: 'Raise Main floor' });
   check('kid-safe: climate buttons disabled', await plus.isDisabled());
-  await hold(page, panel(page).locator('.grown hold-button button'), 2500);
-  check('2.5 s grown-up hold is not enough', await plus.isDisabled());
-  await hold(page, panel(page).locator('.grown hold-button button'), 4400);
-  check('grown-up hold enables climate', !(await plus.isDisabled()));
+  await grownUp(page);
+  check('adult mode enables climate', !(await plus.isDisabled()));
   await plus.click();
   await page.waitForTimeout(1400);
   check('raise sends climate.set_temperature', calls.some((c) => c.includes('set_temperature')), calls.at(-1));
@@ -173,35 +173,95 @@ for (const [qs, label] of [['?sun=up&config=0', 'no settings'], ['?sun=up&rooms=
     await page.close();
   }
   const { page } = await open('?sun=down&sidebar=hidden&user=kiosk&view=climate', vp);
-  const rail = await panel(page).locator('nav.rail').evaluate((n) => n.scrollHeight <= n.clientHeight + 1);
-  check('1097×617: rail fits, with Exit', rail && await panel(page).locator('hold-button.exit').isVisible());
   const banner = await panel(page).locator('.grown').boundingBox();
-  check('1097×617: PIN and hold on screen', !!banner && banner.y + banner.height <= 617);
+  check('1097×617: PIN button on screen', !!banner && banner.y + banner.height <= 617);
   await page.close();
+  // Worst case: adult mode on the kiosk shows 6 views + Settings + Dim + Sleep + Exit
+  const worst = await open('?sun=down&sidebar=hidden&user=kiosk&view=climate&adult=1', vp);
+  const wr = panel(worst.page).locator('nav.rail');
+  const railFits = await wr.evaluate((n) => n.scrollHeight <= n.clientHeight + 1);
+  const items = await wr.locator(':scope > button, :scope > hold-button').count();
+  const minH = Math.min(...(await wr.locator(':scope > button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))));
+  check('1097×617: rail fits in adult mode (Settings, Dim, Sleep, Exit), taps ≥ 56px', railFits && items >= 9 && minH >= 55.5
+    && await wr.locator('button.exit').isVisible() && await wr.locator('button.sleep').isVisible(), `${items} items, min ${minH}`);
+  await worst.page.close();
   const night = await open('?now=2026-12-11T23:30:00Z&sun=down&user=kiosk', vp);
   const nb = await panel(night.page).locator('.night .nsub').boundingBox();
   check('1097×617: night clock fits', !!nb && nb.y + nb.height <= 617);
   await night.page.close();
 }
 
-// 12. Exit to Home Assistant: only where HA hides its sidebar; a 4 s hold
+// 12. Exit to Home Assistant: only where HA hides its sidebar. Kid-safe tablet: only in adult mode, a plain tap.
+//     Other logins: a 4 s hold.
 {
   const logs = [];
-  const { page } = await open('?sun=up&sidebar=hidden&user=kiosk', { width: 1097, height: 617 });
+  const { page } = await open('?sun=up&sidebar=hidden', { width: 1097, height: 617 });
   page.on('console', (m) => { if (m.text().startsWith('[mock] hass-toggle-menu')) logs.push(m.text()); });
   const exit = panel(page).locator('hold-button.exit button');
   check('Exit sits at the bottom left', (await exit.boundingBox()).y > 617 - 80);
   await hold(page, exit, 1500);
-  check('Exit: short hold does nothing', logs.length === 0, logs.join(' | '));
+  check('Exit (other logins): short hold does nothing', logs.length === 0, logs.join(' | '));
   await hold(page, exit, 4400);
-  check('Exit: 4 s hold opens HA sidebar', logs.some((l) => l.includes('{"open":true}')), logs.join(' | '));
+  check('Exit (other logins): 4 s hold opens HA sidebar', logs.some((l) => l.includes('{"open":true}')), logs.join(' | '));
+  check('Other logins: no Sleep button', !(await panel(page).locator('nav.rail button.sleep').count()));
   await page.close();
-  const docked = await open('?sun=up&user=kiosk', { width: 1097, height: 617 });
-  check('Exit hidden when HA shows its sidebar', !(await panel(docked.page).locator('hold-button.exit').count()));
+  const k = await open('?sun=up&sidebar=hidden&user=kiosk', { width: 1097, height: 617 });
+  const klogs = [];
+  k.page.on('console', (m) => { if (m.text().startsWith('[mock] hass-toggle-menu')) klogs.push(m.text()); });
+  const kp = panel(k.page);
+  check('Kid-safe: no Exit', !(await kp.locator('nav.rail .exit').count()));
+  await grownUp(k.page);
+  check('Adult mode: Exit shows, a plain button', await kp.locator('nav.rail button.exit').count() === 1 && !(await kp.locator('nav.rail hold-button.exit').count()));
+  await kp.locator('nav.rail button.exit').click(); await k.page.waitForTimeout(300);
+  check('Adult mode: a tap on Exit opens HA sidebar', klogs.some((l) => l.includes('{"open":true}')), klogs.join(' | '));
+  await kp.locator('.adultbar .abtn.lock').click(); await k.page.waitForTimeout(300);
+  check('Exit hides again after Lock', !(await kp.locator('nav.rail .exit').count()));
+  await grownUp(k.page);
+  await k.page.evaluate(() => { window.__DASH_ADULT_MS__ = 1; }); await k.page.waitForTimeout(5600);
+  check('Exit hides again when adult mode times out', !(await kp.locator('nav.rail .exit').count()));
+  await k.page.close();
+  const docked = await open('?sun=up&user=kiosk&adult=1', { width: 1097, height: 617 });
+  check('Exit hidden when HA shows its sidebar', !(await panel(docked.page).locator('nav.rail .exit').count()));
   await docked.page.close();
-  const phone = await open('?sun=up&sidebar=hidden&user=kiosk', { width: 390, height: 844 });
-  check('Phone: no Exit, keeps the menu button', !(await panel(phone.page).locator('hold-button.exit').count()) && await panel(phone.page).locator('button.menu').isVisible());
+  const phone = await open('?sun=up&sidebar=hidden&user=kiosk&adult=1', { width: 390, height: 844 });
+  check('Phone: no Exit or Sleep, keeps the menu button', !(await panel(phone.page).locator('nav.rail .exit').count()) && !(await panel(phone.page).locator('nav.rail .sleep').count()) && await panel(phone.page).locator('button.menu').isVisible());
   await phone.page.close();
+}
+
+// 12b. Sleep (kid-safe tablet): Night clock at night or with art off, art by day; first tap only wakes
+{
+  const vp = { width: 1097, height: 617 };
+  const night = await open('?now=2026-12-11T23:30:00Z&sun=down&user=kiosk&adult=1', vp);
+  const np = panel(night.page);
+  await night.page.mouse.click(600, 300); await night.page.waitForTimeout(300); // a frozen clock starts idle: wake first
+  await night.page.evaluate(() => window.dash.adult()); await night.page.waitForTimeout(200);
+  check('Sleep: awake and in adult mode before the tap', await np.locator('.night').count() === 0 && await np.locator('.adultbar').count() === 1);
+  await np.locator('nav.rail button.sleep').click(); await night.page.waitForTimeout(400);
+  check('Sleep at night → Night clock, adult mode ended', await np.locator('.night').count() === 1 && await np.locator('.adultbar').count() === 0);
+  await night.page.mouse.click(600, 300); await night.page.waitForTimeout(400);
+  check('Sleep: the first tap only wakes', await np.locator('.night').count() === 0 && await np.locator('dash-modal').count() === 0);
+  const nightCalls = [];
+  night.page.on('console', (m) => { if (m.text().startsWith('[mock] callService')) nightCalls.push(m.text()); });
+  await np.locator('.lights-grid button.tile', { hasText: 'Laundry cabinets' }).click(); await night.page.waitForTimeout(400);
+  check('After waking, the next tap works (not swallowed)', nightCalls.some((c) => c.includes('light turn_')), nightCalls.join(' | '));
+  await night.page.close();
+  const day = await open('?now=2026-12-11T14:00:00Z&sun=up&user=kiosk', vp);
+  const dp = panel(day.page);
+  await dp.locator('nav.rail button.sleep').click(); await day.page.waitForTimeout(400);
+  check('Sleep by day, art off → Night clock', await dp.locator('.night').count() === 1 && await dp.locator('.artmode').count() === 0);
+  await day.page.mouse.click(600, 300); await day.page.waitForTimeout(300);
+  await dp.locator('header.top button.person').first().click(); await day.page.waitForTimeout(300);
+  const hadSheet = await dp.locator('dash-modal').count() === 1;
+  await day.page.evaluate(() => window.dash.el.sleep()); await day.page.waitForTimeout(400);
+  check('Sleep closes an open sheet', hadSheet && await dp.locator('dash-modal').count() === 0 && await dp.locator('.night').count() === 1);
+  await day.page.close();
+  const art = await open('?now=2026-12-11T14:00:00Z&sun=up&user=kiosk&art=1', vp);
+  const ap = panel(art.page);
+  await art.page.mouse.click(600, 500); await art.page.waitForTimeout(300); // wake from art first
+  check('Sleep: awake before the tap', await ap.locator('.artmode').count() === 0);
+  await ap.locator('nav.rail button.sleep').click(); await art.page.waitForTimeout(600);
+  check('Sleep by day, art on → art', await ap.locator('.artmode').count() === 1 && await ap.locator('.night').count() === 0);
+  await art.page.close();
 }
 
 // 13. Air quality and media groups
@@ -314,7 +374,7 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   const p = panel(page);
   const off = p.locator('section.cc', { hasText: 'Upstairs' }).getByRole('radio', { name: 'Off' });
   check('kid-safe: modes locked', await off.isDisabled());
-  await hold(page, p.locator('.grown hold-button button'), 4400);
+  await grownUp(page);
   await off.click();
   await page.waitForTimeout(500);
   check('grown-up: Off sends set_hvac_mode', calls.some((c) => c.includes('set_hvac_mode') && c.includes('off')), calls.at(-1));
@@ -401,7 +461,7 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   await page.waitForTimeout(300);
   check('kid-safe: no Delete', !(await p.locator('dash-modal hold-button.del').count()));
   await page.keyboard.press('Escape');
-  await hold(page, p.locator('.grown hold-button button'), 4400);
+  await grownUp(page);
   check('grown-up: Add event appears', await p.getByRole('button', { name: 'Add event' }).count() === 1);
   await page.close();
 }
@@ -479,9 +539,9 @@ async function type(page, digits) {
   check('PIN: the pause survives a reload', /Try again in/.test(await p.locator('dash-modal .msg').textContent()));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-  await hold(page, p.locator('.grown hold-button button'), 4400);
-  check('PIN: the 4 s hold still unlocks', await plus.isEnabled());
-  check('Adult bar on Climate too; the PIN/hold row hides', await p.locator('.adultbar').count() === 1 && !(await p.locator('.grown').count()) && /^Adult mode$/.test((await p.locator('.adultbar b').textContent()).trim()));
+  await grownUp(page);
+  check('PIN: adult mode (another adult) unlocks while the pad is paused', await plus.isEnabled());
+  check('Adult bar on Climate too; the PIN row hides', await p.locator('.adultbar').count() === 1 && !(await p.locator('.grown').count()) && /^Adult mode · \S+/.test((await p.locator('.adultbar b').textContent()).trim()));
   await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click();
   await page.waitForTimeout(300);
   await p.locator('dash-modal .gbtn', { hasText: 'Reset tries' }).click();
@@ -506,22 +566,68 @@ async function type(page, digits) {
   await page.close();
 }
 {
-  // First-time set needs a grown-up's hold; then enter + confirm unlocks
+  // First-time set: only inside an admin's setup window (no hold); then enter + confirm unlocks
   const { page } = await pinPage('?sun=up&view=climate&user=kiosk', { width: 1097, height: 617 });
   const p = p0(page);
   const plus = p.getByRole('button', { name: 'Raise Main floor' });
+  check('L: no hold buttons on the kid-safe pages', !(await p.locator('.grown hold-button').count()));
+  await p.locator('.grown .gbtn').first().click(); await page.waitForTimeout(300);
+  check('PIN: first run says an admin can allow setup', /No PINs yet\. An admin can allow PIN setup/.test(await p.locator('dash-modal').textContent()) && !(await p.locator('dash-modal hold-button').count()));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   await openPad(page);
-  check('PIN: first time asks for a hold', await p.locator('dash-modal hold-button').count() === 1 && !(await p.locator('dash-modal .key').count()));
-  await hold(page, p.locator('dash-modal hold-button button'), 1500);
-  check('PIN: a short hold does not start', !(await p.locator('dash-modal .key').count()));
-  await hold(page, p.locator('dash-modal hold-button button'), 4400);
-  check('PIN: after the hold, a new PIN', (await p.locator('dash-modal .prompt').textContent()).startsWith('New PIN'));
+  check('PIN: no PIN and no setup window → no pad, no hold', !(await p.locator('dash-modal .key').count()) && !(await p.locator('dash-modal hold-button').count())
+    && /admin can allow PIN setup/.test(await p.locator('dash-modal').textContent()));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  const nonce = (n) => `nonce-${n}-${Date.now()}`;
+  await page.evaluate((nn) => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: nn, at: Date.now(), forMs: 600000 } }), nonce('a'));
+  await page.waitForTimeout(400);
+  check('PIN: setup open shows an amber note with time left', /PIN setup open · \d+:\d\d left/.test(await p.locator('.grown .setupnote').textContent() ?? ''));
+  await openPad(page);
+  check('PIN: inside the window, straight to a new PIN (no hold)', (await p.locator('dash-modal .prompt').textContent()).startsWith('New PIN'));
   await type(page, NEW_PIN);
   await type(page, '9999');
   check('PIN: a mismatch starts again', (await p.locator('dash-modal .msg').textContent()).includes('match'));
   await type(page, NEW_PIN);
   await type(page, NEW_PIN);
   check('PIN: set + confirm unlocks', await plus.isEnabled());
+  await p.locator('.adultbar .abtn.lock').click(); await page.waitForTimeout(300);
+  const noPins = () => page.evaluate(() => window.dash.el.savePins({ v: 1, pins: {}, lock: { fails: 0, until: 0 } }));
+  await page.evaluate((nn) => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: nn, at: Date.now(), forMs: 0 } }), nonce('b'));
+  await page.waitForTimeout(400);
+  await noPins();
+  await openPad(page);
+  check('PIN: after "Close PIN setup now", no new PINs', !(await p.locator('dash-modal .key').count()) && !(await p.locator('.grown .setupnote').count()));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  await page.evaluate((nn) => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: nn, at: Date.now() - 20 * 60000, forMs: 600000 } }), nonce('c'));
+  await page.waitForTimeout(400);
+  check('PIN: a stale setup record (over 15 min old) is ignored', !(await p.locator('.grown .setupnote').count()));
+  await page.evaluate((nn) => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: nn, at: Date.now(), forMs: 600000 } }), nonce('d'));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { const el = window.dash.el; el.setupWin = { ...el.setupWin, until: Date.now() - 1 }; }); // the 10 minutes pass
+  await page.waitForTimeout(1300);
+  await openPad(page);
+  check('PIN: not offered after the window expires', !(await p.locator('dash-modal .key').count()) && !(await p.locator('.grown .setupnote').count()));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  // Reset: clears the PINs and the cool-down once
+  await page.evaluate((nn) => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: nn, at: Date.now(), forMs: 600000 } }), nonce('e'));
+  await page.waitForTimeout(300);
+  await openPad(page); await type(page, PIN); await type(page, PIN);
+  await p.locator('.adultbar .abtn.lock').click(); await page.waitForTimeout(300);
+  await openPad(page);
+  for (let i = 0; i < 5; i++) await type(page, '1111');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  const resetRec = { ...JSON.parse(await page.evaluate(() => localStorage.getItem('mock-system-data')))['family-dash-pin-admin'], reset: { id: `reset-${Date.now()}`, at: Date.now() } };
+  await page.evaluate((r) => window.dash.sysSet('family-dash-pin-admin', r), resetRec);
+  await page.waitForTimeout(600);
+  const rec = await page.evaluate(() => window.dash.el.pins);
+  check('PIN: an admin reset clears the PINs and the cool-down', Object.keys(rec.pins).length === 0 && rec.lock.fails === 0 && !!rec.resetSeen, JSON.stringify({ n: Object.keys(rec.pins).length, f: rec.lock.fails }));
+  await page.evaluate((nn) => window.dash.sysSet('family-dash-pin-admin', { ...JSON.parse(localStorage.getItem('mock-system-data'))['family-dash-pin-admin'], setup: { nonce: nn, at: Date.now(), forMs: 600000 } }), nonce('f'));
+  await page.waitForTimeout(300);
+  await openPad(page); await type(page, PIN); await type(page, PIN);
+  await p.locator('.adultbar .abtn.lock').click(); await page.waitForTimeout(300);
+  await page.evaluate((r) => window.dash.sysSet('family-dash-pin-admin', r), { ...resetRec, setup: undefined }); // the same reset again
+  await page.waitForTimeout(600);
+  check('PIN: the same reset does not clear again (one-shot)', Object.keys((await page.evaluate(() => window.dash.el.pins)).pins).length === 1);
   await page.close();
   const { page: pg2 } = await pinPage('?sun=up&view=climate&user=kiosk&pins=1', { width: 1097, height: 617 });
   await openPad(pg2);
@@ -831,8 +937,8 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
   check('Every name on Now is a button', await p.locator('header.top button.person').count() === await p.locator('header.top .person').count());
   await p.locator('header.top button.person').nth(1).click();
   await page.waitForTimeout(300);
-  check('A name without a login: says so, offers the adults and the hold', (await p.locator('dash-modal .pinhint').textContent()).includes('no Home Assistant login')
-    && await p.locator('dash-modal .adult').count() >= 1 && await p.locator('dash-modal hold-button').count() === 1);
+  check('A name without a login: says so, offers the adults (no hold)', (await p.locator('dash-modal .pinhint').textContent()).includes('no Home Assistant login')
+    && await p.locator('dash-modal .adult').count() >= 1 && await p.locator('dash-modal hold-button').count() === 0);
   check('The pad uses the name Now shows', (await p.locator('dash-modal .adult').first().textContent()).includes('David'), await p.locator('dash-modal .adult').first().textContent());
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
@@ -880,7 +986,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   await page.waitForTimeout(300);
   await p.locator('.grown .gbtn').click();
   await page.waitForTimeout(300);
-  check('#29: no adults → the pad explains', (await p.locator('dash-modal .pinhint').textContent()).includes('adults') && await p.locator('dash-modal hold-button').count() === 1);
+  check('#29: no adults → the pad explains', (await p.locator('dash-modal .pinhint').textContent()).includes('adults') && await p.locator('dash-modal hold-button').count() === 0);
   await page.close();
 }
 {
@@ -889,7 +995,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   check('#29: PIN button still shows when PINs can’t load', await p.locator('.grown .gbtn').count() === 1);
   await p.locator('.grown .gbtn').click();
   await page.waitForTimeout(300);
-  check('#29: PINs unavailable → says so, offers the hold', (await p.locator('dash-modal .pinhint').textContent()).includes('unavailable') && await p.locator('dash-modal hold-button').count() === 1);
+  check('#29: PINs unavailable → says so', (await p.locator('dash-modal .pinhint').textContent()).includes('unavailable') && await p.locator('dash-modal hold-button').count() === 0);
   await page.close();
 }
 {
@@ -905,7 +1011,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
 {
   const { page } = await open('?sun=up&user=tablet&view=climate');
   const p = panel(page);
-  check('Kid-safe by linked person: PIN and hold show', await p.locator('.grown .gbtn').count() === 1 && await p.locator('.grown hold-button').count() === 1);
+  check('Kid-safe by linked person: the PIN button shows', await p.locator('.grown .gbtn').count() === 1 && await p.locator('.grown hold-button').count() === 0);
   check('Kid-safe by linked person: climate locked', await p.getByRole('button', { name: 'Raise Main floor' }).isDisabled());
   await page.close();
 }
@@ -1001,7 +1107,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   check('Scene labels: full name in the tooltip', !!(await p.locator('.card.scenes .tile').first().getAttribute('title')));
   await page.close();
   const k = await open('?sun=up&appliances=1&user=kiosk&view=climate', vp);
-  await hold(k.page, panel(k.page).locator('.grown hold-button button'), 4400);
+  await grownUp(k.page);
   await k.page.evaluate(() => { window.dash.el.go('now'); }); await k.page.waitForTimeout(600);
   check('1097: adult mode + appliances still fits', await panel(k.page).locator('.adultbar').count() === 1 && await fits(k.page) && await colFits(k.page));
   await k.page.close();
@@ -1048,6 +1154,13 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   check('Settings: batteries chip before (threshold 40%)', await batteryChip(b).count() === 1);
   await panel(a).locator('nav.rail button.gear').click(); await a.waitForTimeout(300);
   check('Settings: admins can edit the house settings', (await panel(a).locator('dash-modal .pinhint').textContent()).includes('every screen') && await panel(a).locator('dash-modal .sbtn').count() >= 5);
+  check('Settings: admins get the PIN controls', await panel(a).locator('dash-modal .pinadmin .sbtn', { hasText: 'Allow PIN setup' }).count() === 1);
+  await panel(a).locator('dash-modal .pinadmin .sbtn', { hasText: 'Allow PIN setup' }).click(); await a.waitForTimeout(400);
+  const adminRec = await a.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data'))['family-dash-pin-admin']);
+  check('Settings: "Allow PIN setup" writes a new nonce for 10 min, and offers "Close"', adminRec?.setup?.forMs === 600000 && /^[0-9a-f]{24}$/.test(adminRec.setup.nonce)
+    && await panel(a).locator('dash-modal .pinadmin .sbtn', { hasText: 'Close PIN setup now' }).count() === 1);
+  await panel(a).locator('dash-modal .pinadmin .sbtn', { hasText: 'Close PIN setup now' }).click(); await a.waitForTimeout(400);
+  check('Settings: "Close PIN setup now" writes forMs 0', (await a.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data'))['family-dash-pin-admin'])).setup.forMs === 0);
   const lb = panel(a).locator('dash-modal .fld', { hasText: 'Low battery' }).locator('input');
   await lb.fill('30'); await lb.dispatchEvent('change');
   await panel(a).locator('dash-modal .setsave .sbtn').first().click(); await a.waitForTimeout(500);
@@ -1055,7 +1168,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   check('Settings: the other screen applies it live', await batteryChip(b).count() === 0);
   await b.reload({ waitUntil: 'networkidle' }); await b.waitForTimeout(500);
   check('Settings: still applied after a reload', await batteryChip(b).count() === 0);
-  const reset = panel(a).locator('dash-modal hold-button button', { hasText: /reset/i });
+  const reset = panel(a).locator('dash-modal hold-button button', { hasText: /^Hold to reset/ });
   await reset.scrollIntoViewIfNeeded();
   await hold(a, reset, 2400);
   await a.waitForTimeout(400);
@@ -1070,6 +1183,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   await p.locator('nav.rail button.gear').click(); await page.waitForTimeout(300);
   check('Settings: tablet edits say they stay on this login', (await p.locator('dash-modal .pinhint').textContent()).includes('this tablet login'));
   check('Settings: the tablet can’t change how long adult mode lasts', await p.locator('dash-modal .fld', { hasText: 'Adult mode lasts' }).count() === 0);
+  check('Settings: no PIN admin buttons in the tablet layer', await p.locator('dash-modal .pinadmin').count() === 0);
   const lbk = p.locator('dash-modal .fld', { hasText: 'Low battery' }).locator('input');
   await lbk.fill('30'); await lbk.dispatchEvent('change');
   await p.locator('dash-modal .setsave .sbtn').first().click(); await page.waitForTimeout(400);
@@ -1082,11 +1196,11 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   check('Settings: "Use house settings" drops the tablet layer', await batteryChip(page).count() === 1);
   await page.close();
 
-  // Kiosk + the 4 s hold: read-only.
-  const h = await open('?sun=up&user=kiosk&view=climate');
-  await hold(h.page, panel(h.page).locator('.grown hold-button button'), 4400);
+  // Kiosk + an adult who isn't in settingsAdults: read-only.
+  const h = await open('?sun=up&user=kiosk&view=climate&setadults=0');
+  await grownUp(h.page);
   await panel(h.page).locator('nav.rail button.gear').click(); await h.page.waitForTimeout(300);
-  check('Settings: the hold gives read-only settings', await panel(h.page).locator('dash-modal .sbtn').count() === 0
+  check('Settings: an adult outside settingsAdults gets read-only settings', await panel(h.page).locator('dash-modal .sbtn').count() === 0
     && await panel(h.page).locator('dash-modal input[type=number]').first().isDisabled());
   await h.page.close();
 
@@ -1129,7 +1243,7 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
   await off.page.close();
   const adult = await open('?now=2026-12-11T14:00:00Z&sun=up&user=kiosk&art=1&view=climate', { width: 1097, height: 617 });
   await adult.page.mouse.click(600, 500); await adult.page.waitForTimeout(300); // wake from art first
-  await hold(adult.page, panel(adult.page).locator('.grown hold-button button'), 4400);
+  await grownUp(adult.page);
   check('Art: not while someone is using the screen', await panel(adult.page).locator('.artmode').count() === 0 && await panel(adult.page).locator('.adultbar').count() === 1);
   await adult.page.evaluate(() => { window.dash.el.lastTouch = 0; });
   await adult.page.waitForTimeout(5600);

@@ -184,7 +184,8 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
      its own after an update reboot.
 6. **HA sidebar.** Sign in as the tablet user, open **Profile**, and turn on **Always hide the sidebar**
    (stored per browser). The dashboard then shows **Exit** at the bottom of its rail:
-   - Hold it **4 s** and HA's sidebar slides out over the dashboard.
+   - On the kid-safe login, Exit shows only in adult mode: tap it and HA's sidebar slides out over the dashboard.
+     Other logins hold it **4 s**.
    - After **1 minute** without a touch, the sidebar closes again. If the kid-safe user went to another HA
      page, the tablet returns to the dashboard. Grown-ups on their own devices are never moved.
    - With the sidebar hidden, opening it changes no setting, so it always goes back to hidden.
@@ -193,10 +194,19 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 7. **Optional: HASS.Agent.** It's a Windows companion for HA. It can turn the screen off at night and wake it on
    motion, or report the tablet's battery to HA.
 
-**Adult PINs.** Tap **PIN** on the tablet, pick a name; the first time, a grown-up holds 4 s and sets a 4-digit PIN.
-PINs live in the tablet user's HA profile data (`family-dash-pins`), hashed; every tablet signed in as that user shares
-them. Forgot a PIN? Unlock with the 4 s hold, tap **PINs**, and clear or change it. The same screen resets the
-pause after wrong tries. Who appears: the `people` with an HA user, except kid-safe users (set `adults` to choose).
+**Adult PINs.** PIN only: there is no grown-up hold.
+- **Setting PINs:** an admin signs in anywhere (their phone) → ⚙ Settings → **PINs** → **Allow PIN setup on the
+  tablet for 10 min**. The tablet shows "PIN setup open · 9:41 left"; each adult taps **PIN**, picks their name and
+  sets a 4-digit PIN. **Close PIN setup now** ends it early. The tablet times the 10 minutes on its own clock, so a
+  phone and tablet whose clocks differ a little still work; a request more than 15 minutes old is ignored.
+- **Forgot a PIN?** Another adult unlocks, taps **PINs**, and clears or changes it (the same screen resets the pause
+  after wrong tries). **Nobody remembers one?** An admin taps **Reset tablet PINs** (hold), which clears every PIN and
+  the pause once, then allows setup again.
+- **No admin at hand?** Then there's no adult mode on the tablet until one is: that's on purpose.
+- The admin controls are HA system data (`family-dash-pin-admin`): every login can read it, only admins can write it
+  (HA checks). The PINs themselves live in the tablet user's HA profile data (`family-dash-pins`), hashed; every
+  tablet signed in as that user shares them.
+- Who appears: the `people` with an HA user, except kid-safe users (set `adults` to choose).
 
 **Settings (⚙).** Saved in Home Assistant, never in `/local` or the browser:
 - *House:* HA's frontend system data, key `family-dash-settings`. Every logged-in user can read it; only admins can
@@ -219,8 +229,8 @@ on the tablet, turn off **Press and hold for right-click** (Pen & Windows Ink / 
 
 **Know the limit.** The kid-safe profile only changes what the dashboard shows. A PIN keeps young kids out; it is
 not a lock: the tablet's HA user can read its own profile data, and 4 digits can be guessed offline. Adding and deleting calendar events is also
-blocked only in the dashboard: the tablet's HA user can still change calendars through HA's API. Exit is behind the same 4 s hold
-as the grown-up button, so a determined kid can reach HA's other pages; they still can't do more there than the
+blocked only in the dashboard: the tablet's HA user can still change calendars through HA's API. On the kid-safe tablet, Exit shows
+only in adult mode, so a kid who learns a PIN can reach HA's other pages; they still can't do more there than the
 tablet's HA user is allowed to. HA has no per-device
 permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the
 local-network-only login are what keep that out of reach.

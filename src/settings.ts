@@ -144,7 +144,7 @@ export function editMode(o: {
 }): EditMode {
   if (o.kidLogin) {
     if (!o.adultActive) return 'hidden';
-    return o.adultBy && o.settingsAdults.includes(o.adultBy) ? 'tablet' : 'read';
+    return o.adultBy != null && o.settingsAdults.includes(o.adultBy) ? 'tablet' : 'read';
   }
   return o.isAdmin ? 'house' : 'read';
 }

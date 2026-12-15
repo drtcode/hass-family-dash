@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.14.0
+- **Changed: the 4 s grown-up hold is gone.** Adult mode is PIN only.
+  - New PINs are set only while an admin allows it: on a phone, ⚙ Settings → **PINs** → **Allow PIN setup on the tablet for 10 min** (or **Close PIN setup now**). The tablet shows "PIN setup open · 9:41 left" and times the window on its own clock.
+  - **Reset tablet PINs** (admins, hold) clears every PIN and the wrong-try pause on the tablet, once.
+  - First run with no PINs, the pad says how to start. If nobody can unlock and no admin is at hand, there's no adult mode: see DEPLOY.md → Adult PINs.
+  - The safety holds stay: door unlock, update, appliance start/stop, calendar delete, settings reset.
+- **Exit** on the kid-safe tablet shows only in adult mode, as a plain tap. Other logins keep the 4 s hold.
+- **Sleep** (kid-safe tablet rail): the Night clock right away (or the painting by day when art mode is on). It ends adult mode, closes sheets, and the first tap only wakes.
+- The rail fits up to 10 buttons at 1097×617 with 56 px taps.
+- Fixed: after the Night clock or art woke up, the next real tap was sometimes ignored too.
+
 ## v0.13.0
 - **One-command release** (maintainer): `npm run release -- vX.Y.Z` pulls, checks the version and CHANGELOG, shows what's in it, tags (or accepts an existing tag on main), waits for the GitHub build, then asks for the passphrase and signs. `--dry-run` checks only. See DEPLOY.md §4.
 - **Slide-to-dim, reworked for touch screens:** the tile holds the finger from the first touch, the level follows the finger from where it was (no jump), the slide starts after 8 px, and a touch the browser cancels puts the light back instead of committing. A big % shows while sliding.

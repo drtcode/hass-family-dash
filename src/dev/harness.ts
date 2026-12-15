@@ -25,6 +25,8 @@
 //   ?air=1             sample air-quality readings in two rooms
 //   ?busy=1            five extra sample lights in the living room (room card shows "+N more")
 //   ?served=v9.9.9     the server has a newer dash.js installed (the screen reloads when idle)
+//   ?adult=1           start in adult mode as the first adult (2 = second); window.dash.adult(i) does it later
+//   ?setadults=0       settingsAdults names nobody (adult mode, but read-only Settings)
 //   ?pins=1            the first adult already has a PIN (the test PIN below); user data persists per tab
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
 //   ?appliances=1      synthetic appliances: dishwasher running, washer done, dryer idle, fridge door open, oven on
@@ -445,6 +447,7 @@ async function boot() {
 
   const cfg = q.get('config') === '0' ? undefined : { ...(house as any) };
   if (cfg && q.get('noadults') === '1') delete cfg.adults;
+  if (cfg && q.get('setadults') === '0') cfg.settingsAdults = ['person.nobody']; // no adult may edit tablet settings
   // ?intl=1: names with accents (kept in the font) and in Cyrillic (the system font, letter by letter)
   if (cfg && q.get('intl') === '1') cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
   el.panel = { config: cfg };
@@ -456,7 +459,12 @@ async function boot() {
   el.hass = hass;
   document.body.appendChild(el);
   if (q.get('view')) (el as any).view = q.get('view');
-  (window as any).dash = { el, set, states };
+  /** Adult mode as if adult `i` (0 = first) had typed their PIN: tests use it instead of the pad. */
+  const adult = (i = 0) => { const a = adults(hass)[i]; if (!a) return false; (el as any).lastReal = Date.now(); (el as any).adultBy = a.id; return true; };
+  if (q.get('adult')) window.setTimeout(() => adult(Number(q.get('adult')) - 1 || 0), 0);
+  /** System data as if an admin wrote it from their phone (tests). */
+  const sysSet = (key: string, value: unknown) => { localStorage.setItem(SYS_DATA, JSON.stringify({ ...sysData(), [key]: value })); sysSubs.forEach((f) => f()); };
+  (window as any).dash = { el, set, states, adult, sysSet };
 }
 
 boot();

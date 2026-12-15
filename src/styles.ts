@@ -224,6 +224,9 @@ export const styles = css`
   .cc .now { font-size: 52px; font-weight: 300; letter-spacing: -0.03em; line-height: 1; }
   .cc .st { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
   .cc.insheet { min-height: 0; }
+  .setupnote { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 999px; background: var(--glow); color: var(--glow-ink); font-size: 14px; font-weight: 600; margin: 0; }
+  .pad .setupnote { align-self: center; }
+  .setrow.pinadmin { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .cc .range { margin-top: auto; display: grid; gap: 8px; }
   .modes { display: flex; gap: 4px; background: var(--well); border-radius: var(--r-ctl); padding: 4px; flex-wrap: wrap; }
   .modes button { flex: 1 1 auto; min-height: 48px; padding: 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -592,8 +595,8 @@ export const styles = css`
      short. Tighten everything vertical so Now fits without scrolling; taps stay 56px. */
   @media (max-height: 700px) {
     @container (min-width: 761px) {
-      nav.rail { padding: 12px 0; gap: 4px; }
-      nav.rail button { min-height: 56px; }
+      nav.rail { padding: 8px 0; gap: 2px; }
+      nav.rail button { min-height: 56px; gap: 2px; }
       nav.rail hold-button.exit { --hold-h: 56px; }
       main { padding: 14px var(--s5) 14px var(--s2); gap: 12px; }
       main.now { height: 100vh; min-height: 0; overflow: hidden; }

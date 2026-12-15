@@ -4,7 +4,7 @@ import {
   mdiCctv, mdiFire, mdiHomeOutline, mdiLightbulb, mdiLightbulbOutline, mdiLock,
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
-  mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiBlur, mdiMolecule,
+  mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiPowerSleep, mdiBlur, mdiMolecule,
   mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
@@ -18,7 +18,8 @@ import './modal';
 import { Gestures } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import {
-  clearPin, emptyRecord, failed, hashPin, lockedFor, parseRecord, PIN_KEY, PIN_LEN, setPin, succeeded, verifyPin, type PinRecord,
+  applyReset, clearPin, emptyRecord, failed, hashPin, lockedFor, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY, PIN_KEY, PIN_LEN, setPin,
+  setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord, type SetupWindow,
 } from './pin';
 import {
   adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
@@ -44,7 +45,7 @@ type Sheet =
   | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' };
 
 /** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
-interface Pad { step: 'info' | 'pick' | 'hold' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
+interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
 
 /** The add-event form. */
 interface Draft extends EventFields { error: string; busy: boolean; editing?: CalEvent }
@@ -129,6 +130,8 @@ export class FamilyDashPanel extends LitElement {
   @state() private loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
   @state() private phone = false;
   @state() private lastTouch = Date.now();
+  /** Sleep (rail button): the Night clock or art right away, until the next touch. */
+  @state() private sleepNow = false;
   @state() private sheet: Sheet | null = null;
   @state() private sliding: Record<string, number> = {};
   @state() private showAll = false;
@@ -174,6 +177,9 @@ export class FamilyDashPanel extends LitElement {
   private opener?: HTMLElement;
   private gest = new Gestures();
   private slideSent: Record<string, number> = {};
+  /** Admin PIN controls (system data) and this tablet's own setup window. */
+  @state() private pinAdmin: PinAdmin = {};
+  @state() private setupWin: SetupWindow = { until: 0 };
   /** Per light, during a slide: the level it started from and whether anything was sent yet. */
   private slideFrom: Record<string, { start: number; sent: boolean }> = {};
   private swallowClick = false;
@@ -206,7 +212,10 @@ export class FamilyDashPanel extends LitElement {
     this.timers.push(window.setInterval(() => { if (this.view === 'security' || this.sheet?.kind === 'camera') this.camTick++; }, 10_000));
     this.timers.push(window.setInterval(() => this.loadEvents(), 15 * 60_000));
     this.timers.push(window.setInterval(() => this.idleTick(), 5_000));
-    this.timers.push(window.setInterval(() => { if (this.sheet?.kind === 'pin' && this.pins && lockedFor(this.pins, Date.now())) this.requestUpdate(); }, 1_000));
+    this.timers.push(window.setInterval(() => {
+      if ((this.sheet?.kind === 'pin' && this.pins && lockedFor(this.pins, Date.now())) || this.setupWin.until) this.requestUpdate();
+      if (this.setupWin.until && Date.now() >= this.setupWin.until) this.setupWin = { ...this.setupWin, until: 0 };
+    }, 1_000));
     this.timers.push(window.setTimeout(() => this.checkFresh(), 5_000));
     this.timers.push(window.setInterval(() => this.checkFresh(), FRESH_CHECK_MS));
     try { this.gradeOverride = (localStorage.getItem('family-dash-grade') as Grade | null) || null; } catch { /* private mode */ }
@@ -374,6 +383,11 @@ export class FamilyDashPanel extends LitElement {
       this.unsubs.push(unsub);
       this.sysOk = true;
     } catch { this.sysOk = false; }
+    try {
+      const unsub = await h.connection.subscribeMessage<{ value: unknown }>((m) => this.onPinAdmin(parseAdmin(m?.value)),
+        { type: 'frontend/subscribe_system_data', key: PIN_ADMIN_KEY });
+      this.unsubs.push(unsub);
+    } catch { /* older HA: PINs are set only while an adult is in adult mode */ }
     if (!kidUser(h)) return;
     try {
       const unsub = await h.connection.subscribeMessage<{ value: unknown }>((m) => {
@@ -508,6 +522,7 @@ export class FamilyDashPanel extends LitElement {
   private get sleeping(): boolean {
     const h = this.hass;
     if (!h || !kidUser(h)) return false;
+    if (this.sleepNow && (this.nightHours || !config.art?.enabled)) return true; // Sleep: art off → the Night clock, day or night
     return this.nightHours && this.now.getTime() - this.lastTouch > config.night.idleMinutes * 60_000;
   }
 
@@ -516,7 +531,7 @@ export class FamilyDashPanel extends LitElement {
     const h = this.hass;
     const a = config.art;
     if (!h || !a?.enabled || (!a.allScreens && !kidUser(h)) || this.nightHours) return false;
-    return this.now.getTime() - this.lastTouch > a.idleMinutes * 60_000;
+    return this.sleepNow || this.now.getTime() - this.lastTouch > a.idleMinutes * 60_000;
   }
 
   private artProvider(source: ArtSource): Provider {
@@ -566,7 +581,11 @@ export class FamilyDashPanel extends LitElement {
     this.now = frozen ? new Date(frozen) : new Date();
     this.lastTouch = this.now.getTime(); // same clock as `now`
     this.lastReal = Date.now();
-    if (wasAsleep) { e.stopPropagation(); e.preventDefault(); this.swallowClick = true; } // the waking tap presses nothing
+    this.sleepNow = false;
+    // The waking tap presses nothing. Its click often never comes (the overlay is gone by pointerup), so a
+    // later press clears the flag rather than letting it eat the next real tap.
+    if (wasAsleep) { e.stopPropagation(); e.preventDefault(); this.swallowClick = true; }
+    else if (e.type === 'pointerdown') this.swallowClick = false;
   };
 
   private get kidSafe(): boolean {
@@ -781,7 +800,6 @@ export class FamilyDashPanel extends LitElement {
     window.setTimeout(() => { if (this.pending[c.entity]) { const p = { ...this.pending }; delete p[c.entity]; this.pending = p; } }, 6_000);
   }
 
-  private grownUp = () => { this.lastReal = Date.now(); this.adultBy = ''; };
   private lock = () => { this.adultBy = null; if (this.sheet?.kind === 'pin') this.closeSheet(); };
 
   // ---------- PINs (frontend user data of the signed-in user) ----------
@@ -800,6 +818,43 @@ export class FamilyDashPanel extends LitElement {
     this.pinSeq++;
     this.pins = r;
     try { await this.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); return true; } catch { return false; }
+  }
+
+  /** An admin's PIN controls changed: the tablet opens its own setup window, or clears its PINs once. */
+  private async onPinAdmin(a: PinAdmin) {
+    this.pinAdmin = a;
+    if (!kidUser(this.hass)) return;
+    this.setupWin = setupWindow(a, this.setupWin, Date.now());
+    if (a.reset && a.reset.id !== this.pins?.resetSeen) {
+      await this.loadPins();
+      const next = this.pins && applyReset(a, this.pins);
+      if (next) { await this.savePins(next); if (this.pad?.step === 'enter') this.pad = { ...this.pad, step: 'nopin', digits: '' }; }
+    }
+  }
+
+  /** PIN setup is open on this tablet (an admin allowed it, 10 minutes by the tablet's clock). */
+  private get setupOpen(): boolean { return kidUser(this.hass) && Date.now() < this.setupWin.until; }
+
+  private setupLeft(): string {
+    const s = Math.max(0, Math.ceil((this.setupWin.until - Date.now()) / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  /** Admins (house Settings): open or close PIN setup on the tablet, or clear its PINs. Read, merge, write. */
+  private async pinAdminWrite(change: 'open' | 'close' | 'reset') {
+    const h = this.hass!;
+    this.setMsgAt = 'pins';
+    try {
+      const got = await h.callWS<{ value?: unknown } | null>({ type: 'frontend/get_system_data', key: PIN_ADMIN_KEY });
+      const cur = parseAdmin(got?.value);
+      const now = Date.now();
+      const value: PinAdmin = change === 'reset' ? { ...cur, reset: { id: newId(), at: now } }
+        : { ...cur, setup: { nonce: newId(), at: now, forMs: change === 'open' ? SETUP_MS : 0 } };
+      await h.callWS({ type: 'frontend/set_system_data', key: PIN_ADMIN_KEY, value });
+      this.pinAdmin = value;
+      this.setMsg = change === 'open' ? 'PIN setup is open on the tablet for 10 minutes.'
+        : change === 'close' ? 'PIN setup is closed.' : 'The tablet’s PINs are cleared.';
+    } catch { this.setMsg = 'Not changed: Home Assistant refused it.'; }
   }
 
   /** A name on Now: that adult's PIN pad; otherwise say why not, never nothing. */
@@ -830,7 +885,7 @@ export class FamilyDashPanel extends LitElement {
 
   private pickAdult(id: string) {
     const has = !!this.pins?.pins[id];
-    this.pad = { ...this.pad!, person: id, digits: '', first: '', msg: '', step: has ? 'enter' : 'hold' };
+    this.pad = { ...this.pad!, person: id, digits: '', first: '', msg: '', step: has ? 'enter' : this.setupOpen ? 'new' : 'nopin' };
   }
 
   private padKey(k: string) {
@@ -893,6 +948,15 @@ export class FamilyDashPanel extends LitElement {
 
   private exit = () => armExit({ kid: kidUser(this.hass), from: this });
 
+  /** Sleep now: the Night clock (or art by day, when it's on). Ends adult mode and closes sheets (and their camera streams). */
+  private sleep = () => {
+    this.adultBy = null;
+    this.pad = null;
+    if (this.sheet) this.closeSheet();
+    this.sleepNow = true;
+    if (this.artOn) this.ensureArt();
+  };
+
   private cycleGrade = () => {
     const sunGrade: Grade = this.hass?.states['sun.sun']?.state === 'below_horizon' ? 'evening' : 'day';
     const next: Grade = this.grade === 'day' ? 'evening' : 'day';
@@ -923,8 +987,11 @@ export class FamilyDashPanel extends LitElement {
         <button class="grade" @click=${this.cycleGrade} aria-label=${this.grade === 'day' ? 'Switch to evening colours' : 'Switch to day colours'}>
           ${icon(this.grade === 'day' ? mdiWeatherNight : mdiWeatherSunny)}${this.grade === 'day' ? 'Dim' : 'Bright'}
         </button>
-        ${this.showExit ? html`<hold-button class="exit" label="Exit" spoken="Open the Home Assistant menu, hold 4 seconds" duration="4000"
-          .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>` : nothing}
+        ${kidUser(this.hass) && !this.phone ? html`<button class="sleep" aria-label="Sleep: show the clock now" @click=${this.sleep}>${icon(mdiPowerSleep)}Sleep</button>` : nothing}
+        ${!this.showExit ? nothing : kidUser(this.hass)
+          ? (this.kidSafe ? nothing : html`<button class="exit" aria-label="Exit to the Home Assistant menu" @click=${this.exit}>${icon(mdiExitToApp)}Exit</button>`)
+          : html`<hold-button class="exit" label="Exit" spoken="Open the Home Assistant menu, hold 4 seconds" duration="4000"
+          .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>`}
       </nav>
       <main class="enter ${this.view} ${this.kidSafe || !kidUser(this.hass) ? '' : 'is-adult'}">
         ${this.renderAdultBar()}
@@ -1243,13 +1310,14 @@ export class FamilyDashPanel extends LitElement {
       <button class="abtn lock" @click=${this.lock}>${icon(mdiLockOutline)}Lock</button></div>`;
   }
 
-  /** The way in on Rooms, Climate, Calendar and Security (on Now, tap your name). Hidden in adult mode: the bar says it. */
+  /** The way in on Rooms, Climate, Calendar and Security (on Now, tap your name): the PIN pad, nothing else.
+   *  Hidden in adult mode: the bar says it. */
   private renderGrownUp(): TemplateResult {
     const h = this.hass!;
     if (!kidUser(h) || !this.kidSafe) return html``;
     return html`<div class="grown">
-      <button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock adult mode with a PIN">${icon(mdiDialpad)}PIN</button>
-      <hold-button label="Grown-up: hold" duration="4000" @confirm=${this.grownUp}></hold-button></div>`;
+      ${this.setupOpen ? html`<span class="setupnote" role="status">PIN setup open · <span class="num">${this.setupLeft()}</span> left</span>` : nothing}
+      <button class="gbtn" @click=${(e: Event) => this.openPad(e)} aria-label="Unlock adult mode with a PIN">${icon(mdiDialpad)}PIN</button></div>`;
   }
 
   /** Lights are always fine for kids; switches and fans can run anything (heaters, tools), so they need a grown-up. */
@@ -1529,6 +1597,20 @@ export class FamilyDashPanel extends LitElement {
 
   // ---------- the ⚙ sheet ----------
 
+  /** Admins only (house settings): PIN setup on the tablet, and a reset. The tablet carries these out. */
+  private settingsPins(): TemplateResult {
+    const s = this.pinAdmin.setup;
+    const left = s && s.forMs > 0 ? Math.ceil((s.at + s.forMs - Date.now()) / 60_000) : 0;
+    return html`<h3 class="sh">PINs</h3>
+      <p class="muted small">The kid-safe tablet only takes new PINs while you allow it. ${left > 0 ? html`<b>Open now, about ${left} min left.</b>` : 'Closed.'}</p>
+      <div class="setrow pinadmin">
+        <button class="sbtn" @click=${() => this.pinAdminWrite('open')}>Allow PIN setup on the tablet for 10 min</button>
+        ${left > 0 ? html`<button class="sbtn" @click=${() => this.pinAdminWrite('close')}>Close PIN setup now</button>` : nothing}
+        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" @confirm=${() => this.pinAdminWrite('reset')}></hold-button>
+      </div>
+      ${this.setMsg && this.setMsgAt === 'pins' ? html`<p class="setmsg" role="status">${this.setMsg}</p>` : nothing}`;
+  }
+
   private sheetSettings(): TemplateResult {
     const h = this.hass!;
     const d = this.setDraft;
@@ -1645,6 +1727,7 @@ export class FamilyDashPanel extends LitElement {
       </div>
       ${save(['fridgeDoorMinutes', 'cooktopAlertMinutes'])}
 
+      ${mode === 'house' ? this.settingsPins() : nothing}
       ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small">Clears everything saved here; the YAML settings apply again.</p>
         <hold-button label="Hold to reset" duration="2000" @confirm=${() => this.resetSettings()}></hold-button>`
       : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" @click=${() => this.resetSettings()}>Use house settings</button></div>` : nothing}
@@ -1703,16 +1786,16 @@ export class FamilyDashPanel extends LitElement {
       : this.pinsErr ? html`PINs are unavailable right now.` : null;
     if (p.step === 'info') return html`<div class="pad"><p class="pinhint" role="status">${p.msg}</p></div>`;
     if (stuck) {
-      return html`<div class="pad"><p class="pinhint" role="status">${stuck}</p>
-        ${this.kidSafe ? html`<p class="muted">Use the grown-up hold instead:</p>
-          <hold-button style="--hold-h:56px;--hold-bg:var(--well);min-width:240px" label="Grown-up: hold" duration="4000" @confirm=${() => { this.closeSheet(); this.grownUp(); }}></hold-button>` : nothing}</div>`;
+      return html`<div class="pad"><p class="pinhint" role="status">${stuck}</p></div>`;
     }
+    const open = this.setupOpen ? html`<p class="setupnote" role="status">PIN setup open · <span class="num">${this.setupLeft()}</span> left</p>` : nothing;
+    const askAdmin = 'An admin can allow PIN setup from their phone (Settings → PINs).';
     if (p.step === 'pick') {
-      return html`<div class="pad">${p.msg ? html`<p class="pinhint" role="status">${p.msg}</p>` : nothing}<p class="muted">Who’s unlocking?</p>
+      const none = !Object.keys(rec.pins).length && !this.setupOpen;
+      return html`<div class="pad">${open}${p.msg ? html`<p class="pinhint" role="status">${p.msg}</p>` : nothing}
+        ${none ? html`<p class="pinhint first" role="status">No PINs yet. ${askAdmin}</p>` : nothing}<p class="muted">Who’s unlocking?</p>
         <div class="who-list">${list.map((a) => html`<button class="adult" style="--pc:${a.color}" @click=${() => this.pickAdult(a.id)}>
-          <span class="av" style="background:${a.color}">${a.initial}</span>${a.name}</button>`)}</div>
-        <p class="muted">Or a grown-up holds:</p>
-        <hold-button style="--hold-h:56px;--hold-bg:var(--well);min-width:240px" label="Grown-up: hold" duration="4000" @confirm=${() => { this.closeSheet(); this.grownUp(); }}></hold-button></div>`;
+          <span class="av" style="background:${a.color}">${a.initial}</span>${a.name}</button>`)}</div></div>`;
     }
     if (p.step === 'manage') {
       const wait = lockedFor(rec, Date.now());
@@ -1726,15 +1809,16 @@ export class FamilyDashPanel extends LitElement {
         <p class="msg" role="status">${p.msg}</p></div>`;
     }
     const head = html`<div class="pad-who"><span class="av" style="background:${who?.color ?? 'var(--muted)'}">${who?.initial ?? '?'}</span><b>${who?.name ?? ''}</b></div>`;
-    if (p.step === 'hold') {
-      return html`<div class="pad">${head}<p>No PIN yet for ${who?.name}. A grown-up holds to set one.</p>
-        <hold-button style="--hold-h:56px;--hold-bg:var(--well);min-width:240px" label="Hold to set a PIN" duration="4000" @confirm=${() => { this.pad = { ...p, step: 'new' }; }}></hold-button></div>`;
+    if (p.step === 'nopin') {
+      if (this.setupOpen) { window.setTimeout(() => { if (this.pad?.step === 'nopin') this.pad = { ...this.pad, step: 'new' }; }, 0); return html``; }
+      const first = !Object.keys(rec.pins).length;
+      return html`<div class="pad">${head}<p class="pinhint ${first ? 'first' : ''}" role="status">${first ? 'No PINs yet.' : `No PIN yet for ${who?.name}.`} ${askAdmin}</p></div>`;
     }
     const wait = p.step === 'enter' ? lockedFor(rec, Date.now()) : 0;
     const prompt = p.step === 'enter' ? 'Enter your PIN' : p.step === 'new' ? `New PIN for ${who?.name}` : 'Enter it again';
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'];
     return html`<div class="pad" @keydown=${(e: KeyboardEvent) => { if (/^\d$/.test(e.key)) this.padKey(e.key); else if (e.key === 'Backspace') this.padKey('back'); }}>
-      ${head}<p class="prompt">${prompt}</p>
+      ${head}${p.step !== 'enter' && this.kidSafe ? open : nothing}<p class="prompt">${prompt}</p>
       <div class="dots" aria-label=${`${p.digits.length} of ${PIN_LEN} digits`}>${Array.from({ length: PIN_LEN }, (_, i) => html`<i class=${i < p.digits.length ? 'f' : ''}></i>`)}</div>
       <p class="msg" role="status">${wait ? `Too many tries. Try again in ${Math.ceil(wait / 1000)} s.` : p.msg}</p>
       <div class="keys">${keys.map((k) => k === '' ? html`<span></span>`
