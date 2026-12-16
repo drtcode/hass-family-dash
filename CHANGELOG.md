@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.15.1
+- Fixed: art settings a tablet saved before v0.15 (Settings in adult mode) overrode the house's choices, so **Fill the screen** set from a phone didn't apply. A saved layer now keeps only the settings it actually set, and a tablet saves only what differs from the house.
+
 ## v0.15.0
 - **Art style is a list now:** Landscapes, Seascapes, Impressionism, Still life, Flowers, Japanese woodblock prints, Portraits, Animals, Cityscapes, Winter scenes, Dutch Golden Age, Botanical illustrations; **Surprise me** (a different style each period, the same on every screen); or **Custom…** for your own words. Each preset uses the right search for each museum (prints for Japanese woodblocks on Cleveland).
   - An older free-text style moves to the matching preset ("landscape" → Landscapes), or stays as your own words.

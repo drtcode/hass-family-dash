@@ -37,7 +37,7 @@ export interface Stored {
   people?: PersonCfg[];
   names?: Record<string, string>;
   hide?: string[];
-  art?: ArtCfg;
+  art?: Partial<ArtCfg>;
 }
 
 /** House-only keys: the tablet layer can't change how long adult mode lasts. */
@@ -108,16 +108,18 @@ export function validate(raw: unknown, layer: Layer): Stored {
   const a = r.art as Record<string, unknown> | undefined;
   if (a && typeof a === 'object' && !Array.isArray(a)) {
     const rate: ArtRate | undefined = a.rate === 'hourly' || a.rate === 'daily' || a.rate === 'weekly' ? a.rate : int(a.rate, 1, 720);
-    out.art = {
-      enabled: typeof a.enabled === 'boolean' ? a.enabled : ART_DEFAULTS.enabled,
-      idleMinutes: int(a.idleMinutes, 1, 240) ?? ART_DEFAULTS.idleMinutes,
-      rate: rate ?? ART_DEFAULTS.rate,
-      source: ART_SOURCES.includes(a.source as ArtSource) ? a.source as ArtSource : ART_DEFAULTS.source,
-      style: normalizeStyle(a.style),
-      fit: a.fit === 'cover' || a.fit === 'contain' ? a.fit : ART_DEFAULTS.fit,
-      clock: typeof a.clock === 'boolean' ? a.clock : ART_DEFAULTS.clock,
-      allScreens: typeof a.allScreens === 'boolean' ? a.allScreens : ART_DEFAULTS.allScreens,
-    };
+    // Only the keys this layer actually holds: a missing key must let the layer below show through
+    // (a tablet that saved art before "fit" existed must not force "whole picture" over the house's choice).
+    const art: Partial<ArtCfg> = {};
+    if (typeof a.enabled === 'boolean') art.enabled = a.enabled;
+    const idle = int(a.idleMinutes, 1, 240); if (idle !== undefined) art.idleMinutes = idle;
+    if (rate !== undefined) art.rate = rate;
+    if (ART_SOURCES.includes(a.source as ArtSource)) art.source = a.source as ArtSource;
+    if (a.style !== undefined) art.style = normalizeStyle(a.style);
+    if (a.fit === 'cover' || a.fit === 'contain') art.fit = a.fit;
+    if (typeof a.clock === 'boolean') art.clock = a.clock;
+    if (typeof a.allScreens === 'boolean') art.allScreens = a.allScreens;
+    out.art = art;
   }
   if (layer === 'tablet') for (const k of HOUSE_ONLY) delete out[k];
   return out;
@@ -132,6 +134,7 @@ export function effective(yaml: Partial<DashConfig> | undefined, house: Stored, 
       out[k] = (k === 'night' || k === 'art') && out[k] && typeof out[k] === 'object' ? { ...(out[k] as object), ...v } : v;
     }
   }
+  if (out.art) out.art = { ...ART_DEFAULTS, ...(out.art as object) };
   return out as Partial<DashConfig> & { art?: ArtCfg };
 }
 

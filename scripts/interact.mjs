@@ -1067,12 +1067,15 @@ for (const qs of ['?sun=up&user=kiosk&sidebar=hidden', '?sun=up&user=kiosk&sideb
 }
 {
   const { page } = await open('?sun=up&oldloader=1');
-  const chip = panel(page).locator('.chip', { hasText: 'Re-run the installer' });
+  // On a busy day the hint may sit behind "+N more": open that first (the date isn't frozen here).
+  const chip = panel(page).locator('.chip:not(.smore)', { hasText: 'Re-run the installer' });
+  if (!(await chip.count()) && await panel(page).locator('.strip .smore').count()) { await panel(page).locator('.strip .smore').click(); await page.waitForTimeout(300); }
   check('Old loader: admins see the reinstall hint', await chip.count() === 1);
   await chip.click(); await page.waitForTimeout(200);
   check('Old loader: tap hides it', await chip.count() === 0);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForTimeout(400);
-  check('Old loader: stays hidden after a reload', await panel(page).locator('.chip', { hasText: 'Re-run the installer' }).count() === 0);
+  check('Old loader: stays hidden after a reload', await page.evaluate(() => window.dash.el.stripItems().every((a) => !/Re-run the installer/.test(a.title + (a.detail ?? '')))));
   await page.close();
   const k = await open('?sun=up&oldloader=1&user=kiosk');
   check('Old loader: no hint for non-admins', await panel(k.page).locator('.chip', { hasText: 'Re-run the installer' }).count() === 0);
@@ -1345,6 +1348,11 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
   await page.evaluate(() => { const all = JSON.parse(localStorage.getItem('mock-system-data')); window.dash.sysSet('family-dash-settings', { ...all['family-dash-settings'], art: { ...all['family-dash-settings'].art, fit: 'cover' } }); });
   await page.waitForTimeout(400);
   check('Art fit: "Fill the screen" switches to cover', await fit() === 'cover');
+  // The tablet saved art settings before "fit" existed: the house's "Fill the screen" must still apply.
+  await page.evaluate(() => sessionStorage.setItem('mock-user-data', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('mock-user-data') ?? '{}'),
+    'family-dash-settings': { art: { enabled: true, idleMinutes: 10, rate: 'daily', source: 'auto', style: 'landscape', clock: true, allScreens: false } } })));
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+  check('Art fit: an older tablet layer doesn\'t undo the house\'s "Fill the screen"', await fit() === 'cover');
   await page.close();
 
   const a = await open('?sun=up', { width: 1280, height: 800 });

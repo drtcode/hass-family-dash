@@ -28,7 +28,7 @@ import {
 import { rain, type RainPer } from './rain';
 import { ART_KEY, choose, periodMs, provider, readPick, slotOf, type Pick, type Provider } from './art';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from './art-styles';
-import { ART_DEFAULTS, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
+import { ART_DEFAULTS, type ArtCfg, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import { styles } from './styles';
 import {
@@ -439,6 +439,11 @@ export class FamilyDashPanel extends LitElement {
     const patch: Stored = {};
     for (const k of keys) (patch as Record<string, unknown>)[k] = this.setDraft[k];
     const sys = mode === 'house';
+    if (!sys && patch.art) {
+      // The tablet keeps only what differs from the house, so later house changes (say, the picture fit) still reach it.
+      const house = { ...ART_DEFAULTS, ...(effective(this.panel?.config as Partial<DashConfig> | undefined, this.houseLayer, {}).art ?? {}) };
+      patch.art = Object.fromEntries(Object.entries(patch.art).filter(([k, v]) => house[k as keyof ArtCfg] !== v)) as Partial<ArtCfg>;
+    }
     this.setMsgAt = keys[0];
     try {
       const got = await h.callWS<{ value?: unknown } | null>({ type: sys ? 'frontend/get_system_data' : 'frontend/get_user_data', key: SETTINGS_KEY });
@@ -1630,7 +1635,7 @@ export class FamilyDashPanel extends LitElement {
     const hourSel = (v: number, set: (n: number) => void) => html`<select ?disabled=${ro} @change=${(e: Event) => set(num(e))}>
       ${hours.map((n) => html`<option value=${n} ?selected=${n === v}>${String(n).padStart(2, '0')}:00</option>`)}</select>`;
     const hex = (c?: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
-    const night = d.night!, art = d.art!;
+    const night = d.night!, art: ArtCfg = { ...ART_DEFAULTS, ...d.art };
 
     const note = mode === 'house' ? (this.sysOk ? 'Changes apply to every screen at once.' : '')
       : mode === 'tablet' ? 'Saved for this tablet login. Edit from your phone to apply everywhere.'
