@@ -442,7 +442,7 @@ export class FamilyDashPanel extends LitElement {
     if (!sys && patch.art) {
       // The tablet keeps only what differs from the house, so later house changes (say, the picture fit) still reach it.
       const house = { ...ART_DEFAULTS, ...(effective(this.panel?.config as Partial<DashConfig> | undefined, this.houseLayer, {}).art ?? {}) };
-      patch.art = Object.fromEntries(Object.entries(patch.art).filter(([k, v]) => house[k as keyof ArtCfg] !== v)) as Partial<ArtCfg>;
+      patch.art = { ...Object.fromEntries(Object.entries(patch.art).filter(([k, v]) => house[k as keyof ArtCfg] !== v)), diff: true };
     }
     this.setMsgAt = keys[0];
     try {
@@ -1036,7 +1036,7 @@ export class FamilyDashPanel extends LitElement {
     const drift = this.now.getMinutes() % 6;
     return html`<div class="artmode" role="dialog" aria-label="Art. Tap to wake." style="--dx:${drift * 3}px;--dy:${drift * 2}px">
       ${pick ? html`<img class="painting ${a.fit === 'cover' ? 'cover' : ''}" src=${pick.url} alt=${pick.title}>
-        <div class="artcap"><b>${pick.title}</b>${pick.artist ? html` · ${pick.artist}` : nothing}<small>${pick.credit}</small></div>` : nothing}
+        ${a.details === false ? nothing : html`<div class="artcap"><b>${pick.title}</b>${pick.artist ? html` · ${pick.artist}` : nothing}<small>${pick.credit}</small></div>`}` : nothing}
       ${a.clock || !pick ? html`<div class="artclock num ${pick ? '' : 'big'}">${c.time}<small>${c.ampm}</small></div>` : nothing}
       ${!pick ? html`<div class="artwhy">Art mode: ${this.artWhy || 'loading a painting…'}</div>` : nothing}
     </div>`;
@@ -1701,6 +1701,7 @@ export class FamilyDashPanel extends LitElement {
           <option value="contain" ?selected=${(art.fit ?? 'contain') === 'contain'}>Show the whole picture</option>
           <option value="cover" ?selected=${art.fit === 'cover'}>Fill the screen (may crop)</option></select></label>
         <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.clock} @change=${(e: Event) => upd({ art: { ...art, clock: (e.target as HTMLInputElement).checked } })}><span>Small clock in the corner</span></label>
+        <label class="fld chk"><input class="artdetails" type="checkbox" ?disabled=${ro} .checked=${art.details} @change=${(e: Event) => upd({ art: { ...art, details: (e.target as HTMLInputElement).checked } })}><span>Show art details <small>(title, artist, museum)</small></span></label>
       </div>
       ${save(['art'])}
 

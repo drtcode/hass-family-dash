@@ -149,7 +149,7 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
 | `adults` | the people above who have an HA user, except kid-safe users | who can unlock with a PIN (`person.*` ids) |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
-| `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscapes", "fit": "contain", "clock": true, "allScreens": false }` (`style`: a preset id such as `landscapes`, `japanese-prints`, `winter`, or `surprise`, or `custom:your words`; `fit`: `contain` or `cover`; `rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |
+| `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscapes", "fit": "contain", "clock": true, "details": true, "allScreens": false }` (`style`: a preset id such as `landscapes`, `japanese-prints`, `winter`, or `surprise`, or `custom:your words`; `fit`: `contain` or `cover`; `rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
 | `scenes`, `climate`, `cameras`, `media`, `leaks` | all, ordered by floor and room | which ones, in order |

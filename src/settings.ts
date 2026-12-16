@@ -21,10 +21,12 @@ export interface ArtCfg {
   /** A preset id, 'surprise', or 'custom:<text>' (art-styles.ts). */
   style: string;
   /** 'contain': the whole picture (default); 'cover': fill the screen, may crop. */
-  fit: ArtFit; clock: boolean; allScreens: boolean;
+  fit: ArtFit; clock: boolean;
+  /** The painting's title, artist and museum along the bottom. */
+  details: boolean; allScreens: boolean;
 }
 export type ArtFit = 'contain' | 'cover';
-export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'auto', style: DEFAULT_STYLE, fit: 'contain', clock: true, allScreens: false };
+export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'auto', style: DEFAULT_STYLE, fit: 'contain', clock: true, details: true, allScreens: false };
 
 /** What the ⚙ sheet can store. */
 export interface Stored {
@@ -37,7 +39,8 @@ export interface Stored {
   people?: PersonCfg[];
   names?: Record<string, string>;
   hide?: string[];
-  art?: Partial<ArtCfg>;
+  /** Tablet layer: `diff` marks a save that holds only what differs from the house (v0.15.2+). */
+  art?: Partial<ArtCfg> & { diff?: true };
 }
 
 /** House-only keys: the tablet layer can't change how long adult mode lasts. */
@@ -106,11 +109,13 @@ export function validate(raw: unknown, layer: Layer): Stored {
   }
   if (Array.isArray(r.hide)) out.hide = r.hide.slice(0, 500).filter((h): h is string => typeof h === 'string' && KEYLIKE.test(h));
   const a = r.art as Record<string, unknown> | undefined;
-  if (a && typeof a === 'object' && !Array.isArray(a)) {
+  // A tablet art layer saved before v0.15.2 is a full copy of every art setting (not just the tablet's own
+  // changes), so it would silently override every later house change: ignore it.
+  if (a && typeof a === 'object' && !Array.isArray(a) && (layer !== 'tablet' || a.diff === true)) {
     const rate: ArtRate | undefined = a.rate === 'hourly' || a.rate === 'daily' || a.rate === 'weekly' ? a.rate : int(a.rate, 1, 720);
     // Only the keys this layer actually holds: a missing key must let the layer below show through
     // (a tablet that saved art before "fit" existed must not force "whole picture" over the house's choice).
-    const art: Partial<ArtCfg> = {};
+    const art: Partial<ArtCfg> & { diff?: true } = layer === 'tablet' ? { diff: true } : {};
     if (typeof a.enabled === 'boolean') art.enabled = a.enabled;
     const idle = int(a.idleMinutes, 1, 240); if (idle !== undefined) art.idleMinutes = idle;
     if (rate !== undefined) art.rate = rate;
@@ -118,6 +123,7 @@ export function validate(raw: unknown, layer: Layer): Stored {
     if (a.style !== undefined) art.style = normalizeStyle(a.style);
     if (a.fit === 'cover' || a.fit === 'contain') art.fit = a.fit;
     if (typeof a.clock === 'boolean') art.clock = a.clock;
+    if (typeof a.details === 'boolean') art.details = a.details;
     if (typeof a.allScreens === 'boolean') art.allScreens = a.allScreens;
     out.art = art;
   }
@@ -134,7 +140,7 @@ export function effective(yaml: Partial<DashConfig> | undefined, house: Stored, 
       out[k] = (k === 'night' || k === 'art') && out[k] && typeof out[k] === 'object' ? { ...(out[k] as object), ...v } : v;
     }
   }
-  if (out.art) out.art = { ...ART_DEFAULTS, ...(out.art as object) };
+  if (out.art) { const { diff: _, ...art } = out.art as Record<string, unknown>; out.art = { ...ART_DEFAULTS, ...art }; }
   return out as Partial<DashConfig> & { art?: ArtCfg };
 }
 

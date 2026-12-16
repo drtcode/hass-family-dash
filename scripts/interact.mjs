@@ -1353,6 +1353,11 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     'family-dash-settings': { art: { enabled: true, idleMinutes: 10, rate: 'daily', source: 'auto', style: 'landscape', clock: true, allScreens: false } } })));
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForTimeout(800);
   check('Art fit: an older tablet layer doesn\'t undo the house\'s "Fill the screen"', await fit() === 'cover');
+  check('Art: clock and details show by default', await p.locator('.artmode .artclock').count() === 1 && await p.locator('.artmode .artcap').count() === 1);
+  await page.evaluate(() => { const all = JSON.parse(localStorage.getItem('mock-system-data')); window.dash.sysSet('family-dash-settings', { ...all['family-dash-settings'], art: { ...all['family-dash-settings'].art, clock: false, details: false } }); });
+  await page.waitForTimeout(400);
+  check('Art: "Small clock" off hides the clock, despite an older tablet layer', await p.locator('.artmode .artclock').count() === 0);
+  check('Art: "Show art details" off hides the title and credits', await p.locator('.artmode .artcap').count() === 0 && await p.locator('.artmode img.painting').count() === 1);
   await page.close();
 
   const a = await open('?sun=up', { width: 1280, height: 800 });
@@ -1376,6 +1381,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
   await sel.selectOption('surprise');
   await ap.locator('dash-modal h3.sh', { hasText: 'Art mode' }).locator('xpath=following-sibling::div[contains(@class,"setsave")][1]//button').click();
   await a.page.waitForTimeout(500);
+  check('Art settings: a "Show art details" checkbox', await ap.locator('dash-modal input.artdetails').count() === 1 && await ap.locator('dash-modal input.artdetails').isChecked());
   check('Art style: Surprise me saves', (await a.page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data'))['family-dash-settings'].art.style)) === 'surprise');
   await a.page.close();
 }

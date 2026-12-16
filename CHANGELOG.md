@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.15.2
+- Fixed: **Small clock in the corner** (and other art settings) changed from a phone didn't apply on a tablet that had saved art settings in adult mode before. Those older tablet copies held every art setting, so they're now ignored; the tablet follows the house settings again, and its future saves keep only its own changes.
+- New: **Show art details** (Settings → Art mode): turn off the painting's title, artist and museum along the bottom.
+
 ## v0.15.1
 - Fixed: art settings a tablet saved before v0.15 (Settings in adult mode) overrode the house's choices, so **Fill the screen** set from a phone didn't apply. A saved layer now keeps only the settings it actually set, and a tablet saves only what differs from the house.
 

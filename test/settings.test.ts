@@ -50,7 +50,14 @@ test('validate: art keeps only valid keys it holds (effective fills the defaults
   const house = validate({ art: { ...ART_DEFAULTS, enabled: true, fit: 'cover' } }, 'house');
   const oldTablet = validate({ art: { enabled: true, idleMinutes: 10, rate: 'daily', source: 'auto', style: 'landscape', clock: true, allScreens: false } }, 'tablet');
   assert.equal(effective(undefined, house, oldTablet).art!.fit, 'cover');
-  assert.equal(effective(undefined, house, validate({ art: { fit: 'contain' } }, 'tablet')).art!.fit, 'contain'); // a real tablet override still wins
+  assert.equal(effective(undefined, validate({ art: { clock: false } }, 'house'), oldTablet).art!.clock, false); // old full copies are ignored
+  assert.equal(oldTablet.art, undefined);
+  const newTablet = validate({ art: { fit: 'contain', diff: true } }, 'tablet');
+  assert.deepEqual(newTablet.art, { diff: true, fit: 'contain' });
+  assert.equal(effective(undefined, house, newTablet).art!.fit, 'contain'); // a real tablet override still wins
+  assert.equal('diff' in effective(undefined, house, newTablet).art!, false);
+  assert.equal(effective(undefined, validate({ art: { details: false } }, 'house'), {}).art!.details, false);
+  assert.equal(ART_DEFAULTS.details, true);
   assert.equal(ART_DEFAULTS.source, 'auto');
 });
 
