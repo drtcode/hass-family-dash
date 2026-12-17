@@ -85,6 +85,8 @@ const shots = [
   ['tablet-real-sheet-thermostat', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden`, 'thermostat'],
   ['phone-sheet-thermostat', 390, 844, `?now=${morning}&sun=up&user=kiosk`, 'thermostat'],
   ['tablet-real-dimming', 1097, 617, `?now=${evening}&sun=down&sidebar=hidden`, 'dimming'],
+  ['tablet-real-security-water', 1097, 617, `?now=${morning}&sun=up&view=security`],
+  ['phone-security-water', 390, 844, `?now=${morning}&sun=up&view=security`],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
 ];
 

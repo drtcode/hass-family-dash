@@ -114,7 +114,7 @@ export interface AlertVM {
   appliance?: string;
 }
 
-export function alerts(h: Hass, now: Date, events: CalEvent[]): AlertVM[] {
+export function alerts(h: Hass, now: Date, events: CalEvent[], hiddenCalendars: Set<string> = new Set()): AlertVM[] {
   const tz = h.config.time_zone;
   const out: AlertVM[] = [];
   const H = house(h);
@@ -160,7 +160,7 @@ export function alerts(h: Hass, now: Date, events: CalEvent[]): AlertVM[] {
   const chores = events.filter((ev) => {
     const cal = H.calendars.find((c) => c.entity === ev.calendar);
     const off = dayOffset(ev.start, now, tz);
-    return cal?.chore && (off === 0 || off === 1);
+    return cal?.chore && !hiddenCalendars.has(ev.calendar) && (off === 0 || off === 1);
   });
   if (chores.length) {
     const off = Math.min(...chores.map((ev) => dayOffset(ev.start, now, tz)));
@@ -463,6 +463,19 @@ export function reading(e: HassEntity): string {
     return `${v}${unit}`.replace(' %', '%');
   }
   return e.state.charAt(0).toUpperCase() + e.state.slice(1).replace(/_/g, ' ');
+}
+
+/** The battery % of the device an entity belongs to (a leak sensor's, say), or null. */
+export function deviceBattery(h: Hass, entity: string): number | null {
+  const reg = h.entities ?? {};
+  const dev = reg[entity]?.device_id;
+  if (!dev) return null;
+  for (const [id, r] of Object.entries(reg)) {
+    if (r.device_id !== dev || id === entity) continue;
+    const e = h.states[id];
+    if (e?.attributes.device_class === 'battery' && e.attributes.unit_of_measurement === '%' && Number.isFinite(Number(e.state))) return Math.round(Number(e.state));
+  }
+  return null;
 }
 
 /**

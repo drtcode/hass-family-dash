@@ -263,6 +263,10 @@ export const styles = css`
   .facts dd { margin: 0; font-weight: 600; }
   .ok { color: var(--muted); }
   .bad { color: var(--alert); }
+  .facts dd.off { color: var(--muted); font-weight: 500; }
+  .facts.leaks { grid-template-columns: minmax(0, 1fr); }
+  .facts .bat { color: var(--muted); font-weight: 500; font-size: 13px; margin-left: 8px; display: inline-flex; align-items: center; gap: 1px; }
+  .facts .bat .i { width: 15px; height: 15px; }
   .cams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   button.cam:disabled { cursor: default; }
   .cam { display: block; width: 100%; position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-sm); overflow: hidden; background: var(--well); }

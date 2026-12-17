@@ -22,7 +22,7 @@ import {
   setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord, type SetupWindow,
 } from './pin';
 import {
-  adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries, calendarsAvailable, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
+  adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries, calendarsAvailable, deviceBattery, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
   tidySummary, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
@@ -1151,7 +1151,7 @@ export class FamilyDashPanel extends LitElement {
     const c = clock(this.now, h.config.time_zone);
     const drift = this.now.getMinutes() % 6;
     return html`<div class="artmode ${this.artBump ? `bump${this.artBump % 2}` : ''}" role="dialog" aria-label="Art. Tap to wake. Swipe for another painting." style="--dx:${drift * 3}px;--dy:${drift * 2}px">
-      ${pick ? html`<img class="painting ${a.fit === 'cover' ? 'cover' : ''}" src=${pick.url} alt=${pick.title}>
+      ${pick ? html`<img referrerpolicy="no-referrer" class="painting ${a.fit === 'cover' ? 'cover' : ''}" src=${pick.url} alt=${pick.title}>
         ${a.details === false ? nothing : html`<div class="artcap"><b>${pick.title}</b>${pick.artist ? html` · ${pick.artist}` : nothing}<small>${pick.credit}</small></div>`}` : nothing}
       ${a.clock || !pick ? html`<div class="artclock num ${pick ? '' : 'big'}">${c.time}<small>${c.ampm}</small></div>` : nothing}
       ${!pick ? html`<div class="artwhy">Art mode: ${this.artWhy || 'loading a painting…'}</div>` : nothing}
@@ -1229,7 +1229,7 @@ export class FamilyDashPanel extends LitElement {
    */
   private stripItems(): AlertVM[] {
     const h = this.hass!;
-    const base = alerts(h, this.now, this.events);
+    const base = alerts(h, this.now, this.events, new Set(this.calHidden));
     const urgent = base.filter((a) => a.level === 'alert');
     // The appliances card on Now shows running and done; the strip keeps only appliance alerts.
     const appl = house(h).appliances.length ? [] : applianceChips(h, this.now).filter((c) => !urgent.some((u) => u.id === c.id));
@@ -1275,11 +1275,15 @@ export class FamilyDashPanel extends LitElement {
     </div>`;
   }
 
+  /** Calendars hidden in the Calendar view (this screen only) are hidden on Now and in the strip too. */
+  private shownCal = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
+  private get shownEvents(): CalEvent[] { return this.events.filter(this.shownCal); }
+
   private renderAgenda(): TemplateResult {
     const h = this.hass!;
     const tz = h.config.time_zone;
     const { offline } = calendarsAvailable(h);
-    const upcoming = this.events.filter((e) => e.end.getTime() > this.now.getTime() || dayOffset(e.start, this.now, tz) === 0);
+    const upcoming = this.shownEvents.filter((e) => e.end.getTime() > this.now.getTime() || dayOffset(e.start, this.now, tz) === 0);
     const max = this.phone ? 6 : 4;
     const allToday = upcoming.filter((e) => dayOffset(e.start, this.now, tz) <= 0);
     // Too many for the screen: drop what's already over first, then the latest.
@@ -1306,7 +1310,7 @@ export class FamilyDashPanel extends LitElement {
     let lastDay = '';
     return html`<section class="card agenda" aria-labelledby="ag">
       <div class="hd"><button class="hdlink" @click=${() => this.go('calendar')} aria-label="Today: open the calendar"><h2 id="ag">Today</h2>${icon(mdiChevronRight, 'i chev')}</button><span>${allToday.length ? `${allToday.length} on the calendar` : ''}</span></div>
-      ${todays.length ? todays.map(row) : html`<div class="empty"><b>Nothing on the calendar today</b><span>Enjoy the quiet.</span></div>`}
+      ${todays.length ? todays.map(row) : html`<div class="empty"><b>Nothing on the calendar today</b><span>${this.calHidden.length ? 'Some calendars are hidden.' : 'Enjoy the quiet.'}</span></div>`}
       ${moreToday ? html`<div class="day">${moreToday} more today</div>` : nothing}
       ${later.map((e) => {
         const label = dayLabel(e.start, this.now, tz);
@@ -1575,8 +1579,7 @@ export class FamilyDashPanel extends LitElement {
     const tz = h.config.time_zone;
     const today = dayKey(this.now, tz);
     const cals = house(h).calendars;
-    const shown = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
-    const list = (this.calEvents ?? []).filter(shown);
+    const list = (this.calEvents ?? []).filter(this.shownCal);
     const days = rangeDays(this.calRange, today, this.calMonth);
     /** Events on a day, including ones that started earlier and run into it (end is exclusive). */
     const onDay = (key: string) => list.filter((e) =>
@@ -2196,6 +2199,25 @@ export class FamilyDashPanel extends LitElement {
 `;
   }
 
+  /** Every leak sensor: Dry, Wet (red) or Offline, with its battery when the device has one. */
+  private renderWater(): TemplateResult | typeof nothing {
+    const h = this.hass!;
+    const leaks = house(h).leaks;
+    if (!leaks.length) return nothing;
+    const wet = leaks.filter((l) => h.states[l.entity]?.state === 'on').length;
+    return html`<section class="card water" aria-labelledby="wt">
+      <div class="hd"><h2 id="wt">Water</h2><span>${wet ? html`<b class="bad">${wet} wet</b>` : 'All dry'}</span></div>
+      <dl class="facts leaks">
+        ${leaks.map((l) => {
+          const e = h.states[l.entity];
+          const off = isUnavailable(e);
+          const b = deviceBattery(h, l.entity);
+          return html`<div><dt>${l.name}</dt><dd class=${off ? 'off' : e!.state === 'on' ? 'bad' : ''}>${off ? 'Offline' : e!.state === 'on' ? 'Wet' : 'Dry'}${b != null ? html` <small class="num bat" aria-label=${`battery ${b}%`}>${icon(mdiBatteryOutline)}${b}%</small>` : nothing}</dd></div>`;
+        })}
+      </dl>
+    </section>`;
+  }
+
   private renderSecurity(): TemplateResult {
     const h = this.hass!;
     const tz = h.config.time_zone;
@@ -2220,17 +2242,9 @@ export class FamilyDashPanel extends LitElement {
             <dl class="facts">
               <div><dt>Door</dt><dd class=${contact?.state === 'on' ? 'bad' : ''}>${contact ? (contact.state === 'on' ? 'Open' : 'Closed') : '–'}</dd></div>
               <div><dt>Lock battery</dt><dd class="num">${battery ? `${round(Number(battery.state))}%` : '–'}</dd></div>
-              ${H.leaks.map((l) => {
-                const e = h.states[l.entity];
-                return html`<div><dt>${l.name} water</dt><dd class=${e?.state === 'on' ? 'bad' : ''}>${isUnavailable(e) ? 'Offline' : e!.state === 'on' ? 'Wet' : 'Dry'}</dd></div>`;
-              })}
             </dl>
-          </section>` : html`<section class="card"><dl class="facts">
-              ${H.leaks.map((l) => {
-                const e = h.states[l.entity];
-                return html`<div><dt>${l.name} water</dt><dd class=${e?.state === 'on' ? 'bad' : ''}>${isUnavailable(e) ? 'Offline' : e!.state === 'on' ? 'Wet' : 'Dry'}</dd></div>`;
-              })}
-            </dl></section>`}
+          </section>` : nothing}
+          ${this.renderWater()}
         </div>
         <section class="card" aria-labelledby="cm">
           <div class="hd"><h2 id="cm">Cameras</h2><span>${icon(mdiCctv, 'i')}</span></div>

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.17.0
+- **Hidden calendars stay hidden on Now:** a calendar you turn off in the Calendar view is also left out of Today on Now and the count, and its chore reminders ("Garbage tomorrow") don't show in the strip. This applies to that screen only, as before. With nothing left today, Now says "Some calendars are hidden."
+- **Water card** (Security): every leak sensor with Dry, Wet (red) or Offline, and the sensor's battery when it has one. The door card keeps just the lock, the door and the lock battery. A wet sensor still raises an alert in the strip.
+- Art images no longer tell the museum which address the dashboard runs on (no referrer).
+
 ## v0.16.0
 - **Swipe between sections:** swipe left for the next section on the rail, right for the one before (Now → Rooms → Climate…). It stops at the ends. Swipes on a light still dim it, and swipes inside a sheet, a text field or a sideways list are left alone. Touch and pen only; up and down still scroll. A short slide shows where you went (none with reduced motion). Phones too.
 - **Art: swipe for another painting.** Swipe left for a new one from the same period's choices (no new museum search), right to go back to the one before. A swipe doesn't wake the screen or reset its idle time; a tap still wakes. Paintings you swiped through are kept for this session only; the next scheduled painting still comes at its time. On the Night clock a swipe does nothing.
