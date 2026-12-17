@@ -1,6 +1,6 @@
-// TV & Movies: Sonarr and Radarr through fixed Home Assistant rest_commands (deploy/family_dash_sonarr.yaml,
-// deploy/family_dash_radarr.yaml). The keys stay in HA's secrets.yaml; the browser only ever names a command
-// and passes whole-number ids. Pure parts (shaping, status, sorting) plus the one call helper.
+// TV & Movies: Sonarr and Radarr through fixed Home Assistant rest_commands (deploy/family_dash_arr.yaml, added
+// by `install.sh --arr`). The keys stay in HA's secrets.yaml; the addresses are two input_text helpers an admin
+// sets in Settings. The browser only ever names a command and passes whole-number ids.
 
 import type { Hass } from './types.ts';
 
@@ -9,6 +9,8 @@ export type ArrTab = 'tv' | 'mv';
 
 /** The rest_commands this dashboard calls (all fixed paths; the YAML has no free-form URL or body). */
 export const ARR = {
+  sStatus: 'family_dash_sonarr_status',
+  mStatus: 'family_dash_radarr_status',
   series: 'family_dash_sonarr_series',
   episodes: 'family_dash_sonarr_episodes',
   sQueue: 'family_dash_sonarr_queue',
@@ -25,10 +27,38 @@ export const ARR = {
 } as const;
 export type ArrCmd = (typeof ARR)[keyof typeof ARR];
 
-/** Which tabs this house has: a tab shows only when its commands are installed. */
-export function arrTabs(h: Hass): { tv: boolean; mv: boolean } {
+/** The helpers holding each app's address (set in Settings → Movies & TV). */
+export const ARR_URL: Record<ArrApp, string> = { sonarr: 'input_text.family_dash_sonarr_url', radarr: 'input_text.family_dash_radarr_url' };
+
+/** http(s)://host[:port][/path], without a trailing slash; null for anything else (the YAML template agrees). */
+export function arrUrl(raw: string | undefined | null): string | null {
+  const u = String(raw ?? '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/(?![.]+(\/|$))[A-Za-z0-9._~-]+)*$/.test(u) ? u : null;
+}
+
+/** Per app: not installed (no package), no address yet, or ready. */
+export type ArrSetup = 'missing' | 'noaddress' | 'ready';
+export function arrSetup(h: Hass): Record<ArrApp, ArrSetup> {
   const rc = h.services?.rest_command ?? {};
-  return { tv: ARR.series in rc, mv: ARR.movies in rc };
+  const one = (app: ArrApp, cmd: string): ArrSetup => (!(cmd in rc) ? 'missing' : arrUrl(h.states[ARR_URL[app]]?.state) ? 'ready' : 'noaddress');
+  return { sonarr: one('sonarr', ARR.series), radarr: one('radarr', ARR.movies) };
+}
+
+/** Which tabs this house has: ready, or (admins) installed with no address yet, to say where to set it. */
+export function arrTabs(h: Hass, admin = false): { tv: boolean; mv: boolean } {
+  const s = arrSetup(h);
+  const show = (x: ArrSetup) => x === 'ready' || (admin && x === 'noaddress');
+  return { tv: show(s.sonarr), mv: show(s.radarr) };
+}
+
+/** The Test button's answer. */
+export async function arrStatus(h: Hass, app: ArrApp): Promise<string> {
+  try {
+    const r = await arrCall<{ version?: string }>(h, app === 'sonarr' ? ARR.sStatus : ARR.mStatus);
+    return `Connected ✓${r?.version ? ` (v${String(r.version).split('.').slice(0, 2).join('.')})` : ''}`;
+  } catch (e) {
+    return /\b401\b/.test(String((e as Error)?.message)) ? 'Key wrong (401)' : 'Can’t reach';
+  }
 }
 
 /** Ids these commands take; every one must be a whole number above 0. */

@@ -12,8 +12,15 @@
 #   4. Asks HA to install the newest release you signed. HA verifies the signature itself and
 #      installs nothing if it doesn't match.
 # Safe to run again: it never overwrites your panel package (house settings), and it never downgrades.
+#
+# Optional, once: TV & Movies (Sonarr, Radarr). Same command with --arr first:
+#   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/TAG/install.sh | bash -s -- --arr OWNER/REPO PUBKEY TAG
+# It adds packages/family_dash_arr.yaml and its configuration.yaml line, adds placeholder API keys to secrets.yaml
+# if they're missing (put your real keys there), checks the config and restarts. Run it again to update that file.
 set -euo pipefail
 
+ARR=0
+if [ "${1:-}" = "--arr" ]; then ARR=1; shift; fi
 REPO="${1:-}"; PUBKEY="${2:-}"; REF="${3:-main}"
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "Usage: install.sh OWNER/REPO PUBKEY [COMMIT]"; exit 2; }
 [[ "$PUBKEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "PUBKEY doesn't look like a public key (44 characters ending in =)."; exit 2; }
@@ -32,6 +39,59 @@ fi
 
 say() { printf '\n==> %s\n' "$*"; }
 fetch() { curl -fsSL --retry 2 "$@"; }
+HA="${FAMILY_DASH_HA:-ha}"
+
+if [ "$ARR" = 1 ]; then
+  command -v "$HA" >/dev/null || { echo "The 'ha' command isn't available. Run this in the Terminal & SSH add-on."; exit 2; }
+  CY="$CONFIG/configuration.yaml"; SEC="$CONFIG/secrets.yaml"; PKG="$CONFIG/packages/family_dash_arr.yaml"
+  folder() { grep -Eq '^[[:space:]]+packages:[[:space:]]*!include_dir_named[[:space:]]+packages' "$CY"; }
+  named() { grep -Eq "^[[:space:]]+$1:[[:space:]]*!include[[:space:]]+packages/$1\.yaml" "$CY"; }
+  say "TV & Movies: adding packages/family_dash_arr.yaml"
+  mkdir -p "$CONFIG/packages"
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+  fetch -o "$tmp/arr.yaml" "$RAW/deploy/family_dash_arr.yaml"
+  grep -q '^rest_command:' "$tmp/arr.yaml" || { echo "Couldn't download the TV & Movies package."; exit 4; }
+  cp "$CY" "$tmp/configuration.yaml"; [ -f "$SEC" ] && cp "$SEC" "$tmp/secrets.yaml"
+  had_pkg=0; [ -f "$PKG" ] && { had_pkg=1; cp "$PKG" "$tmp/old_arr.yaml"; }
+  undo() {
+    cp "$tmp/configuration.yaml" "$CY"
+    if [ -f "$tmp/secrets.yaml" ]; then cp "$tmp/secrets.yaml" "$SEC"; else rm -f "$SEC"; fi
+    if [ "$had_pkg" = 1 ]; then cp "$tmp/old_arr.yaml" "$PKG"; else rm -f "$PKG"; fi
+  }
+  cp "$tmp/arr.yaml" "$PKG"
+  if ! folder && ! named family_dash_arr; then
+    if named family_dash_updater; then
+      # Same indentation as the updater's line, right after it.
+      sed -i -E 's#^([[:space:]]+)family_dash_updater:([[:space:]]*!include[[:space:]]+packages/family_dash_updater\.yaml.*)$#&\n\1family_dash_arr: !include packages/family_dash_arr.yaml#' "$CY"
+      named family_dash_arr || { undo; echo "Couldn't add the line to configuration.yaml."; exit 5; }
+      echo "Added family_dash_arr to configuration.yaml."
+    else
+      undo
+      cat <<'MSG'
+
+One manual step: add this under `homeassistant: packages:` in configuration.yaml, then run this again:
+
+    family_dash_arr: !include packages/family_dash_arr.yaml
+MSG
+      exit 5
+    fi
+  fi
+  added=""
+  for k in sonarr_api_key radarr_api_key; do
+    if ! grep -Eq "^$k:" "$SEC" 2>/dev/null; then
+      printf '\n# Family dashboard (TV & Movies): replace with the key from the app (Settings → General → API Key).\n%s: "paste-your-key-here"\n' "$k" >> "$SEC"
+      added="$added $k"
+    fi
+  done
+  say "Checking the configuration"
+  "$HA" core check || { undo; echo "Home Assistant reports a configuration problem (shown above). Nothing was changed."; exit 6; }
+  say "Restarting Home Assistant (about a minute)"
+  "$HA" core restart || { echo "The restart didn't complete. Check Settings → System → Logs."; exit 7; }
+  say "Done."
+  [ -n "$added" ] && echo "Put your real API keys in secrets.yaml (placeholders added for:$added), then restart HA once more."
+  echo "Then, signed in as an admin: Home → Settings → Movies & TV → enter the Sonarr/Radarr addresses → Test."
+  exit 0
+fi
 
 say "Newest signed release of $REPO"
 latest="$(fetch -H 'Accept: application/vnd.github+json' "$API/releases/latest")" || { echo "No release found. Push a version tag first (DEPLOY.md)."; exit 3; }
@@ -95,7 +155,6 @@ fi
 
 # The add-on's `ha` command talks to the Supervisor, which the add-on is allowed to use.
 # (Calling Home Assistant's own API needs extra permission most add-ons don't have.)
-HA="${FAMILY_DASH_HA:-ha}"
 command -v "$HA" >/dev/null || { echo "The 'ha' command isn't available. Run this in the Terminal & SSH add-on."; exit 2; }
 
 say "Checking the configuration"

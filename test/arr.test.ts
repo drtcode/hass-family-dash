@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ARR, arrCall, arrMessage, arrTabs, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
+import { ARR, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -8,10 +8,29 @@ const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, un
   async callService(...a: unknown[]) { calls.push(a); return reply; }, callApi: async () => null, callWS: async () => null,
 }) as any;
 
-test('tabs show only when their commands are installed', () => {
-  assert.deepEqual(arrTabs(hass(null, [], {})), { tv: false, mv: false });
-  assert.deepEqual(arrTabs(hass(null, [], { [ARR.series]: {} })), { tv: true, mv: false });
-  assert.deepEqual(arrTabs(hass(null, [], { [ARR.movies]: {}, [ARR.series]: {} })), { tv: true, mv: true });
+test('setup: installed + a valid address = a tab; admins also see an installed one with no address', () => {
+  const h = hass(null, [], { [ARR.series]: {}, [ARR.movies]: {} });
+  assert.deepEqual(arrSetup(hass(null, [], {})), { sonarr: 'missing', radarr: 'missing' });
+  assert.deepEqual(arrSetup(h), { sonarr: 'noaddress', radarr: 'noaddress' });
+  assert.deepEqual(arrTabs(h), { tv: false, mv: false });
+  assert.deepEqual(arrTabs(h, true), { tv: true, mv: true });
+  h.states['input_text.family_dash_sonarr_url'] = { state: 'http://nas.local:8989/' };
+  h.states['input_text.family_dash_radarr_url'] = { state: 'ftp://nas' };
+  assert.deepEqual(arrSetup(h), { sonarr: 'ready', radarr: 'noaddress' });
+  assert.deepEqual(arrTabs(h), { tv: true, mv: false });
+});
+
+test('addresses: http(s)://host[:port][/path] only, trailing slash dropped', () => {
+  assert.equal(arrUrl(' http://nas.local:8989/ '), 'http://nas.local:8989');
+  assert.equal(arrUrl('https://media.example/sonarr'), 'https://media.example/sonarr');
+  assert.equal(arrUrl('http://10.0.0.5:7878'), 'http://10.0.0.5:7878');
+  for (const bad of ['', 'nas:8989', 'ftp://nas', 'javascript:alert(1)', 'http://user@nas', 'http://nas/../x', 'http://nas:8989?x=1', 'http://nas/#a', 'http://nas:123456', 'http://n as']) assert.equal(arrUrl(bad), null, bad);
+});
+
+test('Test: Connected with the version, Key wrong, Can’t reach', async () => {
+  assert.equal(await arrStatus(hass({ response: { status: 200, content: { version: '4.0.11.2680' } } }), 'sonarr'), 'Connected ✓ (v4.0)');
+  assert.equal(await arrStatus(hass({ response: { status: 401, content: '' } }), 'radarr'), 'Key wrong (401)');
+  assert.equal(await arrStatus(hass({ response: { status: 502 } }), 'radarr'), 'Can’t reach');
 });
 
 test('calls: a rest_command with return_response; ids must be whole numbers above 0 (never sent otherwise)', async () => {
@@ -35,9 +54,10 @@ test('errors: 401 says the key is wrong; other failures say unreachable', async 
 });
 
 test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only from secrets, no delete', () => {
-  const s = readFileSync('deploy/family_dash_sonarr.yaml', 'utf8');
-  const r = readFileSync('deploy/family_dash_radarr.yaml', 'utf8');
-  for (const y of [s, r]) {
+  const y0 = readFileSync('deploy/family_dash_arr.yaml', 'utf8');
+  const s = y0.split('\n').filter((l, i, a) => !/radarr/.test(l) || /^#/.test(l)).join('\n');
+  const r = y0;
+  for (const y of [y0]) {
     assert.ok(!/delete/i.test(y.replace(/^#.*$/gm, '')));
     assert.ok(!/api[_-]?key\s*[:=]\s*[^!\s]/i.test(y.replace(/^#.*$/gm, '').replace(/X-Api-Key: !secret \w+/g, '')));
     for (const m of y.matchAll(/payload: '(.*)'/g)) assert.ok(!/\{\{(?![^}]*\|\s*(int|map\("int"\)))/.test(m[1]) || /map\("int"\)/.test(m[1]), m[1]);
@@ -46,7 +66,10 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
   assert.match(s, /wanted\/missing\?pageSize=500&includeSeries=true/);
   assert.match(r, /queue\?pageSize=500&includeMovie=true/);
   assert.match(s, /seriesId=\{\{ series_id \| int\(0\) \}\}/);
-  for (const c of Object.values(ARR)) assert.ok((c.includes('sonarr') ? s : r).includes(`  ${c}:`), c);
+  for (const c of Object.values(ARR)) assert.ok(y0.includes(`  ${c}:`), c);
+  // every URL is built from the validated helper, never a free-form value
+  for (const m of y0.matchAll(/url: "(.*)"/g)) assert.match(m[1], /^\{% set u = states\('input_text\.family_dash_(sonarr|radarr)_url'\)[^%]*%\}\{\{ u if u is match\('[^']+'\) else 'invalid:' \}\}\/api\/v3\//, m[1]);
+  assert.doesNotMatch(y0, /initial:/); // the address is kept across restarts
 });
 
 test('posters: https only, TMDB originals shrunk; placeholder otherwise', () => {

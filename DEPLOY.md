@@ -11,7 +11,7 @@ An install is these files under `/config`:
 |---|---|
 | `www/family-dash/dash.js`, `loader.js` | The dashboard |
 | `packages/family_dash.yaml` | The panel and your house settings |
-| `packages/family_dash_sonarr.yaml`, `packages/family_dash_radarr.yaml` (optional) | TV & Movies: fixed calls to Sonarr and Radarr (§3b) |
+| `packages/family_dash_arr.yaml` (optional) | TV & Movies: fixed calls to Sonarr and Radarr, and their address helpers (§3b) |
 | `packages/family_dash_updater.yaml` + `family_dash/update.py` | Signed updates: a sensor that watches GitHub, and the action that installs a release after checking its signature |
 
 ## 1. Install from GitHub (one command)
@@ -107,36 +107,37 @@ from before v0.10.0 need the new `loader.js` once: re-run the installer, or copy
 Media gets **TV** and **Movies** tabs when Home Assistant can talk to Sonarr and/or Radarr. They show posters, what's
 missing, what's downloading, and **Find missing**. Set up either one, or both.
 
-**How it works.** Each app gets a small package of fixed `rest_command`s (`deploy/family_dash_sonarr.yaml`,
-`deploy/family_dash_radarr.yaml`). They only read and start searches: there is no delete and no free-form path, and
-ids are whole numbers. The API key stays in HA's `secrets.yaml`, and the browser never sees it.
+**How it works.** One small package, `packages/family_dash_arr.yaml`, holds fixed `rest_command`s. They only read and
+start searches: there is no delete and no free-form path, and ids are whole numbers. The addresses live in two
+helpers (`input_text.family_dash_sonarr_url`, `…_radarr_url`) that you set from the dashboard; HA checks each one is a
+plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's `secrets.yaml`: the dashboard has no
+key field, and the browser never sees them.
 
-1. **Keys.** In Sonarr (and Radarr): Settings → General → **API Key**. Add them to `/config/secrets.yaml` yourself,
-   never in a chat or the repo:
-   ```yaml
-   sonarr_api_key: paste-the-sonarr-key
-   radarr_api_key: paste-the-radarr-key
-   ```
-2. **The packages.** In the Terminal & SSH add-on, fill in the address HA uses to reach each app. Use the
-   release you're on in the URL, e.g. `v0.18.0`:
+1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--arr` first. Settings → Movies & TV
+   shows this exact line with your repo, key and version filled in, ready to copy:
    ```bash
-   V=v0.18.0
-   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/$V/deploy/family_dash_sonarr.yaml \
-     | sed 's#__SONARR_URL__#http://YOUR-SONARR-HOST:8989#' > /config/packages/family_dash_sonarr.yaml
-   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/$V/deploy/family_dash_radarr.yaml \
-     | sed 's#__RADARR_URL__#http://YOUR-RADARR-HOST:7878#' > /config/packages/family_dash_radarr.yaml
+   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/TAG/install.sh | bash -s -- --arr OWNER/REPO PUBKEY TAG
    ```
-   No trailing slash. If Sonarr runs under a URL base (e.g. `/sonarr`), include it.
-3. **configuration.yaml:** add the ones you installed under `homeassistant: packages:`:
+   It backs up `configuration.yaml` and `secrets.yaml`, adds the package and its line under `packages:`, adds
+   placeholder keys, runs `ha core check` (and puts everything back if that fails), then restarts HA.
+2. **Keys.** In Sonarr (and Radarr): Settings → General → **API Key**. Paste them into `/config/secrets.yaml`
+   yourself, over the placeholders, never in a chat or the repo:
    ```yaml
-       family_dash_sonarr: !include packages/family_dash_sonarr.yaml
-       family_dash_radarr: !include packages/family_dash_radarr.yaml
+   sonarr_api_key: "paste-the-sonarr-key"
+   radarr_api_key: "paste-the-radarr-key"
    ```
-4. Run `ha core check`, then `ha core restart`. The tabs appear on the next load of the dashboard.
+   Then restart HA (`ha core restart`). Secrets are read at startup.
+3. **Addresses.** Signed in as an admin: Settings → **Movies & TV**. Enter the address HA uses to reach each app,
+   e.g. `http://192.0.2.10:8989` (include a URL base like `/sonarr` if it has one), tap **Save**, then **Test**:
+   **Connected ✓ (v4.0)**, **Key wrong (401)** or **Can't reach**.
+
+The package isn't delivered by the dashboard's signed updates. If a future release changes it, the changelog says so:
+run the same `--arr` line again with the new version.
 
 **If something's off**
-- **"Sonarr key is wrong (see DEPLOY)":** the key in `secrets.yaml` doesn't match the app. Copy it again and restart HA.
-- **"Couldn't reach Sonarr":** check the URL in `/config/packages/family_dash_sonarr.yaml` from HA's own network.
+- **"Key wrong (401)"** or **"Sonarr key is wrong (see DEPLOY)":** the key in `secrets.yaml` doesn't match the app. Copy it again and restart HA.
+- **"Can't reach":** the address isn't reachable from HA's own network, or Sonarr is down.
+- **Tabs show "Not set up"** (admins only): the package is installed but no address is saved yet. Others see no tabs.
 - **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.
 
 **Know the limit.** Every signed-in HA user, the kid-safe tablet included, can run these actions; any rest_command

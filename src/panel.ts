@@ -31,7 +31,7 @@ import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPR
 import { ART_DEFAULTS, type ArtCfg, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import {
-  ARR, arrCall, arrMessage, arrTabs, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
+  ARR, ARR_URL, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
   type ArrApp, type ArrTab, type Episode, type Missing, type Movie, type Profile, type QueueItem, type Series, type ShowVM,
 } from './arr';
 import { styles } from './styles';
@@ -1781,6 +1781,58 @@ export class FamilyDashPanel extends LitElement {
       </div>`;
   }
 
+  /** Admins: where Sonarr and Radarr live (input_text helpers), and a Test per app. Keys stay in secrets.yaml. */
+  private settingsArr(): TemplateResult {
+    const h = this.hass!;
+    const setup = arrSetup(h);
+    const cmd = `curl -fsSL https://raw.githubusercontent.com/${__DASH_REPO__}/${__DASH_VERSION__.replace(/-dev$/, '')}/install.sh | bash -s -- --arr ${__DASH_REPO__} ${__DASH_PUBKEY__} ${__DASH_VERSION__.replace(/-dev$/, '')}`;
+    if (setup.sonarr === 'missing' && setup.radarr === 'missing') {
+      return html`<h3 class="sh">Movies &amp; TV</h3>
+        <p class="muted small">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
+        <pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>`;
+    }
+    const row = (app: ArrApp) => {
+      if (setup[app] === 'missing') return nothing;
+      const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+      const saved = h.states[ARR_URL[app]]?.state ?? '';
+      const draft = this.arrUrlDraft[app] ?? saved;
+      const st = this.arrTest[app] ?? (setup[app] === 'ready' ? '' : 'Not set up');
+      return html`<div class="arrconn">
+        <label class="fld"><span>${name} address</span><input type="url" class=${`arrurl ${app}`} inputmode="url" maxlength="255" placeholder=${app === 'sonarr' ? 'http://nas.local:8989' : 'http://nas.local:7878'}
+          .value=${draft} @input=${(e: Event) => { this.arrUrlDraft = { ...this.arrUrlDraft, [app]: (e.target as HTMLInputElement).value }; }}></label>
+        <div class="setrow">
+          <button class="sbtn arrsave" ?disabled=${draft === saved} @click=${() => this.saveArrUrl(app, draft)}>Save</button>
+          <button class="sbtn arrtest" ?disabled=${!arrUrl(saved) || st === 'Testing…'} @click=${() => this.testArr(app)}>Test</button>
+          <span class=${`arrst ${/✓/.test(st) ? 'ok' : st && st !== 'Testing…' ? 'bad' : ''}`} role="status">${st}</span>
+        </div>
+      </div>`;
+    };
+    return html`<h3 class="sh">Movies &amp; TV</h3>
+      ${row('sonarr')}${row('radarr')}
+      <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>`;
+  }
+
+  @state() private arrUrlDraft: Partial<Record<ArrApp, string>> = {};
+  @state() private arrTest: Partial<Record<ArrApp, string>> = {};
+
+  private async saveArrUrl(app: ArrApp, raw: string) {
+    const u = raw.trim() === '' ? '' : arrUrl(raw);
+    if (u === null) { this.arrTest = { ...this.arrTest, [app]: 'Use http://host:port (or https), with an optional path' }; return; }
+    try {
+      await this.hass!.callService('input_text', 'set_value', { entity_id: ARR_URL[app], value: u });
+      this.arrUrlDraft = { ...this.arrUrlDraft, [app]: undefined };
+      this.arrTest = { ...this.arrTest, [app]: u ? 'Saved. Testing…' : 'Not set up' };
+      if (u) window.setTimeout(() => this.testArr(app), 600); // let the new address reach HA's state first
+      this.arrLibAt = 0;
+    } catch { this.arrTest = { ...this.arrTest, [app]: 'Couldn’t save' }; }
+  }
+
+  private async testArr(app: ArrApp) {
+    this.arrTest = { ...this.arrTest, [app]: 'Testing…' };
+    const st = await arrStatus(this.hass!, app);
+    this.arrTest = { ...this.arrTest, [app]: st };
+  }
+
   /** Ask Home Assistant to refresh the updater's sensor now; the call returns once it has. */
   private async checkUpdate() {
     this.updCheck = 'checking';
@@ -1836,6 +1888,7 @@ export class FamilyDashPanel extends LitElement {
       ${note ? html`<p class="pinhint">${note}</p>` : nothing}
       ${this.setMsg && !this.setMsgAt ? html`<p class="setmsg" role="status">${this.setMsg}</p>` : nothing}
       ${h.user?.is_admin ? this.settingsUpdates() : nothing}
+      ${h.user?.is_admin ? this.settingsArr() : nothing}
 
       <h3 class="sh">Display</h3>
       <div class="setgrid">
@@ -2286,6 +2339,10 @@ export class FamilyDashPanel extends LitElement {
   }
 
   private renderLibrary(tab: ArrTab): TemplateResult {
+    if (arrSetup(this.hass!)[tab === 'tv' ? 'sonarr' : 'radarr'] !== 'ready') {
+      return html`<div class="card empty arrsetup"><b>Not set up</b><span>Add the ${tab === 'tv' ? 'Sonarr' : 'Radarr'} address in Settings → Movies &amp; TV.</span>
+        <button class="sbtn" @click=${(e: Event) => this.openSettings(e)}>Open Settings</button></div>`;
+    }
     const a = this.arr;
     const loaded = tab === 'tv' ? a.series : a.movies;
     const list = sortShows(this.arrVMs(tab), this.missOnly);
@@ -2360,7 +2417,7 @@ export class FamilyDashPanel extends LitElement {
   }
 
   private renderMedia(): TemplateResult {
-    const t = arrTabs(this.hass!);
+    const t = arrTabs(this.hass!, !!this.hass!.user?.is_admin);
     const tab = this.mediaTab === 'tv' && t.tv ? 'tv' : this.mediaTab === 'mv' && t.mv ? 'mv' : 'play';
     if (!t.tv && !t.mv) return this.renderPlaying(true);
     const tabs: Array<['play' | ArrTab, string, number | null]> = [['play', 'Playing', null],

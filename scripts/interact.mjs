@@ -1590,6 +1590,50 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     check('TV & Movies: no calls while the screen sleeps', await p.locator('.night, .artmode').count() === 1 && (await arrCalls(page)).length === n0, `${n0} → ${(await arrCalls(page)).length}`);
     await page.close();
   }
+  { // Settings → Movies & TV (admins): addresses, Test, no key field
+    const settings = async (qs) => { const o = await open(qs); await panel(o.page).locator('button.gear').click(); await o.page.waitForTimeout(500); return o; };
+    {
+      const { page, calls } = await settings('?sun=up&arr=1');
+      const p = panel(page);
+      check('Movies & TV settings: both address fields for an admin', await p.locator('input.arrurl').count() === 2);
+      check('Movies & TV settings: no API key field anywhere', await p.locator('dash-modal input').evaluateAll((els) => !els.some((e) => e.type === 'password' || /key/i.test((e.closest('label')?.textContent ?? '') + e.placeholder + e.className))));
+      await p.locator('input.arrurl.sonarr').fill('ftp://nope'); await p.locator('button.arrsave').first().click(); await page.waitForTimeout(400);
+      check('Movies & TV settings: a bad address is refused before saving', !calls.some((c) => c.includes('input_text set_value')) && /http:\/\/host:port/.test(await p.locator('.arrst').first().textContent()));
+      await p.locator('input.arrurl.sonarr').fill('http://media.local:8989/'); await p.locator('button.arrsave').first().click(); await page.waitForTimeout(1600);
+      check('Movies & TV settings: saving calls input_text.set_value with the clean address', calls.some((c) => c.includes('input_text set_value') && c.includes('family_dash_sonarr_url') && c.includes('http://media.local:8989') && !c.includes('8989/')), calls.filter((c) => c.includes('input_text')).join('|'));
+      check('Movies & TV settings: then Test says Connected with the version', /Connected ✓ \(v4\.0\)/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
+      await page.close();
+    }
+    for (const [st, want] of [['401', /Key wrong \(401\)/], ['down', /Can’t reach/]]) {
+      const { page } = await settings(`?sun=up&arr=1&arrstatus=${st}`);
+      const p = panel(page);
+      await p.locator('button.arrtest').nth(1).click(); await page.waitForTimeout(700);
+      check(`Movies & TV settings: Test → ${want.source}`, want.test(await p.locator('.arrst').nth(1).textContent()), await p.locator('.arrst').nth(1).textContent());
+      await page.close();
+    }
+    {
+      const { page } = await open('?sun=up&arr=1&user=kiosk&adult=1');
+      await panel(page).locator('button.gear').click(); await page.waitForTimeout(500);
+      check('Movies & TV settings: not for non-admins (the tablet in adult mode)', await panel(page).locator('.setsheet').count() === 1 && await panel(page).locator('input.arrurl, .cmdbox').count() === 0);
+      await page.close();
+    }
+    {
+      const { page } = await settings('?sun=up');
+      const box = (await panel(page).locator('.cmdbox').textContent()) ?? '';
+      check('Movies & TV settings: not installed → the --arr installer line to copy', /install\.sh \| bash -s -- --arr \S+\/\S+ \S{43}= v\d+\.\d+\.\d+$/.test(box.trim()), box);
+      await page.close();
+    }
+    {
+      const { page } = await media('?sun=up&arr=nourl');
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(300);
+      check('Movies & TV: installed but no address → admins see "Not set up" with a way to Settings', /Not set up/.test(await p.locator('.arrsetup').textContent()) && await p.locator('.arrsetup button').count() === 1);
+      await page.close();
+      const kid = await media('?sun=up&arr=nourl&user=kiosk');
+      check('Movies & TV: no address → no tabs for others', await panel(kid.page).locator('.mediah').count() === 0);
+      await kid.page.close();
+    }
+  }
   {
     const { page } = await media('?sun=up&arr=401');
     const p = panel(page);

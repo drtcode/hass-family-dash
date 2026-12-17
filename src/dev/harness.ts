@@ -335,6 +335,7 @@ async function boot() {
   };
 
   const arr = q.get('arr') ? arrMock(q.get('arr')!, NOW) : null;
+  if (arr) for (const [id, state] of Object.entries({ 'input_text.family_dash_sonarr_url': '', 'input_text.family_dash_radarr_url': '', ...arr.urls })) states[id] = { entity_id: id, state, attributes: { max: 255 }, last_changed: '', last_updated: '' };
   if (q.get('arrfast')) Object.assign(window, { __DASH_ARR_WAIT_MS__: 800, __DASH_ARR_ALL_MS__: 2000, __DASH_ARR_Q_MS__: 1000 });
   const hass: Hass = {
     states,
@@ -351,6 +352,7 @@ async function boot() {
       console.info('[mock] callService', domain, service, data);
       await new Promise((r) => setTimeout(r, 250));
       if (domain === 'rest_command' && arr) return arr.call(service, data);
+      if (domain === 'input_text' && service === 'set_value') { set({ [id]: { state: String(data.value ?? '') } }); return []; }
       if (domain === 'calendar' && service === 'create_event') {
         const allDay = !!data.start_date;
         const iso = (v: unknown) => new Date(String(v).replace(' ', 'T') + 'Z').toISOString(); // the harness runs on GMT

@@ -91,6 +91,7 @@ const shots = [
   ['tablet-real-media-show', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShow'],
   ['phone-media-tv', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tv'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
+  ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=401`, 'settingsArr'],
 ];
 
 mkdirSync('shots', { recursive: true });
@@ -125,6 +126,7 @@ const sheets = {
   grownupNow: async (p, page) => { await sheets.grownup(p, page); await page.evaluate(() => window.dash.el.go('now')); },
   pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click(); },
   updates: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .updcheck').click(); await page.waitForTimeout(700); },
+  settingsArr: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal button.arrtest').first().click(); await page.waitForTimeout(700); await p.locator('dash-modal .arrconn').first().scrollIntoViewIfNeeded(); },
   tv: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(700); },
   tvShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(1000); },
   settingsArt: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal select.artstyle').selectOption('custom'); await page.waitForTimeout(200); await p.locator('dash-modal select.artfit').scrollIntoViewIfNeeded(); },

@@ -1,4 +1,5 @@
-// Dev harness: a made-up Sonarr and Radarr behind the dashboard's rest_commands (?arr=1, ?arr=tv, ?arr=mv, ?arr=401).
+// Dev harness: a made-up Sonarr and Radarr behind the dashboard's rest_commands (?arr=1, ?arr=tv, ?arr=mv, ?arr=401,
+// ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down: what Test finds).
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
 
 const DAY = 86_400_000;
@@ -51,17 +52,22 @@ export function arrMock(mode: string, now: Date) {
 
   const tv = mode !== 'mv', mv = mode !== 'tv';
   const names = [
-    ...(tv ? ['series', 'episodes', 'queue', 'missing', 'profiles', 'search_missing', 'series_search', 'episode_search'].map((n) => `family_dash_sonarr_${n}`) : []),
-    ...(mv ? ['movies', 'queue', 'profiles', 'search_missing', 'movie_search'].map((n) => `family_dash_radarr_${n}`) : []),
+    ...(tv ? ['status', 'series', 'episodes', 'queue', 'missing', 'profiles', 'search_missing', 'series_search', 'episode_search'].map((n) => `family_dash_sonarr_${n}`) : []),
+    ...(mv ? ['status', 'movies', 'queue', 'profiles', 'search_missing', 'movie_search'].map((n) => `family_dash_radarr_${n}`) : []),
   ];
-  const services = { rest_command: Object.fromEntries(names.map((n) => [n, {}])) };
+  const services = { rest_command: Object.fromEntries(names.map((n) => [n, {}])), input_text: { set_value: {} } };
+  const urls: Record<string, string> = mode === 'nourl' ? {} : { 'input_text.family_dash_sonarr_url': 'http://nas.local:8989', 'input_text.family_dash_radarr_url': 'http://nas.local:7878' };
+  const status = new URLSearchParams(location.search).get('arrstatus');
 
   async function call(service: string, data: Record<string, unknown>) {
     st.calls.push([service, data]);
     if (!names.includes(service)) throw new Error(`Action rest_command.${service} not found`);
-    if (mode === '401') return { response: { status: 401, content: 'Unauthorized', headers: {} } };
+    if (mode === '401' || (service.endsWith('_status') && status === '401')) return { response: { status: 401, content: 'Unauthorized', headers: {} } };
+    if (service.endsWith('_status') && status === 'down') throw new Error('Client error: Cannot connect to host');
     const ok = (content: unknown) => ({ response: { status: 200, content, headers: {} } });
     switch (service) {
+      case 'family_dash_sonarr_status': return ok({ appName: 'Sonarr', version: '4.0.11.2680' });
+      case 'family_dash_radarr_status': return ok({ appName: 'Radarr', version: '5.14.0.9383' });
       case 'family_dash_sonarr_series': return ok(series);
       case 'family_dash_sonarr_episodes': return ok(eps(Number(data.series_id)));
       case 'family_dash_sonarr_queue': return ok({ page: 1, pageSize: 500, totalRecords: sQueue.length, records: sQueue });
@@ -80,5 +86,5 @@ export function arrMock(mode: string, now: Date) {
       default: return ok({ id: 1, status: 'queued' });
     }
   }
-  return { services, call };
+  return { services, call, urls };
 }

@@ -6,7 +6,8 @@
   - Beside them: what's **Downloading** (progress, time left, waiting) and **Find all missing**.
   - Tap a show for its seasons (have / aired), the missing episodes with air dates, and what's coming up. **Find the N missing episodes** searches for exactly those, then says "Found 1 · it's in Downloading" or "Still looking". Kids can do this too.
   - The lists refresh only while Media is open and the screen is awake: the library every 5 minutes, downloads every 15 seconds.
-  - Setup is two small HA packages, with the API keys kept in HA's `secrets.yaml` (DEPLOY.md §3b). Without them, Media is as before.
+  - Setup: run the installer once with `--arr`, paste the API keys into HA's `secrets.yaml`, then set the addresses in **Settings → Movies & TV** (admins) and tap **Test** (DEPLOY.md §3b). The keys never reach the dashboard. Without it, Media is as before.
+  - Admins see **Not set up** on the tabs until an address is saved; others see no tabs.
 
 ## v0.17.0
 - **Hidden calendars stay hidden on Now:** a calendar you turn off in the Calendar view is also left out of Today on Now and the count, and its chore reminders ("Garbage tomorrow") don't show in the strip. This applies to that screen only, as before. With nothing left today, Now says "Some calendars are hidden."

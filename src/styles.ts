@@ -90,6 +90,13 @@ export const styles = css`
   .findshow.found { background: var(--well); color: var(--ink); }
   .findall:disabled:not(.searching) { opacity: .6; }
   .arrerr { margin: 0; }
+  .arrsetup { align-items: flex-start; gap: 8px; }
+  .arrconn { display: flex; flex-direction: column; gap: 8px; }
+  .arrconn .setrow .sbtn { min-height: var(--tap); }
+  .arrst { font-size: 14px; color: var(--muted); }
+  .arrst.ok { color: var(--ink); font-weight: 600; }
+  .arrst.bad { color: var(--alert); font-weight: 600; }
+  .cmdbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; -webkit-user-select: all; }
   .showsheet { display: flex; flex-direction: column; gap: 14px; }
   .showhead { display: flex; gap: 16px; align-items: flex-start; }
   .showhead p { margin: 0; }
@@ -469,7 +476,7 @@ export const styles = css`
   .setsheet .sh { margin-top: 14px; }
   .setsheet .small { font-size: 14px; margin: 0; }
   .setgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-items: end; }
-  .setsheet .fld input[type='number'], .setsheet .fld select, .setrow input[type='text'] {
+  .setsheet .fld input[type='number'], .setsheet .fld select, .setrow input[type='text'], .setsheet .fld input.arrurl {
     min-height: 48px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; width: 100%; box-sizing: border-box;
   }
   .setsheet .fld input[type='text'] { min-height: 48px; font-size: 16px; }

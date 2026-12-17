@@ -6,6 +6,8 @@ import { minifyTemplateLiterals } from 'rollup-plugin-minify-template-literals';
 // Release builds set DASH_VERSION to the git tag (vX.Y.Z); local builds say vX.Y.Z-dev.
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const version = process.env.DASH_VERSION ?? `v${pkg.version}-dev`;
+// The installer line shown in Settings → Movies & TV (repo and public key, as in the README).
+const upd = JSON.parse(readFileSync('deploy/updater.json', 'utf8'));
 
 // Vite's ES library build keeps whitespace; this pass removes it. The banner
 // stays on line 1 (legal comments kept inline).
@@ -30,7 +32,7 @@ function minifyChunk(): Plugin {
 // Library build: one ES module, fonts inlined, deployed to /config/www/family-dash/dash.js
 export default defineConfig({
   plugins: [minifyTemplateLiterals(), minifyChunk()],
-  define: { __DASH_VERSION__: JSON.stringify(version) },
+  define: { __DASH_VERSION__: JSON.stringify(version), __DASH_REPO__: JSON.stringify(upd.repo ?? ''), __DASH_PUBKEY__: JSON.stringify(upd.pubkey ?? '') },
   build: {
     lib: { entry: 'src/main.ts', formats: ['es'], fileName: () => 'dash.js' },
     outDir: 'dist',
