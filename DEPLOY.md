@@ -151,12 +151,17 @@ run the same `--arr` line again with the new version.
 library folders); Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
 - **What kids can do:** *Kids can add up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
   *Kids can find missing* (on) and *Kids can add unrated* (off). Anything above asks for a grown-up's PIN.
-- **Quality** (admins): which Sonarr/Radarr profile means **HD** and which **4K**, and the default for new ones.
-  Unset, adds use the first profile.
+- **Quality** (admins, SD v0.20+): a table of **4K · HD · SD** × Sonarr profile · Radarr profile. HD unset = the first
+  profile (so HD is always offered); SD and 4K unset = *Not offered*. **Make default / ✓ Default** picks what new ones get;
+  an app that doesn't offer that tier uses the nearest (HD, then SD, then 4K).
 - **Folders** (admins): a folder per app for **Family** (the shared folder) and for each person, picked from the app's own root folders,
   plus the default (✓ Default: who is preselected on Add). A person without one uses Family's; unset, the app's first root folder.
-- **Tags on Add** (admins, v0.19.1+): name any of the app's tags to offer it on Add; unnamed tags stay hidden. The HD | 4K switch
-  (in Add and on a show) only appears once a 4K profile is picked, and is locked on the kid-safe tablet.
+- **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags stay hidden. Each named tag is
+  **Optional** (a chip, starts off), **Pre-selected** (a chip, starts on) or **Always** (no chip, always sent) (v0.20+). These apply
+  to kids' adds too; kids can untick a pre-selected tag. A tag Sonarr/Radarr no longer has is never sent.
+- The SD | HD | 4K switch (in Add and on a show) lists only the tiers mapped for that app (one tier: just its label), and is locked
+  on the kid-safe tablet.
+- **Refresh** (↻ next to Add, v0.20+) reads the library again; after an add it also reloads by itself (now, 3 s and 10 s).
 
 **Outages.** If Sonarr or Radarr stops answering (two misses in a row), Media says so, keeps what it last had, and Now
 shows a notice until it's back. Away from Media, the dashboard checks each app's status every 5 minutes (2 while one is down).

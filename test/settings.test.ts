@@ -101,10 +101,27 @@ test('kids (TV & Movies): both layers, key by key, defaults filled; arr profiles
 });
 
 test('arr folders, default person and tag names: typed, unknown shapes dropped', () => {
-  const a = validate({ arr: { person: 'person.alex', sonarr: { root: '/tv', folders: { 'person.alex': '/tv-kids', 'bad key': '/x', 'name:sam': 'relative', 'person.david': '/tv' }, tags: { '1': ' Auto Download ', '0': 'Zero', 'x': 'X', '2': '', '3': 'y'.repeat(31) } }, radarr: { folders: [] } } }, 'house').arr!;
+  const a = validate({ arr: { person: 'person.alex', sonarr: { root: '/tv', folders: { 'person.alex': '/tv-kids', 'bad key': '/x', 'name:sam': 'relative', 'person.lee': '/tv' }, tags: { '1': ' Auto Download ', '0': 'Zero', 'x': 'X', '2': '', '3': 'y'.repeat(31) } }, radarr: { folders: [] } } }, 'house').arr!;
   assert.equal(a.person, 'person.alex');
-  assert.deepEqual(a.sonarr.folders, { 'person.alex': '/tv-kids', 'person.david': '/tv' });
-  assert.deepEqual(a.sonarr.tags, { '1': 'Auto Download' });
+  assert.deepEqual(a.sonarr.folders, { 'person.alex': '/tv-kids', 'person.lee': '/tv' });
+  assert.deepEqual(a.sonarr.tags, { '1': { name: 'Auto Download', mode: 'optional' } });
   assert.deepEqual(a.radarr, {});
   assert.equal(validate({ arr: { person: 'everyone!' } }, 'house').arr!.person, undefined);
+});
+
+test('arr tags (v0.20): a v0.19 bare name reads as Optional; {name, mode} kept; a bad mode → optional; nameless dropped', () => {
+  const t = validate({ arr: { sonarr: { tags: {
+    '1': 'Old', '2': { name: ' Kids ', mode: 'preselect' }, '3': { name: 'Auto', mode: 'always' }, '4': { name: 'Odd', mode: 'sometimes' },
+    '5': { name: '', mode: 'always' }, '6': { mode: 'always' }, '7': ['x'], '8': { name: 'z'.repeat(31) } } } } }, 'house').arr!.sonarr.tags;
+  assert.deepEqual(t, { '1': { name: 'Old', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' }, '3': { name: 'Auto', mode: 'always' }, '4': { name: 'Odd', mode: 'optional' } });
+  const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [String(i + 1), { name: 't' + i, mode: 'optional' }]));
+  assert.equal(Object.keys(validate({ arr: { sonarr: { tags: many } } }, 'house').arr!.sonarr.tags!).length, 50);
+});
+
+test('arr quality (v0.20): sd profile and an sd default are kept; junk dropped', () => {
+  const a = validate({ arr: { quality: 'sd', sonarr: { sd: 8, hd: 4 }, radarr: { sd: 0, uhd: 5 } } }, 'house').arr!;
+  assert.equal(a.quality, 'sd');
+  assert.deepEqual(a.sonarr, { sd: 8, hd: 4 });
+  assert.deepEqual(a.radarr, { uhd: 5 });
+  assert.equal(validate({ arr: { quality: 'SD' } }, 'house').arr!.quality, 'hd');
 });

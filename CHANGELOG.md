@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.20.0
+- **Refresh:** a ↻ button next to **Add** on TV and Movies reads Sonarr/Radarr again.
+- **After an add** the list reloads by itself (right away, then at 3 s and 10 s), so the new show or movie appears.
+- **Tag modes:** each named tag (Settings → Movies & TV → **Tags on Add**) is **Optional · Pre-selected · Always**. Optional is a chip that starts off; Pre-selected starts on; Always has no chip and is always sent. A tag deleted in Sonarr/Radarr is never sent.
+- **SD:** the Quality settings are now a table, **4K · HD · SD** × Sonarr · Radarr, with **Make default / ✓ Default** like Folders. SD and 4K show *Not offered* until picked. Add and a show's page list only the tiers that app has; if the default isn't there, it uses the nearest.
+- **Addresses:** each Sonarr/Radarr address is one line: address · Save · Test, with the result beneath.
+- Your tag names, profiles and default carry over. **No need to run `--arr` again.**
+
 ## v0.19.2
 - **Add: the "For" bar matches the design.** **🏠 Family** (the shared folder) then each person's avatar. The picked one goes dark.
 - **Settings → Folders** matches too: each row shows the person's avatar, the columns say TV and movies, and **Make default** / **✓ Default** picks who's preselected on Add.

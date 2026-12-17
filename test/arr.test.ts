@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -257,9 +257,38 @@ test('person → folder: theirs, else Everyone’s, else the first; only folders
 
 test('tags: only named ones that the app still has; the add body carries their ids', () => {
   const tags = [{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'x' }];
-  assert.deepEqual(namedTags({ tags: { '1': 'Auto Download', '2': ' ', '9': 'Gone' } }, tags), [{ id: 1, name: 'Auto Download' }]);
+  assert.deepEqual(namedTags({ tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: ' ', mode: 'always' }, '9': { name: 'Gone', mode: 'always' } } }, tags), [{ id: 1, name: 'Auto Download', mode: 'optional' }]);
   assert.deepEqual(namedTags(undefined, tags), []);
   const [f] = foundVMs('tv', [{ tvdbId: 9, title: 'A' }]);
   assert.deepEqual(addData('tv', f, { profile: 4, root: '/tv', tags: [1, 1, 5, -2, 1.5] }).tags, [1, 5]);
   assert.equal('tags' in addData('tv', f, { profile: 4, root: '/tv', tags: [] }), false);
+});
+
+test('tag modes: Optional starts off, Pre-selected starts on, Always has no chip and is always sent; ids only from the app’s list', () => {
+  const tags = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }, { id: 3, label: 'c' }, { id: 4, label: 'd' }];
+  const cfg = { tags: { '1': { name: 'Opt', mode: 'optional' as const }, '2': { name: 'Pre', mode: 'preselect' as const }, '3': { name: 'Alw', mode: 'always' as const }, '9': { name: 'Deleted', mode: 'always' as const } } };
+  const named = namedTags(cfg, tags);
+  assert.deepEqual(chipTags(named).map((t) => t.id), [1, 2]);
+  assert.deepEqual(preselected(named), [2]);
+  assert.deepEqual(tagsToSend(named, preselected(named)), [3, 2]);
+  assert.deepEqual(tagsToSend(named, []), [3], 'Pre-selected can be unticked; Always stays');
+  assert.deepEqual(tagsToSend(named, [1, 2, 1, 3, 9, 4]), [3, 1, 2], 'once each; never an unnamed or deleted tag');
+  // No list (older package, or not loaded): nothing sent for any tag, the add goes ahead.
+  assert.deepEqual(tagsToSend(namedTags(cfg, undefined), [1, 2]), []);
+  assert.deepEqual(tagsToSend(namedTags({ tags: { '9': { name: 'Deleted', mode: 'always' } } }, tags), []), []);
+});
+
+test('quality tiers: SD | HD | 4K, HD always (first profile), SD/4K only when mapped; the default falls back per app', () => {
+  assert.deepEqual(tiersFor(undefined), ['hd']);
+  assert.deepEqual(tiersFor({ uhd: 7 }), ['hd', '4k']);
+  assert.deepEqual(tiersFor({ sd: 8, hd: 4, uhd: 7 }), ['sd', 'hd', '4k']);
+  assert.equal(defaultTier('4k', { uhd: 7 }), '4k');
+  assert.equal(defaultTier('4k', { sd: 8 }), 'hd', 'Sonarr without 4K → HD');
+  assert.equal(defaultTier('sd', {}), 'hd');
+  assert.equal(defaultTier(undefined, { sd: 8 }), 'hd');
+  assert.equal(profileFor('sd', { sd: 8 }, []), 8); assert.equal(profileFor('sd', {}, [{ id: 2, name: 'Any' }]), undefined);
+  // A profile in two tiers: the house default, then HD > SD > 4K.
+  const shared = { sd: 4, hd: 4, uhd: 7 };
+  assert.equal(qualityOf(4, shared), 'hd'); assert.equal(qualityOf(4, shared, 'sd'), 'sd'); assert.equal(qualityOf(4, shared, '4k'), 'hd');
+  assert.equal(qualityOf(8, { sd: 8, hd: 4 }), 'sd'); assert.equal(qualityOf(9, shared), null);
 });

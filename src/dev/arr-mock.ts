@@ -1,6 +1,6 @@
 // Dev harness: a made-up Sonarr and Radarr behind the dashboard's rest_commands (?arr=1, ?arr=tv, ?arr=mv, ?arr=401,
 // ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down|selfsigned: what Test finds; &arrold=1: a package from
-// before v0.19, without add / quality; &arrtwins=0: before v0.18.1, without the _insecure twins).
+// before v0.19, without add / quality; &arrold=019: v0.19.0, without the tag list; &arrtwins=0: before v0.18.1, without the _insecure twins).
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
 
 const DAY = 86_400_000;
@@ -56,9 +56,11 @@ export function arrMock(mode: string, now: Date) {
     ...(tv ? ['status', 'series', 'episodes', 'queue', 'missing', 'profiles', 'search_missing', 'series_search', 'episode_search'].map((n) => `family_dash_sonarr_${n}`) : []),
     ...(mv ? ['status', 'movies', 'queue', 'profiles', 'search_missing', 'movie_search'].map((n) => `family_dash_radarr_${n}`) : []),
   ];
-  if (new URLSearchParams(location.search).get('arrold') !== '1') names.push(
-    ...(tv ? ['lookup', 'rootfolders', 'add', 'set_profile', 'tags'].map((n) => `family_dash_sonarr_${n}`) : []),
-    ...(mv ? ['lookup', 'rootfolders', 'add', 'set_profile', 'tags'].map((n) => `family_dash_radarr_${n}`) : []),
+  const old = new URLSearchParams(location.search).get('arrold');
+  const v19 = ['lookup', 'rootfolders', 'add', 'set_profile', ...(old === '019' ? [] : ['tags'])];
+  if (old !== '1') names.push(
+    ...(tv ? v19.map((n) => `family_dash_sonarr_${n}`) : []),
+    ...(mv ? v19.map((n) => `family_dash_radarr_${n}`) : []),
   );
   // Search results: invented titles across the ratings, one already in the library.
   const img = (n: number) => [{ coverType: 'poster', remoteUrl: `https://posters.example/${n}.svg` }];
@@ -112,10 +114,10 @@ export function arrMock(mode: string, now: Date) {
       case 'family_dash_sonarr_episodes': return ok(eps(Number(data.series_id)));
       case 'family_dash_sonarr_queue': return ok({ page: 1, pageSize: 500, totalRecords: sQueue.length, records: sQueue });
       case 'family_dash_sonarr_missing': return ok({ page: 1, pageSize: 500, totalRecords: missing.length, records: missing });
-      case 'family_dash_sonarr_profiles': return ok([{ id: 4, name: 'HD-1080p' }, { id: 6, name: 'HD - 720p/1080p' }, { id: 7, name: 'Ultra-HD' }]);
+      case 'family_dash_sonarr_profiles': return ok([{ id: 4, name: 'HD-1080p' }, { id: 6, name: 'HD - 720p/1080p' }, { id: 7, name: 'Ultra-HD' }, { id: 8, name: 'SD' }]);
       case 'family_dash_radarr_movies': return ok(movies);
       case 'family_dash_radarr_queue': return ok({ page: 1, pageSize: 500, totalRecords: mQueue.length, records: mQueue });
-      case 'family_dash_radarr_profiles': return ok([{ id: 1, name: 'HD-1080p' }, { id: 5, name: 'Ultra-HD' }]);
+      case 'family_dash_radarr_profiles': return ok([{ id: 1, name: 'HD-1080p' }, { id: 5, name: 'Ultra-HD' }, { id: 3, name: 'SD' }]);
       case 'family_dash_sonarr_lookup': return ok(match(sFound, data.term));
       case 'family_dash_radarr_lookup': return ok(match(mFound, data.term));
       case 'family_dash_sonarr_rootfolders': return ok([{ id: 1, path: '/data/tv', accessible: true }, { id: 2, path: '/data/tv-kids', accessible: true }, { id: 3, path: '/data/tv-grownups', accessible: true }]);

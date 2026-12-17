@@ -322,7 +322,8 @@ export function foundVMs(tab: ArrTab, list: Lookup[]): FoundVM[] {
 
 export type Monitor = 'firstSeason' | 'future' | 'all';
 export type When = 'released' | 'now';
-export type Quality = 'hd' | '4k';
+export type Quality = 'sd' | 'hd' | '4k';
+export const QUALITY_LABEL: Record<Quality, string> = { sd: 'SD', hd: 'HD', '4k': '4K' };
 export const MONITORS: Array<[Monitor, string]> = [['firstSeason', 'First season'], ['future', 'New episodes'], ['all', 'Every episode']];
 export const WHENS: Array<[When, string]> = [['released', 'When it’s out'], ['now', 'Right away']];
 
@@ -341,8 +342,9 @@ export function addData(tab: ArrTab, f: FoundVM, o: { profile: number | undefine
     : { tmdb_id: f.ext, ...base, when: o.when === 'now' ? 'now' : 'released' };
 }
 
-/** Per app (Settings → Movies & TV): HD / 4K profile ids, Family's (shared) library folder, each person's, tag display names. */
-export interface ArrAppCfg { hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, string> }
+export type TagMode = 'optional' | 'preselect' | 'always';
+/** Per app (Settings → Movies & TV): SD / HD / 4K profile ids, Family's (shared) library folder, each person's, named tags and how each behaves. */
+export interface ArrAppCfg { sd?: number; hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, { name: string; mode: TagMode }> }
 
 /** A person's key for folders: their person entity, or their name ("name:sam"). '' is Family (shared). */
 export const personKey = (p: { entity?: string; name: string }): string =>
@@ -355,21 +357,44 @@ export function folderFor(cfg: ArrAppCfg | undefined, person: string, roots: Roo
   return want.find((p): p is string => !!p && ok.includes(p));
 }
 
-/** The tags shown on Add: named in Settings and still in the app's own list. */
-export function namedTags(cfg: ArrAppCfg | undefined, tags: Tag[] | undefined): Array<{ id: number; name: string }> {
+/** The named tags still in the app's own list (none without the list: an older package, or not loaded). */
+export function namedTags(cfg: ArrAppCfg | undefined, tags: Tag[] | undefined): Array<{ id: number; name: string; mode: TagMode }> {
   return (tags ?? []).flatMap((t) => {
-    const name = cfg?.tags?.[String(t.id)]?.trim();
-    return name && Number.isInteger(t.id) && t.id > 0 ? [{ id: t.id, name }] : [];
+    const c = cfg?.tags?.[String(t.id)];
+    const name = c?.name?.trim();
+    return name && Number.isInteger(t.id) && t.id > 0 ? [{ id: t.id, name, mode: c!.mode ?? 'optional' }] : [];
   });
 }
-/** Which profile "HD" or "4K" means here; HD falls back to the first profile. */
-export function profileFor(q: Quality, cfg: ArrAppCfg | undefined, profiles: Profile[] | undefined): number | undefined {
-  return q === '4k' ? cfg?.uhd : cfg?.hd ?? profiles?.[0]?.id;
+/** The chips on Add: Optional and Pre-selected tags (Always ones are never shown). */
+export const chipTags = (named: ReturnType<typeof namedTags>) => named.filter((t) => t.mode !== 'always');
+/** What starts ticked on Add: the Pre-selected tags. */
+export const preselected = (named: ReturnType<typeof namedTags>): number[] => named.filter((t) => t.mode === 'preselect').map((t) => t.id);
+/** The tag ids an add sends: every Always tag plus the ticked chips, only ids in the app's list, once each. */
+export function tagsToSend(named: ReturnType<typeof namedTags>, ticked: number[]): number[] {
+  const ok = new Map(named.map((t) => [t.id, t.mode]));
+  const always = named.filter((t) => t.mode === 'always').map((t) => t.id);
+  return [...new Set([...always, ...ticked.filter((id) => ok.has(id) && ok.get(id) !== 'always')])];
 }
-/** Is this item HD or 4K, by its profile? null: neither (another profile). */
-export function qualityOf(profileId: number | undefined, cfg: ArrAppCfg | undefined): Quality | null {
+
+const TIER_ORDER: Quality[] = ['sd', 'hd', '4k'];
+/** The tiers this app offers, SD | HD | 4K: HD always (it falls back to the first profile); SD and 4K only when mapped. */
+export function tiersFor(cfg: ArrAppCfg | undefined): Quality[] {
+  return TIER_ORDER.filter((q) => q === 'hd' || (q === 'sd' ? cfg?.sd : cfg?.uhd));
+}
+/** The house default if this app offers it, else the nearest: HD, then SD, then 4K. */
+export function defaultTier(house: Quality | undefined, cfg: ArrAppCfg | undefined): Quality {
+  const offered = tiersFor(cfg);
+  return [house ?? 'hd', 'hd', 'sd', '4k'].find((q): q is Quality => offered.includes(q as Quality)) ?? 'hd';
+}
+/** Which profile a tier means here; HD falls back to the first profile. */
+export function profileFor(q: Quality, cfg: ArrAppCfg | undefined, profiles: Profile[] | undefined): number | undefined {
+  return q === '4k' ? cfg?.uhd : q === 'sd' ? cfg?.sd : cfg?.hd ?? profiles?.[0]?.id;
+}
+/** Which tier an item is on, by its profile. A profile mapped to two tiers: the house default, then HD > SD > 4K. null: another profile. */
+export function qualityOf(profileId: number | undefined, cfg: ArrAppCfg | undefined, house?: Quality): Quality | null {
   if (profileId == null) return null;
-  return profileId === cfg?.uhd ? '4k' : profileId === cfg?.hd ? 'hd' : null;
+  const hits = TIER_ORDER.filter((q) => (q === 'sd' ? cfg?.sd : q === 'hd' ? cfg?.hd : cfg?.uhd) === profileId);
+  return [house, 'hd', 'sd', '4k'].find((q): q is Quality => !!q && hits.includes(q as Quality)) ?? null;
 }
 /** The add sheet's and Settings' check: the package has the v0.19 commands. */
 export function arrCanAdd(h: Hass, app: ArrApp): boolean {

@@ -1834,8 +1834,8 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
     const p = panel(page);
     await p.locator('button.gear').click(); await page.waitForTimeout(1200);
-    const who = await p.locator('dash-modal .foldtab tbody th').evaluateAll((ts) => ts.map((t) => [...t.querySelector('.who1').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()));
-    check('Folders: a row for Family and each person (with their avatar), a column per app', who[0] === 'Family' && await p.locator('dash-modal .foldtab tbody th .av').count() === who.length && who.length >= 3 && await p.locator('dash-modal .foldtab thead th').count() === 4, who.join('|'));
+    const who = await p.locator('dash-modal .foldtab:not(.qualtab) tbody th').evaluateAll((ts) => ts.map((t) => [...t.querySelector('.who1').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()));
+    check('Folders: a row for Family and each person (with their avatar), a column per app', who[0] === 'Family' && await p.locator('dash-modal .foldtab:not(.qualtab) tbody th .av').count() === who.length && who.length >= 3 && await p.locator('dash-modal .foldtab:not(.qualtab) thead th').count() === 4, who.join('|'));
     const g = p.locator('dash-modal select.arrfold.sonarr').nth(2);
     const gKey = await g.getAttribute('data-person');
     const gName = who[2];
@@ -1848,7 +1848,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await p.locator('dash-modal input.arrtag.sonarr[data-tag="1"]').fill('Auto Download'); await p.locator('dash-modal input.arrtag.sonarr[data-tag="1"]').dispatchEvent('change');
     await p.locator('dash-modal button.save-arr').click(); await page.waitForTimeout(500);
     const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']?.arr);
-    check('Folders + tags saved for the house', sys?.person === gKey && sys?.sonarr?.folders?.[gKey] === '/data/tv-kids' && sys?.sonarr?.tags?.['1'] === 'Auto Download', JSON.stringify(sys));
+    check('Folders + tags saved for the house', sys?.person === gKey && sys?.sonarr?.folders?.[gKey] === '/data/tv-kids' && sys?.sonarr?.tags?.['1']?.name === 'Auto Download', JSON.stringify(sys));
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(800);
     await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(400);
@@ -1881,6 +1881,107 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     check('Add (kid): picking a person and tags isn’t locked; only the rating gate is', JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[0]?.tags) === '[2]' && await p.locator('dash-modal .keys').count() === 0);
     await page.close();
   }
+  { // Refresh (v0.20)
+    const { page } = await lib('?sun=up&arr=1');
+    const p = panel(page);
+    const n0 = (await sent(page, 'family_dash_sonarr_series')).length;
+    check('Refresh: a button on TV, next to Add', await p.locator('.mediah button.arrrefresh').count() === 1 && await p.locator('.mediah button.arrrefresh + button.arradd').count() === 1);
+    await p.locator('.mediah button.arrrefresh').click(); await page.waitForTimeout(1000);
+    check('Refresh: reads the library and queue again', (await sent(page, 'family_dash_sonarr_series')).length === n0 + 1 && !(await p.locator('.mediah button.arrrefresh').isDisabled()));
+    await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(400);
+    const m0 = (await sent(page, 'family_dash_radarr_movies')).length;
+    await p.locator('.mediah button.arrrefresh').click(); await page.waitForTimeout(1000);
+    check('Refresh: on Movies too', (await sent(page, 'family_dash_radarr_movies')).length === m0 + 1);
+    await search(page);
+    const a0 = (await sent(page, 'family_dash_radarr_movies')).length;
+    await row(page, 'Owl Post').locator('button.addbtn').click(); await page.waitForTimeout(800);
+    const a1 = (await sent(page, 'family_dash_radarr_movies')).length;
+    await page.waitForTimeout(3000);
+    const a2 = (await sent(page, 'family_dash_radarr_movies')).length;
+    check('After an add: the library reloads right away and again a few seconds later', a1 === a0 + 1 && a2 === a0 + 2, `${a0} ${a1} ${a2}`);
+    await page.close();
+  }
+  // v0.20: tag modes
+  const modes = { arr: { quality: 'hd', sonarr: { tags: { '1': { name: 'Auto', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' }, '5': { name: 'Upgrade', mode: 'always' }, '9': { name: 'Gone', mode: 'always' } } }, radarr: {} } };
+  for (const who of ['?sun=up&arr=1', kid]) {
+    const { page } = await lib(who, 'TV', undefined, modes);
+    await search(page);
+    const p = panel(page);
+    const k = who === kid ? ' (kid)' : '';
+    const chips = (await p.locator('dash-modal .tagchip').allTextContents()).map((t) => t.trim());
+    check(`Tag modes${k}: chips are Optional + Pre-selected only (Always and deleted tags hidden)`, chips.join('|') === 'Auto|Kids', chips.join('|'));
+    check(`Tag modes${k}: Pre-selected starts on, Optional off`, await p.locator('dash-modal .tagchip', { hasText: 'Kids' }).getAttribute('aria-pressed') === 'true'
+      && await p.locator('dash-modal .tagchip', { hasText: 'Auto' }).getAttribute('aria-pressed') === 'false');
+    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    check(`Tag modes${k}: Always is sent with the Pre-selected one; never a deleted tag`, JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[0]?.tags) === '[5,2]', JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[0]));
+    await p.locator('dash-modal .tagchip', { hasText: 'Kids' }).click();
+    await row(page, 'Garden').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    check(`Tag modes${k}: Pre-selected can be unticked (no PIN); Always still sent`, JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[1]?.tags) === '[5]' && await p.locator('dash-modal .keys').count() === 0);
+    await page.close();
+  }
+  {
+    const { page } = await lib('?sun=up&arr=1&arrold=019', 'TV', undefined, modes);
+    await search(page);
+    const p = panel(page);
+    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    const d = (await sent(page, 'family_dash_sonarr_add'))[0];
+    check('Tag modes, v0.19.0 package (no tag list): no chips, no tags sent, the add goes ahead', d && !('tags' in d) && await p.locator('dash-modal .tagchip').count() === 0, JSON.stringify(d));
+    await page.close();
+  }
+  { // Settings: the mode bar per tag, only once named
+    const { page } = await open('?sun=up&arr=1');
+    const p = panel(page);
+    await p.locator('button.gear').click(); await page.waitForTimeout(1200);
+    const bar = p.locator('dash-modal .seg.tagmode.sonarr[data-tag="2"]');
+    check('Tag modes (Settings): Optional · Pre-selected · Always, off until the tag has a name', (await bar.locator('button').allTextContents()).join('|') === 'Optional|Pre-selected|Always' && await bar.locator('button').first().isDisabled());
+    await p.locator('dash-modal input.arrtag.sonarr[data-tag="2"]').fill('Kids'); await p.locator('dash-modal input.arrtag.sonarr[data-tag="2"]').dispatchEvent('change');
+    check('Tag modes (Settings): named → Optional', await bar.locator('button.m-optional').getAttribute('aria-pressed') === 'true' && !(await bar.locator('button.m-always').isDisabled()));
+    await bar.locator('button.m-always').click();
+    await p.locator('dash-modal button.save-arr').click(); await page.waitForTimeout(500);
+    const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']?.arr);
+    check('Tag modes (Settings): saved as {name, mode}', JSON.stringify(sys?.sonarr?.tags?.['2']) === '{"name":"Kids","mode":"always"}', JSON.stringify(sys?.sonarr?.tags));
+    // Quality table: rows 4K / HD / SD, Make default only where a profile is set.
+    const rows = (await p.locator('dash-modal .qualtab tbody th').allTextContents()).map((t) => t.trim());
+    check('Quality table: rows 4K, HD, SD; HD defaults to "The first profile", SD/4K to "Not offered"', rows.join('|') === '4K|HD|SD'
+      && (await p.locator('dash-modal select.arrhd.sonarr option').first().textContent()) === 'The first profile' && (await p.locator('dash-modal select.arrsd.sonarr option').first().textContent()) === 'Not offered', rows.join('|'));
+    check('Quality table: ✓ Default on HD; SD and 4K can’t be default until mapped', await p.locator('dash-modal .arrdefq.qhd').getAttribute('aria-pressed') === 'true'
+      && await p.locator('dash-modal .arrdefq.qsd').isDisabled() && await p.locator('dash-modal .arrdefq.q4k').isDisabled());
+    await p.locator('dash-modal select.arrsd.sonarr').selectOption({ label: 'SD' });
+    await p.locator('dash-modal .arrdefq.qsd').click();
+    check('Quality table: map SD, Make default moves the ✓', await p.locator('dash-modal .arrdefq.qsd').getAttribute('aria-pressed') === 'true' && await p.locator('dash-modal .arrdefq[aria-pressed="true"]').count() === 1);
+    await p.locator('dash-modal button.save-arr').click(); await page.waitForTimeout(500);
+    const s2 = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']?.arr);
+    check('Quality table: SD profile and SD default saved', s2?.quality === 'sd' && s2?.sonarr?.sd === 8, JSON.stringify(s2));
+    await page.close();
+  }
+  // v0.20: SD; the bar lists only mapped tiers, per app
+  const sdq = { arr: { quality: 'sd', sonarr: { sd: 8, hd: 4, uhd: 7 }, radarr: { hd: 1 } } };
+  {
+    const { page } = await lib('?sun=up&arr=1', 'TV', undefined, sdq);
+    await search(page);
+    const p = panel(page);
+    const bar = (await p.locator('dash-modal .seg.qual button').allTextContents()).map((t) => t.trim());
+    check('SD: the Add bar lists SD | HD | 4K when all are mapped, SD (the default) picked', bar.join('|') === 'SD|HD|4K' && await p.locator('dash-modal .seg.qual button.qsd').getAttribute('aria-pressed') === 'true', bar.join('|'));
+    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    check('SD: adds with the SD profile', (await sent(page, 'family_dash_sonarr_add'))[0]?.profile_id === 8);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(900);
+    check('SD: the show sheet lists the mapped tiers, HD picked', (await p.locator('dash-modal .showqual button').allTextContents()).map((t) => t.trim()).join('|') === 'SD|HD|4K'
+      && await p.locator('dash-modal .showqual button.qhd').getAttribute('aria-pressed') === 'true');
+    await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(200);
+    await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(400);
+    await search(page);
+    check('SD: Radarr with only HD → just the label, no bar; adds in HD (nearest)', await p.locator('dash-modal .seg.qual').count() === 0 && (await p.locator('dash-modal .qone').textContent()).trim() === 'HD');
+    await page.close();
+  }
+  {
+    const { page } = await lib(kid, 'TV', undefined, sdq);
+    await search(page);
+    const p = panel(page);
+    await p.locator('dash-modal .seg.qual button.q4k').click(); await page.waitForTimeout(400);
+    check('SD (kid): another tier is still locked behind the PIN', await p.locator('dash-modal .keys .key').count() === 11);
+    await page.close();
+  }
   {
     const { page } = await lib('?sun=up&arr=1&arrold=1');
     const p = panel(page);
@@ -1895,7 +1996,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     const p = panel(page);
     await p.locator('button.gear').click(); await page.waitForTimeout(1200);
     const opts = await p.locator('dash-modal select.arruhd.sonarr option').allTextContents();
-    check('Settings: the 4K choice lists Sonarr’s own profiles', opts.includes('Ultra-HD') && opts.includes('None (no 4K)'), opts.join('|'));
+    check('Settings: the 4K choice lists Sonarr’s own profiles', opts.includes('Ultra-HD') && opts.includes('Not offered'), opts.join('|'));
     await p.locator('dash-modal select.kidlimit').selectOption('3');
     await p.locator('dash-modal button.save-kids').click(); await page.waitForTimeout(500);
     await p.locator('dash-modal select.arruhd.sonarr').selectOption({ label: 'Ultra-HD' });

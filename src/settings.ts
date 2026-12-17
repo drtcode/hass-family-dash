@@ -31,10 +31,16 @@ export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'da
 /** TV & Movies for kids (kid-safe, no grown-up): what they may add, and whether they may start searches. */
 export interface KidsCfg { limit: number; find: boolean; unrated: boolean }
 export const KIDS_DEFAULTS: KidsCfg = { limit: 2, find: true, unrated: false };
-/** TV & Movies, admins only: which Sonarr/Radarr profiles mean HD and 4K, the default, and the library folder. */
-export interface ArrAppCfg { hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, string> }
+/** How a named tag behaves on Add: a chip that starts off, a chip that starts on, or always sent (no chip). */
+export type TagMode = 'optional' | 'preselect' | 'always';
+export const TAG_MODES: TagMode[] = ['optional', 'preselect', 'always'];
+export const TAG_MODE_LABEL: Record<TagMode, string> = { optional: 'Optional', preselect: 'Pre-selected', always: 'Always' };
+export interface TagCfg { name: string; mode: TagMode }
+/** TV & Movies, admins only: which Sonarr/Radarr profiles mean SD, HD and 4K, the default, the library folders, the tags on Add. */
+export interface ArrAppCfg { sd?: number; hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, TagCfg> }
+export type QualityTier = 'sd' | 'hd' | '4k';
 /** person: the Add sheet's preselected person key ('' or unset: Family). */
-export interface ArrCfg { quality: 'hd' | '4k'; person?: string; sonarr: ArrAppCfg; radarr: ArrAppCfg }
+export interface ArrCfg { quality: QualityTier; person?: string; sonarr: ArrAppCfg; radarr: ArrAppCfg }
 const PERSON_KEY = /^(person\.[a-z0-9_]{1,100}|name:[a-z0-9-]{1,40})$/;
 const ROOT_OK = (v: unknown): v is string => typeof v === 'string' && v.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v) && !/[\u0000-\u001f]/.test(v);
 export const ARR_DEFAULTS: ArrCfg = { quality: 'hd', sonarr: {}, radarr: {} };
@@ -155,6 +161,7 @@ export function validate(raw: unknown, layer: Layer): Stored {
     const app = (v: unknown): ArrAppCfg => {
       const x = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
       const o: ArrAppCfg = {};
+      const sd = int(x.sd, 1, 1e6); if (sd !== undefined) o.sd = sd;
       const hd = int(x.hd, 1, 1e6); if (hd !== undefined) o.hd = hd;
       const uhd = int(x.uhd, 1, 1e6); if (uhd !== undefined) o.uhd = uhd;
       if (ROOT_OK(x.root)) o.root = x.root;
@@ -163,13 +170,18 @@ export function validate(raw: unknown, layer: Layer): Stored {
         if (Object.keys(f).length) o.folders = f as Record<string, string>;
       }
       if (x.tags && typeof x.tags === 'object' && !Array.isArray(x.tags)) {
-        const t = Object.fromEntries(Object.entries(x.tags as Record<string, unknown>).slice(0, 50)
-          .filter(([k, v]) => /^[1-9][0-9]{0,6}$/.test(k) && typeof v === 'string' && v.trim() && v.length <= 30).map(([k, v]) => [k, (v as string).trim()]));
+        // v0.19 stored a bare name; v0.20 {name, mode}. A bad mode reads as optional.
+        const t = Object.fromEntries(Object.entries(x.tags as Record<string, unknown>).slice(0, 50).flatMap(([k, v]) => {
+          const w = (typeof v === 'string' ? { name: v } : v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+          const name = typeof w.name === 'string' ? w.name.trim() : '';
+          if (!/^[1-9][0-9]{0,6}$/.test(k) || !name || name.length > 30) return [];
+          return [[k, { name, mode: TAG_MODES.includes(w.mode as TagMode) ? w.mode as TagMode : 'optional' }]];
+        }));
         if (Object.keys(t).length) o.tags = t;
       }
       return o;
     };
-    out.arr = { quality: ar.quality === '4k' ? '4k' : 'hd', sonarr: app(ar.sonarr), radarr: app(ar.radarr) };
+    out.arr = { quality: ar.quality === '4k' || ar.quality === 'sd' ? ar.quality : 'hd', sonarr: app(ar.sonarr), radarr: app(ar.radarr) };
     if (typeof ar.person === 'string' && PERSON_KEY.test(ar.person)) out.arr.person = ar.person;
   }
   if (layer === 'tablet') for (const k of HOUSE_ONLY) delete out[k];
