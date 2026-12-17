@@ -89,6 +89,8 @@ const shots = [
   ['phone-security-water', 390, 844, `?now=${morning}&sun=up&view=security`],
   ['tablet-real-media-tv', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'tv'],
   ['tablet-real-media-show', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShow'],
+  ['tablet-real-media-add', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'tvAdd'],
+  ['phone-media-add', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tvAdd'],
   ['phone-media-tv', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tv'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
   ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
@@ -128,6 +130,7 @@ const sheets = {
   updates: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .updcheck').click(); await page.waitForTimeout(700); },
   settingsArr: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal button.arrtest').first().click(); await page.waitForTimeout(700); await p.locator('dash-modal .arrconn').first().scrollIntoViewIfNeeded(); },
   tv: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(700); },
+  tvAdd: async (p, page) => { await sheets.tv(p, page); await p.locator('button.arradd').click(); await page.waitForTimeout(400); await p.locator('dash-modal input.arrq').fill('*'); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(900); },
   tvShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(1000); },
   settingsArt: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal select.artstyle').selectOption('custom'); await page.waitForTimeout(200); await p.locator('dash-modal select.artfit').scrollIntoViewIfNeeded(); },
   artCover: async (p, page) => {

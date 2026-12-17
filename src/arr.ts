@@ -24,7 +24,23 @@ export const ARR = {
   mProfiles: 'family_dash_radarr_profiles',
   mSearchMissing: 'family_dash_radarr_search_missing',
   movieSearch: 'family_dash_radarr_movie_search',
+  // v0.19: add, quality, library folders (re-run `install.sh --arr` to get these)
+  sLookup: 'family_dash_sonarr_lookup',
+  sRoots: 'family_dash_sonarr_rootfolders',
+  sAdd: 'family_dash_sonarr_add',
+  sSetProfile: 'family_dash_sonarr_set_profile',
+  mLookup: 'family_dash_radarr_lookup',
+  mRoots: 'family_dash_radarr_rootfolders',
+  mAdd: 'family_dash_radarr_add',
+  mSetProfile: 'family_dash_radarr_set_profile',
 } as const;
+
+/** Per app: the commands behind Add and the quality switch. */
+export const ADD_CMDS: Record<ArrApp, { lookup: ArrCmd; roots: ArrCmd; add: ArrCmd; setProfile: ArrCmd; profiles: ArrCmd }> = {
+  sonarr: { lookup: ARR.sLookup, roots: ARR.sRoots, add: ARR.sAdd, setProfile: ARR.sSetProfile, profiles: ARR.sProfiles },
+  radarr: { lookup: ARR.mLookup, roots: ARR.mRoots, add: ARR.mAdd, setProfile: ARR.mSetProfile, profiles: ARR.mProfiles },
+};
+export const appOf = (tab: ArrTab): ArrApp => (tab === 'tv' ? 'sonarr' : 'radarr');
 export type ArrCmd = (typeof ARR)[keyof typeof ARR];
 
 /** The helpers holding each app's address (set in Settings → Movies & TV). */
@@ -73,7 +89,7 @@ export async function arrStatus(h: Hass, app: ArrApp): Promise<string> {
 }
 
 /** Ids these commands take; every one must be a whole number above 0. */
-const ID_KEYS = ['series_id', 'movie_id'] as const;
+const ID_KEYS = ['series_id', 'movie_id', 'tvdb_id', 'tmdb_id', 'profile_id'] as const;
 
 export class ArrError extends Error {}
 
@@ -82,9 +98,27 @@ export function arrMessage(app: ArrApp, e: unknown): string {
   const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
   const s = String((e as { message?: string })?.message ?? e ?? '');
   if (/\b401\b|unauthori[sz]ed/i.test(s)) return `${name} key is wrong (see DEPLOY)`;
+  if (s === 'unexpected') return `${name} sent an answer that isn’t a list`;
+  if (/^answered \d+/.test(s)) return `${name} isn’t answering (${s.replace('answered ', 'error ')})`;
   if (e instanceof ArrError) return s;
   return `Couldn’t reach ${name}`;
 }
+
+/** A list answer ([…] or {records: […]}); null when it isn't one (a proxy's login page, an error text). */
+export function listOf<T>(x: unknown): T[] | null {
+  if (Array.isArray(x)) return x as T[];
+  const r = (x as { records?: unknown } | null)?.records;
+  return Array.isArray(r) ? (r as T[]) : null;
+}
+
+/** How an app has been answering: misses in a row, since when, the last words, the last good answer. */
+export interface ArrHealth { fails: number; since: number; msg: string; okAt: number }
+export function nextHealth(prev: ArrHealth | undefined, err: string, now: number): ArrHealth {
+  if (!err) return { fails: 0, since: 0, msg: '', okAt: now };
+  return { fails: (prev?.fails ?? 0) + 1, since: prev?.fails ? prev.since : now, msg: err, okAt: prev?.okAt ?? 0 };
+}
+/** Down: two misses in a row (one blip isn't news). */
+export const isDown = (x: ArrHealth | undefined): boolean => !!x && x.fails >= 2;
 
 /** Call one command and return its JSON. Bad ids are never sent; a non-2xx answer is an ArrError. */
 export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<string, unknown> = {}): Promise<T> {
@@ -93,6 +127,7 @@ export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<st
     const ids = data.episode_ids;
     if (!Array.isArray(ids) || !ids.length || !ids.every((n) => Number.isInteger(n) && n > 0)) throw new ArrError('bad id');
   }
+  if ('term' in data && !(typeof data.term === 'string' && data.term.trim() && data.term.length <= 100)) throw new ArrError('bad search');
   const r = await h.callService('rest_command', arrCmdName(h, cmd), data, undefined, false, true);
   const res = (r?.response ?? r) as { status?: number; content?: unknown } | undefined;
   const status = Number(res?.status ?? 0);
@@ -120,6 +155,12 @@ export interface QueueItem {
   series?: { title?: string }; episode?: { seasonNumber?: number; episodeNumber?: number; title?: string }; movie?: { title?: string };
 }
 export interface Profile { id: number; name: string }
+export interface RootFolder { id?: number; path: string; accessible?: boolean; freeSpace?: number }
+/** A search result (series/lookup, movie/lookup): id > 0 means it's already in the library. */
+export interface Lookup {
+  id?: number; tvdbId?: number; tmdbId?: number; title: string; year?: number; certification?: string;
+  images?: Img[]; remotePoster?: string; overview?: string; network?: string; studio?: string; runtime?: number;
+}
 
 /** Paged answers ({records}) or a plain list. */
 export const records = <T>(x: unknown): T[] => (Array.isArray(x) ? x : Array.isArray((x as { records?: unknown })?.records) ? (x as { records: T[] }).records : []) as T[];
@@ -223,7 +264,8 @@ export function seasonsVM(eps: Episode[], now: Date, tz: string): { seasons: Sea
   for (const e of eps) if (e.seasonNumber > 0) (by.get(e.seasonNumber) ?? by.set(e.seasonNumber, []).get(e.seasonNumber)!).push(e);
   const aired = (e: Episode) => !!e.airDateUtc && Date.parse(e.airDateUtc) <= now.getTime();
   const missingIds: number[] = [];
-  const seasons = [...by.entries()].sort(([a], [b]) => a - b).map(([n, list]) => {
+  // Newest season first: that's the one people are watching.
+  const seasons = [...by.entries()].sort(([a], [b]) => b - a).map(([n, list]) => {
     list.sort((a, b) => a.episodeNumber - b.episodeNumber);
     const have = list.filter((e) => e.hasFile).length;
     const out = list.filter(aired).length;
@@ -234,4 +276,76 @@ export function seasonsVM(eps: Episode[], now: Date, tz: string): { seasons: Sea
   });
   const up = eps.filter((e) => e.seasonNumber > 0 && e.airDateUtc && !aired(e)).sort((a, b) => Date.parse(a.airDateUtc!) - Date.parse(b.airDateUtc!))[0];
   return { seasons, missingIds, next: up ? `${shortDay(up.airDateUtc!, tz)} · S${up.seasonNumber} E${up.episodeNumber}` : '' };
+}
+
+// ---------- adding (v0.19) ----------
+
+/** The kids' limit: 0 nothing … 4 anything. Ratings are US film and TV (what Sonarr and Radarr report). */
+export const LIMITS = ['Nothing', 'G · TV-Y, TV-G', 'PG · TV-PG', 'PG-13 · TV-14', 'Anything'] as const;
+const LADDER: Record<string, number> = {
+  'G': 1, 'TV-Y': 1, 'TV-G': 1,
+  'PG': 2, 'TV-Y7': 2, 'TV-Y7-FV': 2, 'TV-PG': 2,
+  'PG-13': 3, 'TV-14': 3,
+  'R': 4, 'NC-17': 4, 'TV-MA': 4,
+};
+/** 1 (G) … 4 (R, TV-MA); null: unrated or a rating this doesn't know. */
+export function ratingLevel(cert: string | undefined | null): number | null {
+  const c = String(cert ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  return LADDER[c] ?? null;
+}
+export interface Kids { limit: number; find: boolean; unrated: boolean }
+/** May a kid (kid-safe, no grown-up) add this? Unrated only when allowed. UI-only: HA doesn't enforce it. */
+export function kidsMayAdd(cert: string | undefined, kids: Kids): boolean {
+  if (kids.limit <= 0) return false;
+  const lvl = ratingLevel(cert);
+  return lvl === null ? kids.unrated : lvl <= kids.limit;
+}
+
+export interface FoundVM { key: string; ext: number; title: string; year: string; cert: string; poster: string; mono: string; inLib: number; sub: string }
+export function foundVMs(tab: ArrTab, list: Lookup[]): FoundVM[] {
+  return list.slice(0, 20).map((x) => {
+    const ext = Number(tab === 'tv' ? x.tvdbId : x.tmdbId) || 0;
+    const poster = posterOf(x.images) || (/^https:\/\//.test(x.remotePoster ?? '') ? posterOf([{ coverType: 'poster', remoteUrl: x.remotePoster }]) : '');
+    return {
+      key: `${tab}${ext}`, ext, title: x.title, year: x.year ? String(x.year) : '', cert: (x.certification ?? '').trim(), poster, mono: mono(x.title),
+      inLib: Number.isInteger(x.id) && (x.id as number) > 0 ? (x.id as number) : 0, sub: (tab === 'tv' ? x.network : x.studio) ?? '',
+    };
+  }).filter((v) => v.ext > 0 && v.title);
+}
+
+export type Monitor = 'firstSeason' | 'future' | 'all';
+export type When = 'released' | 'now';
+export type Quality = 'hd' | '4k';
+export const MONITORS: Array<[Monitor, string]> = [['firstSeason', 'First season'], ['future', 'New episodes'], ['all', 'Every episode']];
+export const WHENS: Array<[When, string]> = [['released', 'When it’s out'], ['now', 'Right away']];
+
+/** A library folder: an absolute path (Linux or Windows), no control characters. */
+export const rootOk = (p: unknown): p is string => typeof p === 'string' && p.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(p) && !/[\u0000-\u001f]/.test(p);
+
+/** What the add command gets; throws (never sends) when something's off. */
+export function addData(tab: ArrTab, f: FoundVM, o: { profile: number | undefined; root: string | undefined; monitor?: Monitor; when?: When }): Record<string, unknown> {
+  if (!(Number.isInteger(f.ext) && f.ext > 0)) throw new ArrError('bad id');
+  if (!(Number.isInteger(o.profile) && (o.profile as number) > 0)) throw new ArrError('No quality profile: set one in Settings → Movies & TV');
+  if (!rootOk(o.root)) throw new ArrError('No library folder: set one in Settings → Movies & TV');
+  const base = { title: f.title.slice(0, 200), profile_id: o.profile, root: o.root };
+  return tab === 'tv'
+    ? { tvdb_id: f.ext, ...base, monitor: MONITORS.some(([m]) => m === o.monitor) ? o.monitor : 'firstSeason' }
+    : { tmdb_id: f.ext, ...base, when: o.when === 'now' ? 'now' : 'released' };
+}
+
+/** The HD / 4K profile ids an admin picked for each app (Settings → Movies & TV). */
+export interface ArrAppCfg { hd?: number; uhd?: number; root?: string }
+/** Which profile "HD" or "4K" means here; HD falls back to the first profile. */
+export function profileFor(q: Quality, cfg: ArrAppCfg | undefined, profiles: Profile[] | undefined): number | undefined {
+  return q === '4k' ? cfg?.uhd : cfg?.hd ?? profiles?.[0]?.id;
+}
+/** Is this item HD or 4K, by its profile? null: neither (another profile). */
+export function qualityOf(profileId: number | undefined, cfg: ArrAppCfg | undefined): Quality | null {
+  if (profileId == null) return null;
+  return profileId === cfg?.uhd ? '4k' : profileId === cfg?.hd ? 'hd' : null;
+}
+/** The add sheet's and Settings' check: the package has the v0.19 commands. */
+export function arrCanAdd(h: Hass, app: ArrApp): boolean {
+  const rc = h.services?.rest_command ?? {};
+  return Object.values(ADD_CMDS[app]).every((c) => c in rc);
 }

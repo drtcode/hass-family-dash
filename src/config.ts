@@ -23,6 +23,10 @@ const make = () => ({
   settingsAdults: undefined as string[] | undefined,
   /** Art mode: full-screen public-domain art after idle time, outside night hours (src/settings.ts ArtCfg). */
   art: undefined as import('./settings.ts').ArtCfg | undefined,
+  /** TV & Movies: what kids may add and find (src/settings.ts KidsCfg). */
+  kids: { limit: 2, find: true, unrated: false } as import('./settings.ts').KidsCfg,
+  /** TV & Movies: HD/4K profiles and library folders (house settings, admins). */
+  arr: undefined as import('./settings.ts').ArrCfg | undefined,
   /** Unset: the first weather.* entity. */
   weather: undefined as string | undefined,
   /** Unset: every calendar.* (garbage/recycling calendars become chore reminders). */

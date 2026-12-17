@@ -147,9 +147,21 @@ run the same `--arr` line again with the new version.
 - **Tabs show "Not set up"** (admins only): the package is installed but no address is saved yet. Others see no tabs.
 - **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.
 
+**Adding shows and movies (v0.19.0+).** Run the `--arr` line again once to get the new calls (search, add, quality,
+library folders); Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
+- **What kids can do:** *Kids can add up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
+  *Kids can find missing* (on) and *Kids can add unrated* (off). Anything above asks for a grown-up's PIN.
+- **Quality and folders** (admins): which Sonarr/Radarr profile means **HD** and which **4K**, the default for new
+  ones, and the library folder. Unset, adds use the first profile and the first library folder. The HD | 4K switch
+  (in Add and on a show) only appears once a 4K profile is picked, and is locked on the kid-safe tablet.
+
+**Outages.** If Sonarr or Radarr stops answering (two misses in a row), Media says so, keeps what it last had, and Now
+shows a notice until it's back. Away from Media, the dashboard checks each app's status every 5 minutes (2 while one is down).
+
 **Know the limit.** Every signed-in HA user, the kid-safe tablet included, can run these actions; any rest_command
-is open to any user. Here that's reading and searching, which is harmless. Hiding things on the tablet is a choice
-the dashboard makes, not something HA enforces.
+is open to any user. Reading and searching are harmless, but the add and quality calls work too: someone who opens
+HA's developer tools (or its API) as the tablet user could add a show above the kids' limit. The limits, like hiding
+things on the tablet, are a choice the dashboard makes, not something HA enforces. Nothing here can delete.
 
 ## 4. Publishing a release (maintainer)
 

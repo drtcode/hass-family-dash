@@ -58,6 +58,40 @@ export const styles = css`
   .mediah .cnt { color: var(--muted); font-weight: 500; }
   .missonly { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--well); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; }
   .missonly[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+  .mediah .arradd { margin-left: auto; }
+  .arradd { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
+  .arradd svg.i { width: 20px; height: 20px; }
+  .seg button[aria-pressed='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
+  .seg.qual button svg.i { width: 16px; height: 16px; }
+  .arrdown { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 20px; text-align: center; }
+  .arrdown svg.i { width: 36px; height: 36px; color: var(--muted); }
+  .arrdown span { color: var(--muted); max-width: 44ch; }
+  .arrdown .sbtn { margin-top: 6px; }
+  .arrstale { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 12px; border-radius: 14px; background: var(--well); }
+  .arrstale svg.i { width: 22px; height: 22px; flex: none; color: var(--muted); }
+  .arrstale span { flex: 1; min-width: 0; }
+  .arrstale .sbtn { min-height: 40px; }
+  .addsheet { display: flex; flex-direction: column; gap: 12px; }
+  .addsearch { display: flex; gap: 8px; }
+  .addsearch input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; }
+  .addsearch .sbtn { display: inline-flex; align-items: center; gap: 6px; }
+  .found { display: flex; flex-direction: column; gap: 8px; }
+  .frow { display: grid; grid-template-columns: 44px 1fr auto auto; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .frow .ftxt { display: flex; flex-direction: column; min-width: 0; }
+  .frow .ftxt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frow .ferr { color: var(--alert); }
+  .pimg.tiny { width: 44px; border-radius: 8px; }
+  .pimg.tiny .pmono { font-size: 14px; left: 6px; bottom: 4px; }
+  .rating { min-width: 44px; text-align: center; padding: 3px 8px; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--ink); font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+  .rating.nr { box-shadow: inset 0 0 0 1.5px var(--line); color: var(--muted); font-weight: 600; }
+  .addbtn { min-width: 96px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .addbtn.locked { background: var(--well); color: var(--ink); }
+  .addbtn svg.i { width: 18px; height: 18px; }
+  .frow .tag { padding: 6px 12px; border-radius: 999px; background: var(--well); font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .frow .tag.added { color: var(--ink); }
+  .addopts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .showqual { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .setsheet h4.sub { font-size: 14px; font-weight: 600; margin: 12px 0 6px; color: var(--ink); }
   .playing { margin: -6px 0 0; }
   .lib { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
   .posters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 12px; align-content: start; }
@@ -660,6 +694,8 @@ export const styles = css`
     .facts.readings { grid-template-columns: minmax(0, 1fr); }
     .brow .bar { width: 64px; }
     .seg button { padding: 0 14px; }
+    .frow { grid-template-columns: 44px 1fr auto; }
+    .frow .rating { grid-column: 2; justify-self: start; grid-row: 2; }
     nav.rail button { font-size: 12px; }
     .ver { bottom: calc(80px + env(safe-area-inset-bottom)); }
     .monthwrap { grid-template-columns: minmax(0, 1fr); }

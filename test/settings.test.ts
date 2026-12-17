@@ -86,3 +86,16 @@ test('editMode: admins edit the house; the kid-safe login edits its own layer on
   assert.equal(editMode({ ...base, kidLogin: true, adultActive: true, adultBy: 'person.mum' }), 'read', 'not a settings adult');
   assert.equal(editMode({ ...base, kidLogin: true, adultActive: true, adultBy: 'person.dad' }), 'tablet');
 });
+
+test('kids (TV & Movies): both layers, key by key, defaults filled; arr profiles are house-only and checked', () => {
+  const h = validate({ kids: { limit: 3, find: false, extra: 1 }, arr: { quality: '4k', sonarr: { hd: 4, uhd: 7, root: '/data/tv' }, radarr: { hd: -1, uhd: 1.5, root: 'relative/path' } } }, 'house');
+  assert.deepEqual(h.kids, { limit: 3, find: false });
+  assert.deepEqual(h.arr, { quality: '4k', sonarr: { hd: 4, uhd: 7, root: '/data/tv' }, radarr: {} });
+  assert.deepEqual(validate({ kids: { limit: 9, unrated: 'yes' } }, 'house').kids, {});
+  assert.deepEqual(validate({ arr: { quality: 'x', sonarr: { root: 'C:\\Media\\TV' } } }, 'house').arr, { quality: 'hd', sonarr: { root: 'C:\\Media\\TV' }, radarr: {} });
+  assert.equal(validate({ arr: { quality: '4k' } }, 'tablet').arr, undefined);
+  const t = validate({ kids: { unrated: true } }, 'tablet');
+  const e = effective({}, h, t);
+  assert.deepEqual(e.kids, { limit: 3, find: false, unrated: true });
+  assert.deepEqual(effective({}, {}, {}).kids, { limit: 2, find: true, unrated: false });
+});

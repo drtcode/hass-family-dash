@@ -1,5 +1,6 @@
 // Dev harness: a made-up Sonarr and Radarr behind the dashboard's rest_commands (?arr=1, ?arr=tv, ?arr=mv, ?arr=401,
-// ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down: what Test finds).
+// ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down|selfsigned: what Test finds; &arrold=1: a package from
+// before v0.19, without add / quality; &arrtwins=0: before v0.18.1, without the _insecure twins).
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
 
 const DAY = 86_400_000;
@@ -47,7 +48,7 @@ export function arrMock(mode: string, now: Date) {
     id: i + 1, title, year, hasFile, isAvailable, status, monitored: true, runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
   }));
   const mQueue = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' } }];
-  const st = { calls: [] as Array<[string, Record<string, unknown>]> };
+  const st = { calls: [] as Array<[string, Record<string, unknown>]>, down: '' as string };
   (window as any).__ARR__ = st;
 
   const tv = mode !== 'mv', mv = mode !== 'tv';
@@ -55,6 +56,32 @@ export function arrMock(mode: string, now: Date) {
     ...(tv ? ['status', 'series', 'episodes', 'queue', 'missing', 'profiles', 'search_missing', 'series_search', 'episode_search'].map((n) => `family_dash_sonarr_${n}`) : []),
     ...(mv ? ['status', 'movies', 'queue', 'profiles', 'search_missing', 'movie_search'].map((n) => `family_dash_radarr_${n}`) : []),
   ];
+  if (new URLSearchParams(location.search).get('arrold') !== '1') names.push(
+    ...(tv ? ['lookup', 'rootfolders', 'add', 'set_profile'].map((n) => `family_dash_sonarr_${n}`) : []),
+    ...(mv ? ['lookup', 'rootfolders', 'add', 'set_profile'].map((n) => `family_dash_radarr_${n}`) : []),
+  );
+  // Search results: invented titles across the ratings, one already in the library.
+  const img = (n: number) => [{ coverType: 'poster', remoteUrl: `https://posters.example/${n}.svg` }];
+  const sFound = [
+    { tvdbId: 9001, title: 'Puddle Jumpers', year: 2024, certification: 'TV-Y', network: 'Kids One', images: img(20) },
+    { tvdbId: 9002, title: 'Garden Gnome Detectives', year: 2025, certification: 'TV-PG', network: 'Bluewater', images: img(21) },
+    { tvdbId: 9003, title: 'Night Shift Harbor', year: 2023, certification: 'TV-14', network: 'North', images: img(22) },
+    { tvdbId: 9004, title: 'Iron Coast', year: 2022, certification: 'TV-MA', network: 'North', images: [] },
+    { tvdbId: 9005, title: 'The Pebble Report', year: 2026, certification: '', network: 'Web', images: [] },
+    { id: 1, tvdbId: 8001, title: 'Harbor Lights', year: 2021, certification: 'TV-G', network: 'Bluewater', images: poster(0) },
+  ];
+  const mFound = [
+    { tmdbId: 7001, title: 'The Kite Festival', year: 2025, certification: 'G', studio: 'Paper Moon', images: img(30) },
+    { tmdbId: 7002, title: 'Owl Post', year: 2024, certification: 'PG', studio: 'Paper Moon', images: img(31) },
+    { tmdbId: 7003, title: 'Midnight Ferry', year: 2026, certification: 'PG-13', studio: 'Northlight', images: img(32) },
+    { tmdbId: 7004, title: 'Cold Harbor Heist', year: 2023, certification: 'R', studio: 'Northlight', images: [] },
+    { tmdbId: 7005, title: 'Backyard Film Club', year: 2025, certification: '', studio: 'Indie', images: [] },
+    { id: 1, tmdbId: 6001, title: 'The Long Way Home', year: 2025, certification: 'G', studio: 'Paper Moon', images: poster(1) },
+  ];
+  const match = (list: Array<{ title: string }>, term: unknown) => {
+    const t = String(term ?? '').toLowerCase().trim();
+    return list.filter((x) => t === '*' || x.title.toLowerCase().includes(t));
+  };
   const twins = new URLSearchParams(location.search).get('arrtwins') !== '0'; // &arrtwins=0: an older package without the _insecure calls
   const services = {
     rest_command: Object.fromEntries([...names, ...(twins ? names.map((n) => `${n}_insecure`) : [])].map((n) => [n, {}])),
@@ -68,6 +95,10 @@ export function arrMock(mode: string, now: Date) {
     st.calls.push([called, data]);
     if (called.endsWith('_insecure') && !twins) throw new Error(`Action rest_command.${called} not found`);
     const service = called.replace(/_insecure$/, '');
+    // an outage: &arrdown=1 (can't connect) or =html (a proxy's page with 200), or window.__ARR__.down at any time
+    const down = st.down || new URLSearchParams(location.search).get('arrdown');
+    if (down === 'html') return { response: { status: 200, content: '<html><body>Sign in</body></html>', headers: {} } };
+    if (down) throw new Error('Client error: Cannot connect to host nas.local:8989');
     // &arrstatus=selfsigned: only the _insecure twin gets through
     if (status === 'selfsigned' && !called.endsWith('_insecure')) throw new Error('Client error: certificate verify failed: self-signed certificate');
     if (!names.includes(service)) throw new Error(`Action rest_command.${service} not found`);
@@ -81,10 +112,31 @@ export function arrMock(mode: string, now: Date) {
       case 'family_dash_sonarr_episodes': return ok(eps(Number(data.series_id)));
       case 'family_dash_sonarr_queue': return ok({ page: 1, pageSize: 500, totalRecords: sQueue.length, records: sQueue });
       case 'family_dash_sonarr_missing': return ok({ page: 1, pageSize: 500, totalRecords: missing.length, records: missing });
-      case 'family_dash_sonarr_profiles': return ok([{ id: 4, name: 'HD-1080p' }, { id: 6, name: 'HD - 720p/1080p' }]);
+      case 'family_dash_sonarr_profiles': return ok([{ id: 4, name: 'HD-1080p' }, { id: 6, name: 'HD - 720p/1080p' }, { id: 7, name: 'Ultra-HD' }]);
       case 'family_dash_radarr_movies': return ok(movies);
       case 'family_dash_radarr_queue': return ok({ page: 1, pageSize: 500, totalRecords: mQueue.length, records: mQueue });
-      case 'family_dash_radarr_profiles': return ok([{ id: 1, name: 'HD-1080p' }]);
+      case 'family_dash_radarr_profiles': return ok([{ id: 1, name: 'HD-1080p' }, { id: 5, name: 'Ultra-HD' }]);
+      case 'family_dash_sonarr_lookup': return ok(match(sFound, data.term));
+      case 'family_dash_radarr_lookup': return ok(match(mFound, data.term));
+      case 'family_dash_sonarr_rootfolders': return ok([{ id: 1, path: '/data/tv', accessible: true, freeSpace: 1e12 }]);
+      case 'family_dash_radarr_rootfolders': return ok([{ id: 1, path: '/data/movies', accessible: true, freeSpace: 1e12 }]);
+      case 'family_dash_sonarr_add': {
+        const f = sFound.find((x) => x.tvdbId === data.tvdb_id);
+        if (!f || series.some((x) => x.title === f.title)) return { response: { status: 400, content: [{ errorMessage: 'This series has already been added' }], headers: {} } };
+        const id = series.length + 1;
+        series.push({ id, title: f.title, status: 'continuing', network: f.network, monitored: true, qualityProfileId: Number(data.profile_id), images: f.images,
+          nextAiring: undefined, statistics: { seasonCount: 1, episodeCount: 6, episodeFileCount: 0 } });
+        return { response: { status: 201, content: { id, title: f.title }, headers: {} } };
+      }
+      case 'family_dash_radarr_add': {
+        const f = mFound.find((x) => x.tmdbId === data.tmdb_id);
+        if (!f || movies.some((x) => x.title === f.title)) return { response: { status: 400, content: [{ errorMessage: 'This movie has already been added' }], headers: {} } };
+        const id = movies.length + 1;
+        movies.push({ id, title: f.title, year: f.year, hasFile: false, isAvailable: true, status: 'released', monitored: true, runtime: 90, certification: f.certification, qualityProfileId: Number(data.profile_id), images: f.images });
+        return { response: { status: 201, content: { id, title: f.title }, headers: {} } };
+      }
+      case 'family_dash_sonarr_set_profile': { const x = series.find((v) => v.id === data.series_id); if (x) x.qualityProfileId = Number(data.profile_id); return ok([x]); }
+      case 'family_dash_radarr_set_profile': { const x = movies.find((v) => v.id === data.movie_id); if (x) x.qualityProfileId = Number(data.profile_id); return ok([x]); }
       case 'family_dash_sonarr_episode_search': {
         // the first missing episode is found and starts downloading
         const id = (data.episode_ids as number[])[0];

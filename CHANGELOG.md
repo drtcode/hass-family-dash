@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.19.0
+- **Add shows and movies** (TV & Movies): **Add a show** / **Add a movie** on the right of Media. Search, then **Add**. Each result shows its rating, and what you already have says **In library**. Pick **First season · New episodes · Every episode** for a show, or **When it's out · Right away** for a movie.
+- **Kids' limits:** Settings → Movies & TV → *What kids can do*. On the kid-safe tablet, anything above the limit (PG · TV-PG by default), and anything unrated, shows **🔒 Grown-up**: a grown-up's PIN, then it's added. *Kids can find missing* can be turned off the same way.
+- **HD | 4K:** pick which Sonarr/Radarr profiles mean HD and 4K (and the default, and the library folder) in Settings. Then switch a show or movie between them on its page. Locked on the kid-safe tablet.
+- **When Sonarr or Radarr is down,** Media says so (with **Try again**) instead of "Nothing here yet", keeps showing what it last had, and Now gets a notice until it's back. A sign-in page from a proxy counts as down, not as an empty library.
+- A show's page lists the newest season first, with what's coming up on top.
+- Settings: **Movies & TV** now comes after Calendars.
+- **Run the `--arr` installer line again** to get the new calls (Settings → Movies & TV shows it). Your addresses, keys and switches stay.
+
 ## v0.18.1
 - **TV & Movies with a self-signed certificate:** Settings → Movies & TV has an **Accept self-signed certificate** switch for each app. Test now says **Certificate not trusted** when that's the problem. The switch is kept in HA, so it applies to every screen.
 - **Run the `--arr` installer line again** to get the new package (Settings → Movies & TV shows it when your Sonarr/Radarr address is https). Your addresses and keys stay as they are.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
+import { ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -77,7 +77,9 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
   for (const y of [y0]) {
     assert.ok(!/delete/i.test(y.replace(/^#.*$/gm, '')));
     assert.ok(!/api[_-]?key\s*[:=]\s*[^!\s]/i.test(y.replace(/^#.*$/gm, '').replace(/X-Api-Key: !secret \w+/g, '')));
-    for (const m of y.matchAll(/payload: '(.*)'/g)) assert.ok(!/\{\{(?![^}]*\|\s*(int|map\("int"\)))/.test(m[1]) || /map\("int"\)/.test(m[1]), m[1]);
+    // every value in a body is cast: a whole number, or JSON (a quoted string, true/false, or an int list)
+    for (const m of y.matchAll(/payload: '(.*)'/g)) for (const [, expr] of m[1].matchAll(/\{\{(.*?)\}\}/g)) assert.match(expr, /\|\s*(int\(0\)|to_json)\s*$/, expr);
+    for (const m of y.matchAll(/payload: '(.*)'/g)) for (const [, expr] of m[1].matchAll(/\{\{(.*?)\}\}/g)) if (/to_json/.test(expr) && !/map\("int"\)/.test(expr)) assert.match(expr, /^\s*\(?(\((title|root) \| string\)\[:\d+\]|\(?"|\(monitor)/, expr);
   }
   assert.match(s, /queue\?pageSize=500&includeSeries=true&includeEpisode=true/);
   assert.match(s, /wanted\/missing\?pageSize=500&includeSeries=true/);
@@ -152,7 +154,7 @@ test('seasons: have/total, aired only counts as missing, next episode', () => {
     ep(2, 1, 1, '2026-01-01T00:00:00Z', true), ep(3, 1, 2, '2026-01-08T00:00:00Z', true),
     ep(4, 2, 1, '2026-12-01T00:00:00Z', true), ep(5, 2, 2, '2026-12-08T00:00:00Z', false), ep(6, 2, 3, '2026-12-24T00:00:00Z', false),
   ], now, 'Etc/GMT');
-  assert.deepEqual(v.seasons.map((s) => [s.name, s.have, s.missing.map((m) => m.ep)]), [['Season 1', '2 of 2', []], ['Season 2', '1 of 2 aired', ['E2']]]);
+  assert.deepEqual(v.seasons.map((s) => [s.name, s.have, s.missing.map((m) => m.ep)]), [['Season 2', '1 of 2 aired', ['E2']], ['Season 1', '2 of 2', []]]);
   assert.deepEqual(v.missingIds, [5]);
   assert.equal(v.next, 'Dec 24 · S2 E3');
 });
@@ -160,4 +162,81 @@ test('seasons: have/total, aired only counts as missing, next episode', () => {
 test('a show with nothing typed stays typed', () => {
   const s: ShowVM = { kind: 'tv', id: 1, title: 'x', sub: '', poster: '', mono: 'X', missing: 0, downloading: false, soon: false };
   assert.equal(chipOf(s, true).label, 'All here');
+});
+
+test('ratings: US film and TV on one ladder; unrated (or unknown) only when allowed; Nothing blocks all', () => {
+  assert.equal(ratingLevel('TV-Y'), 1); assert.equal(ratingLevel('g'), 1); assert.equal(ratingLevel('TV-Y7'), 2);
+  assert.equal(ratingLevel('PG'), 2); assert.equal(ratingLevel(' PG-13 '), 3); assert.equal(ratingLevel('TV-14'), 3);
+  assert.equal(ratingLevel('R'), 4); assert.equal(ratingLevel('TV-MA'), 4);
+  for (const nr of ['', 'NR', 'Not Rated', '14A', undefined, null]) assert.equal(ratingLevel(nr), null, String(nr));
+  const k = { limit: 2, find: true, unrated: false };
+  assert.ok(kidsMayAdd('PG', k)); assert.ok(kidsMayAdd('TV-G', k));
+  assert.ok(!kidsMayAdd('PG-13', k)); assert.ok(!kidsMayAdd('TV-14', k)); assert.ok(!kidsMayAdd('', k));
+  assert.ok(kidsMayAdd('', { ...k, unrated: true }));
+  assert.ok(!kidsMayAdd('G', { ...k, limit: 0 })); assert.ok(!kidsMayAdd('', { limit: 0, find: true, unrated: true }));
+  assert.ok(kidsMayAdd('R', { ...k, limit: 4 })); assert.ok(!kidsMayAdd('', { ...k, limit: 4 }));
+  assert.equal(LIMITS.length, 5);
+});
+
+test('search results: external id, rating, in-library, posters (https only); junk dropped', () => {
+  const v = foundVMs('tv', [
+    { tvdbId: 9, title: 'A Show', year: 2024, certification: 'TV-PG', network: 'Net', images: [{ coverType: 'poster', remoteUrl: 'https://x/p.jpg' }] },
+    { id: 3, tvdbId: 10, title: 'Owned', remotePoster: 'https://image.tmdb.org/t/p/original/z.jpg' },
+    { tvdbId: 0, title: 'No id' }, { tvdbId: 11, title: '' },
+  ]);
+  assert.equal(v.length, 2);
+  assert.deepEqual([v[0].ext, v[0].cert, v[0].inLib, v[0].sub, v[0].poster], [9, 'TV-PG', 0, 'Net', 'https://x/p.jpg']);
+  assert.deepEqual([v[1].inLib, v[1].poster], [3, 'https://image.tmdb.org/t/p/w342/z.jpg']);
+  assert.equal(foundVMs('mv', [{ tmdbId: 5, title: 'M', images: [{ coverType: 'poster', remoteUrl: 'http://x' }] }])[0].poster, '');
+});
+
+test('add: a fixed body from checked values; never sent with a bad id, profile or folder', async () => {
+  const [f] = foundVMs('tv', [{ tvdbId: 9, title: 'A Show' }]);
+  assert.deepEqual(addData('tv', f, { profile: 4, root: '/data/tv', monitor: 'future' }), { tvdb_id: 9, title: 'A Show', profile_id: 4, root: '/data/tv', monitor: 'future' });
+  assert.equal(addData('tv', f, { profile: 4, root: '/tv', monitor: 'bogus' as never }).monitor, 'firstSeason');
+  const [m] = foundVMs('mv', [{ tmdbId: 7, title: 'A Film' }]);
+  assert.deepEqual(addData('mv', m, { profile: 1, root: 'D:\\Movies', when: 'now' }), { tmdb_id: 7, title: 'A Film', profile_id: 1, root: 'D:\\Movies', when: 'now' });
+  assert.equal(addData('mv', m, { profile: 1, root: '/m' }).when, 'released');
+  assert.throws(() => addData('tv', f, { profile: undefined, root: '/tv' }), /quality profile/);
+  assert.throws(() => addData('tv', f, { profile: 4, root: 'tv' }), /library folder/);
+  assert.throws(() => addData('tv', f, { profile: 4, root: '/tv\n' }), /library folder/);
+  assert.throws(() => addData('tv', { ...f, ext: 0 }, { profile: 4, root: '/tv' }), /bad id/);
+  assert.ok(!rootOk(undefined) && rootOk('\\\\nas\\tv') && rootOk('/'));
+  // the call itself rejects bad ids and empty searches before HA sees them
+  const calls: unknown[] = [];
+  const h = hass({ response: { status: 201, content: { id: 1 } } }, calls);
+  await assert.rejects(arrCall(h, ARR.sAdd, { tvdb_id: -1, profile_id: 4 }), /bad id/);
+  await assert.rejects(arrCall(h, ARR.sAdd, { tvdb_id: 1, profile_id: 0 }), /bad id/);
+  await assert.rejects(arrCall(h, ARR.sLookup, { term: '   ' }), /bad search/);
+  await assert.rejects(arrCall(h, ARR.sLookup, { term: 'x'.repeat(101) }), /bad search/);
+  assert.equal(calls.length, 0);
+});
+
+test('quality: HD / 4K by the profiles picked in Settings; HD falls back to the first profile', () => {
+  const cfg = { hd: 4, uhd: 7 };
+  assert.equal(profileFor('hd', cfg, []), 4); assert.equal(profileFor('4k', cfg, []), 7);
+  assert.equal(profileFor('hd', undefined, [{ id: 2, name: 'Any' }]), 2); assert.equal(profileFor('4k', {}, [{ id: 2, name: 'Any' }]), undefined);
+  assert.equal(qualityOf(7, cfg), '4k'); assert.equal(qualityOf(4, cfg), 'hd'); assert.equal(qualityOf(6, cfg), null); assert.equal(qualityOf(undefined, cfg), null);
+});
+
+test('add needs the v0.19 commands (an older package: run the installer again)', () => {
+  const all = Object.fromEntries(Object.values(ARR).map((c) => [c, {}]));
+  assert.ok(arrCanAdd(hass(null, [], all), 'sonarr'));
+  const { [ARR.mAdd]: _, ...noAdd } = all;
+  assert.ok(!arrCanAdd(hass(null, [], noAdd), 'radarr'));
+  assert.ok(arrCanAdd(hass(null, [], noAdd), 'sonarr'));
+});
+
+test('outages: a non-list answer is an error; down after two misses in a row; one good answer clears it', () => {
+  assert.deepEqual(listOf([1]), [1]); assert.deepEqual(listOf({ records: [2] }), [2]);
+  assert.equal(listOf('<html>login</html>'), null); assert.equal(listOf({ message: 'x' }), null); assert.equal(listOf(null), null);
+  const a = nextHealth(undefined, 'Couldn’t reach Sonarr', 1000);
+  assert.ok(!isDown(a));
+  const b = nextHealth(a, 'Couldn’t reach Sonarr', 2000);
+  assert.ok(isDown(b)); assert.equal(b.since, 1000);
+  const c = nextHealth(b, '', 3000);
+  assert.ok(!isDown(c)); assert.equal(c.okAt, 3000);
+  assert.equal(nextHealth(c, 'x', 4000).okAt, 3000);
+  assert.equal(msgOf('sonarr', new ArrError('answered 503')), 'Sonarr isn’t answering (error 503)');
+  assert.match(msgOf('radarr', new ArrError('unexpected')), /Radarr sent an answer/);
 });

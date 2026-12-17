@@ -28,6 +28,14 @@ export interface ArtCfg {
 export type ArtFit = 'contain' | 'cover';
 export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'daily', source: 'auto', style: DEFAULT_STYLE, fit: 'contain', clock: true, details: true, allScreens: false };
 
+/** TV & Movies for kids (kid-safe, no grown-up): what they may add, and whether they may start searches. */
+export interface KidsCfg { limit: number; find: boolean; unrated: boolean }
+export const KIDS_DEFAULTS: KidsCfg = { limit: 2, find: true, unrated: false };
+/** TV & Movies, admins only: which Sonarr/Radarr profiles mean HD and 4K, the default, and the library folder. */
+export interface ArrAppCfg { hd?: number; uhd?: number; root?: string }
+export interface ArrCfg { quality: 'hd' | '4k'; sonarr: ArrAppCfg; radarr: ArrAppCfg }
+export const ARR_DEFAULTS: ArrCfg = { quality: 'hd', sonarr: {}, radarr: {} };
+
 /** What the ⚙ sheet can store. */
 export interface Stored {
   night?: { fromHour: number; toHour: number; idleMinutes: number };
@@ -41,10 +49,14 @@ export interface Stored {
   hide?: string[];
   /** Tablet layer: `diff` marks a save that holds only what differs from the house (v0.15.2+). */
   art?: Partial<ArtCfg> & { diff?: true };
+  /** Both layers; the tablet keeps only what differs from the house. */
+  kids?: Partial<KidsCfg>;
+  /** House only. */
+  arr?: ArrCfg;
 }
 
 /** House-only keys: the tablet layer can't change how long adult mode lasts. */
-const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds']);
+const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr']);
 
 const int = (v: unknown, min: number, max: number): number | undefined =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
@@ -127,21 +139,42 @@ export function validate(raw: unknown, layer: Layer): Stored {
     if (typeof a.allScreens === 'boolean') art.allScreens = a.allScreens;
     out.art = art;
   }
+  const k = r.kids as Record<string, unknown> | undefined;
+  if (k && typeof k === 'object' && !Array.isArray(k)) {
+    const kids: Partial<KidsCfg> = {};
+    const limit = int(k.limit, 0, 4); if (limit !== undefined) kids.limit = limit;
+    if (typeof k.find === 'boolean') kids.find = k.find;
+    if (typeof k.unrated === 'boolean') kids.unrated = k.unrated;
+    out.kids = kids;
+  }
+  const ar = r.arr as Record<string, unknown> | undefined;
+  if (ar && typeof ar === 'object' && !Array.isArray(ar)) {
+    const app = (v: unknown): ArrAppCfg => {
+      const x = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+      const o: ArrAppCfg = {};
+      const hd = int(x.hd, 1, 1e6); if (hd !== undefined) o.hd = hd;
+      const uhd = int(x.uhd, 1, 1e6); if (uhd !== undefined) o.uhd = uhd;
+      if (typeof x.root === 'string' && x.root.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(x.root) && !/[\u0000-\u001f]/.test(x.root)) o.root = x.root;
+      return o;
+    };
+    out.arr = { quality: ar.quality === '4k' ? '4k' : 'hd', sonarr: app(ar.sonarr), radarr: app(ar.radarr) };
+  }
   if (layer === 'tablet') for (const k of HOUSE_ONLY) delete out[k];
   return out;
 }
 
 /** YAML ← house ← tablet. Objects (night, art) merge key by key; lists and name maps replace. */
-export function effective(yaml: Partial<DashConfig> | undefined, house: Stored, tablet: Stored): Partial<DashConfig> & { art?: ArtCfg } {
+export function effective(yaml: Partial<DashConfig> | undefined, house: Stored, tablet: Stored): Partial<DashConfig> & { art?: ArtCfg; kids: KidsCfg } {
   const out: Record<string, unknown> = { ...(yaml ?? {}) };
   for (const layer of [house, tablet]) {
     for (const [k, v] of Object.entries(layer)) {
       if (v === undefined) continue;
-      out[k] = (k === 'night' || k === 'art') && out[k] && typeof out[k] === 'object' ? { ...(out[k] as object), ...v } : v;
+      out[k] = (k === 'night' || k === 'art' || k === 'kids') && out[k] && typeof out[k] === 'object' ? { ...(out[k] as object), ...v } : v;
     }
   }
+  out.kids = { ...KIDS_DEFAULTS, ...((out.kids as object) ?? {}) };
   if (out.art) { const { diff: _, ...art } = out.art as Record<string, unknown>; out.art = { ...ART_DEFAULTS, ...art }; }
-  return out as Partial<DashConfig> & { art?: ArtCfg };
+  return out as Partial<DashConfig> & { art?: ArtCfg; kids: KidsCfg };
 }
 
 /**

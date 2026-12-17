@@ -1571,9 +1571,10 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(400);
     check('TV & Movies: Movies tab with its own chips', await p.locator('button.poster').count() === 8 && await p.locator('button.poster .pchip', { hasText: /^Missing$/ }).count() >= 1);
     await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(500);
-    const n0 = (await arrCalls(page)).length;
+    const lists = async () => (await arrCalls(page)).filter((c) => !c.endsWith('_status'));
+    const n0 = (await lists()).length;
     await page.waitForTimeout(6000);
-    check('TV & Movies: no calls while Media is closed', (await arrCalls(page)).length === n0, `${n0} → ${(await arrCalls(page)).length}`);
+    check('TV & Movies: no library calls while Media is closed (only the light status check)', (await lists()).length === n0, `${n0} → ${(await lists()).length}`);
     await page.close();
   }
   {
@@ -1666,6 +1667,189 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(400);
     const w = await page.evaluate(() => document.documentElement.scrollWidth);
     check('TV & Movies (phone): same tabs, 3 across, nothing wider than the screen', await p.locator('.mediah [role=tab]').count() === 3 && w <= 390, String(w));
+    await page.close();
+  }
+}
+
+// 41. TV & Movies: add, the kids' limit, quality (v0.19)
+{
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
+  async function lib(qs, tab = 'TV', vp = { width: 1097, height: 617 }, sys = null) {
+    const o = await open(qs, vp);
+    o.page.on('console', (m) => logs.push(m.text()));
+    await o.page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+    if (sys) { await o.page.evaluate((v) => window.dash.sysSet('family-dash-settings', v), sys); await o.page.waitForTimeout(200); }
+    await o.page.evaluate(() => window.dash.el.go('media'));
+    await o.page.waitForTimeout(800);
+    await panel(o.page).locator('.mediah [role=tab]', { hasText: tab }).click();
+    await o.page.waitForTimeout(500);
+    return o;
+  }
+  const search = async (page, term = '*') => {
+    const p = panel(page);
+    await p.locator('button.arradd').click(); await page.waitForTimeout(400);
+    await p.locator('dash-modal input.arrq').fill(term); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
+  };
+  const row = (page, name) => panel(page).locator('dash-modal .frow', { hasText: name });
+  const sent = (page, cmd) => page.evaluate((c) => window.__ARR__.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
+  const kid = '?sun=up&arr=1&user=kiosk&pins=1';
+  {
+    const { page } = await lib(kid);
+    const p = panel(page);
+    check('Add: the TV tab has "Add a show"', await p.locator('button.arradd').textContent().then((t) => /Add a show/.test(t)));
+    await search(page);
+    check('Add: results with ratings; one is already in the library', await p.locator('dash-modal .frow').count() === 6 && /In library/.test(await row(page, 'Harbor Lights').textContent()) && /TV-PG/.test(await row(page, 'Garden Gnome').textContent()));
+    const locked = async (n) => (await row(page, n).locator('button.addbtn').getAttribute('class')).includes('locked');
+    check('Add (kid, PG limit): TV-Y and TV-PG can be added; TV-14, TV-MA and unrated ask for a grown-up',
+      !(await locked('Puddle')) && !(await locked('Garden')) && await locked('Night Shift') && await locked('Iron Coast') && await locked('Pebble'));
+    await row(page, 'Garden Gnome').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    const d = (await sent(page, 'family_dash_sonarr_add'))[0] ?? {};
+    check('Add (kid): a TV-PG show is added with the first profile, the first folder and the first season', d.tvdb_id === 9002 && d.profile_id === 4 && d.root === '/data/tv' && d.monitor === 'firstSeason' && d.title === 'Garden Gnome Detectives', JSON.stringify(d));
+    check('Add: the row says Added ✓', /Added ✓/.test(await row(page, 'Garden Gnome').textContent()));
+    await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+    check('Add: the library has it', /13/.test(await p.locator('.mediah [role=tab]', { hasText: 'TV' }).textContent()) && await p.locator('button.poster', { hasText: 'Garden Gnome' }).count() === 1);
+    await page.close();
+  }
+  {
+    const { page } = await lib(kid);
+    const p = panel(page);
+    await search(page);
+    await row(page, 'Night Shift').locator('button.addbtn').click(); await page.waitForTimeout(500);
+    check('Add (kid): above the limit opens the PIN pad, nothing sent', await p.locator('dash-modal .keys .key').count() === 11 && !(await sent(page, 'family_dash_sonarr_add')).length);
+    await type(page, PIN); await page.waitForTimeout(900);
+    const d = (await sent(page, 'family_dash_sonarr_add'))[0] ?? {};
+    check('Add (kid): after a grown-up’s PIN it is added, back on the same results', d.tvdb_id === 9003 && /Added ✓/.test(await row(page, 'Night Shift').textContent()), JSON.stringify(d));
+    check('Add: in adult mode nothing is locked', await p.locator('dash-modal button.addbtn.locked').count() === 0);
+    await page.close();
+  }
+  {
+    const { page } = await lib(kid, 'TV', undefined, { kids: { unrated: true } });
+    await search(page);
+    check('Add (kid): "Kids can add unrated" unlocks unrated, not TV-14', !(await row(page, 'Pebble').locator('button.addbtn').getAttribute('class')).includes('locked') && (await row(page, 'Night Shift').locator('button.addbtn').getAttribute('class')).includes('locked'));
+    await page.close();
+    const z = await lib(kid, 'TV', undefined, { kids: { limit: 0 } });
+    await search(z.page);
+    check('Add (kid): limit Nothing locks everything', await panel(z.page).locator('dash-modal button.addbtn:not(.locked)').count() === 0);
+    await z.page.close();
+  }
+  {
+    const { page } = await lib('?sun=up&arr=1');
+    await search(page);
+    const p = panel(page);
+    check('Add (admin): nothing locked, no HD/4K without a 4K profile', await p.locator('dash-modal button.addbtn.locked').count() === 0 && await p.locator('dash-modal .seg.qual').count() === 0);
+    await p.locator('dash-modal .addopts button', { hasText: 'New episodes' }).click();
+    await row(page, 'Iron Coast').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    check('Add: "New episodes" sends monitor: future', (await sent(page, 'family_dash_sonarr_add'))[0]?.monitor === 'future');
+    await page.close();
+  }
+  {
+    const { page } = await lib('?sun=up&arr=1', 'Movies');
+    await search(page);
+    const p = panel(page);
+    check('Add a movie: the Movies tab has its own button and results', /Add a movie/.test(await p.locator('button.arradd').textContent()) && /PG-13/.test(await row(page, 'Midnight Ferry').textContent()));
+    await p.locator('dash-modal .addopts button', { hasText: 'Right away' }).click();
+    await row(page, 'Owl Post').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    const d = (await sent(page, 'family_dash_radarr_add'))[0] ?? {};
+    check('Add a movie: tmdb id, profile, folder and "right away"', d.tmdb_id === 7002 && d.profile_id === 1 && d.root === '/data/movies' && d.when === 'now', JSON.stringify(d));
+    await page.close();
+  }
+  const q = { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7 }, radarr: { hd: 1, uhd: 5 } } };
+  {
+    const { page } = await lib('?sun=up&arr=1', 'TV', undefined, q);
+    await search(page);
+    const p = panel(page);
+    await p.locator('dash-modal .seg.qual button.q4k').click(); await page.waitForTimeout(200);
+    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    check('Quality: with a 4K profile set, 4K adds with it', (await sent(page, 'family_dash_sonarr_add'))[0]?.profile_id === 7);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(700);
+    check('Quality: the show sheet shows HD picked', await p.locator('dash-modal .showqual button.qhd').getAttribute('aria-pressed') === 'true');
+    await p.locator('dash-modal .showqual button.q4k').click(); await page.waitForTimeout(900);
+    const d = (await sent(page, 'family_dash_sonarr_set_profile'))[0] ?? {};
+    check('Quality (admin): 4K changes the show’s profile', d.series_id === 2 && d.profile_id === 7 && /Now 4K/.test(await p.locator('dash-modal .showqual').textContent()), JSON.stringify(d));
+    await page.close();
+  }
+  {
+    const { page } = await lib(kid, 'TV', undefined, q);
+    const p = panel(page);
+    await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(700);
+    await p.locator('dash-modal .showqual button.q4k').click(); await page.waitForTimeout(500);
+    check('Quality (kid): locked, the PIN pad opens, nothing sent', await p.locator('dash-modal .keys .key').count() === 11 && !(await sent(page, 'family_dash_sonarr_set_profile')).length);
+    await type(page, PIN); await page.waitForTimeout(1000);
+    check('Quality (kid): after the PIN it changes, back on the show', (await sent(page, 'family_dash_sonarr_set_profile'))[0]?.profile_id === 7 && await p.locator('dash-modal .showqual').count() === 1);
+    await page.close();
+  }
+  {
+    const { page } = await lib(kid, 'TV', undefined, { kids: { find: false } });
+    const p = panel(page);
+    await p.locator('button.findall').click(); await page.waitForTimeout(500);
+    check('Find (kid): "Kids can find missing" off → the PIN pad, no search', await p.locator('dash-modal .keys .key').count() === 11 && !(await sent(page, 'family_dash_sonarr_search_missing')).length);
+    await type(page, PIN); await page.waitForTimeout(800);
+    check('Find (kid): after the PIN it searches', (await sent(page, 'family_dash_sonarr_search_missing')).length === 1);
+    await page.close();
+  }
+  { // outages: say so, keep what was there, and a notice on Now
+    const { page } = await lib('?sun=up&arr=1&arrdown=1');
+    const p = panel(page);
+    check('Outage: no data → "Couldn’t reach Sonarr" with Try again, not "Nothing here yet"', /Couldn’t reach Sonarr/.test(await p.locator('.arrdown').textContent()) && await p.locator('.arrdown button.arrretry').count() === 1 && !/Nothing here yet/.test(await p.locator('main').textContent()));
+    await page.close();
+    const x = await lib('?sun=up&arr=1&arrdown=html');
+    check('Outage: a page instead of a list (a proxy’s sign-in) is an error, not an empty library', /isn’t a list/.test(await panel(x.page).locator('.arrdown').textContent()));
+    await x.page.close();
+  }
+  {
+    const { page } = await lib('?sun=up&arr=1');
+    const p = panel(page);
+    await page.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
+    await page.waitForTimeout(300);
+    check('Outage: with data → a quiet banner, the posters stay', /Couldn’t reach Sonarr\. Showing what was here at/.test(await p.locator('.arrstale').textContent()) && await p.locator('button.poster').count() === 12);
+    await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(300);
+    check('Outage: a notice on Now', /Couldn’t reach Sonarr/.test(await p.locator('.strip').textContent()) && /TV may be out of date/.test(await p.locator('.strip').textContent()));
+    await page.evaluate(async () => { window.__ARR__.down = ''; await window.dash.el.pingArr(); });
+    await page.waitForTimeout(300);
+    check('Outage: back → the notice goes', !/Couldn’t reach Sonarr/.test(await p.locator('.strip').textContent()));
+    await page.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.pingArr(); });
+    await page.waitForTimeout(300);
+    check('Outage: one miss isn’t news', !/Couldn’t reach Sonarr/.test(await p.locator('.strip').textContent()));
+    await page.close();
+  }
+  {
+    const { page } = await lib('?sun=up&arr=1');
+    const p = panel(page);
+    await p.locator('button.poster', { hasText: 'Planet Patrol' }).click(); await page.waitForTimeout(900);
+    const names = await p.locator('dash-modal .season .srow b').allTextContents();
+    check('Show: coming up first, then the newest season down', names.join('|') === 'Coming up|Season 3|Season 2|Season 1', names.join('|'));
+    await page.close();
+  }
+  {
+    const { page } = await open('?sun=up&arr=1');
+    await panel(page).locator('button.gear').click(); await page.waitForTimeout(600);
+    const hs = await panel(page).locator('dash-modal h3.sh').allTextContents();
+    check('Settings: Movies & TV comes after Calendars', hs.indexOf('Movies & TV') === hs.indexOf('Calendars') + 1, hs.join('|'));
+    await page.close();
+  }
+  {
+    const { page } = await lib('?sun=up&arr=1&arrold=1');
+    const p = panel(page);
+    check('Older package: no Add button', await p.locator('button.arradd').count() === 0);
+    await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(300);
+    await p.locator('button.gear').click(); await page.waitForTimeout(600);
+    check('Older package: Settings says to run the installer line again', await p.locator('dash-modal .arrnew').count() === 1 && /--arr/.test(await p.locator('dash-modal .arrnew + .cmdbox').textContent()) && await p.locator('dash-modal select.arruhd').count() === 0);
+    await page.close();
+  }
+  {
+    const { page } = await open('?sun=up&arr=1');
+    const p = panel(page);
+    await p.locator('button.gear').click(); await page.waitForTimeout(1200);
+    const opts = await p.locator('dash-modal select.arruhd.sonarr option').allTextContents();
+    check('Settings: the 4K choice lists Sonarr’s own profiles', opts.includes('Ultra-HD') && opts.includes('None (no 4K)'), opts.join('|'));
+    await p.locator('dash-modal select.kidlimit').selectOption('3');
+    await p.locator('dash-modal button.save-kids').click(); await page.waitForTimeout(500);
+    await p.locator('dash-modal select.arruhd.sonarr').selectOption({ label: 'Ultra-HD' });
+    await p.locator('dash-modal select.arrroot.sonarr').selectOption('/data/tv');
+    await p.locator('dash-modal button.save-arr').click(); await page.waitForTimeout(500);
+    const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']);
+    check('Settings: kids’ limit and 4K profile + folder saved for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
     await page.close();
   }
 }
