@@ -1915,22 +1915,23 @@ export class FamilyDashPanel extends LitElement {
             <label class="fld"><span>${name}: 4K profile</span>${prof('uhd')}</label></div>`;
         })}
         <h4 class="sub">Folders</h4>
-        <p class="muted small">Where each person’s additions go. Someone without a folder uses Everyone’s. Default: who’s picked when Add opens.</p>
+        <p class="muted small">Where each person’s additions go. Someone without a folder uses Family’s. Default: who’s picked when Add opens.</p>
         <div class="tabwrap"><table class="foldtab">
-          <thead><tr><th scope="col">Who</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder' : 'Radarr folder'}</th>`)}<th scope="col">Default</th></tr></thead>
-          <tbody>${[{ key: '', name: 'Everyone' }, ...people(h).map((p) => ({ key: personKey(p), name: p.name }))].map((r) => html`<tr>
-            <th scope="row">${r.name}</th>
+          <thead><tr><th scope="col">For</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder (TV)' : 'Radarr folder (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
+          <tbody>${this.whoList().map((r) => html`<tr>
+            <th scope="row"><span class="who1">${this.whoAv(r)}${r.name}</span></th>
             ${addApps.map((app) => {
               const roots = this.arrRoots[app] ?? [];
               const c = arr[app];
               const cur = r.key ? c.folders?.[r.key] ?? '' : c.root ?? '';
               return html`<td><select class=${`arrfold ${app}`} data-person=${r.key || 'everyone'} aria-label=${`${r.name}: ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} folder`}
                 @change=${(e: Event) => setFolder(app, r.key, (e.target as HTMLSelectElement).value)}>
-                <option value="" ?selected=${!cur}>${r.key ? 'Same as Everyone' : roots[0] ? `The first (${roots[0].path})` : 'The first'}</option>
+                <option value="" ?selected=${!cur}>${r.key ? 'Same as Family' : roots[0] ? `The first (${roots[0].path})` : 'The first'}</option>
                 ${roots.map((x) => html`<option value=${x.path} ?selected=${cur === x.path}>${x.path}</option>`)}</select></td>`;
             })}
-            <td><input type="radio" name="arrperson" class="arrdefp" aria-label=${`Default: ${r.name}`} .checked=${(arr.person ?? '') === r.key}
-              @change=${() => upd({ arr: { ...arr, person: r.key || undefined } })}></td>
+            <td>${(arr.person ?? '') === r.key
+              ? html`<button class="arrdefp on" aria-pressed="true" aria-label=${`${r.name} is the default`}>${icon(mdiCheck)}Default</button>`
+              : html`<button class="arrdefp" aria-pressed="false" aria-label=${`Make ${r.name} the default`} @click=${() => upd({ arr: { ...arr, person: r.key || undefined } })}>Make default</button>`}</td>
           </tr>`)}</tbody>
         </table></div>
         <h4 class="sub">Tags on Add</h4>
@@ -2591,7 +2592,17 @@ export class FamilyDashPanel extends LitElement {
       aria-pressed=${cur === v ? 'true' : 'false'} ?disabled=${busy} @click=${(e: Event) => { if (v !== cur) pick(v, e); }}>${this.kidSafe ? icon(mdiLockOutline) : nothing}${v === 'hd' ? 'HD' : '4K'}</button>`)}</div>`;
   }
 
-  /** Who the next add is for: the pick on the sheet, else the default from Settings, else Everyone (''). Only a person on the list. */
+  /** Family (the shared folder, key '') and then each person on Now: the rows of the Folders table and the Add sheet's person bar. */
+  private whoList(): { key: string; name: string; color: string; initial: string; picture?: string }[] {
+    return [{ key: '', name: 'Family', color: 'var(--muted)', initial: '' },
+      ...people(this.hass!).map((p) => ({ key: personKey(p), name: p.name, color: p.color, initial: p.initial, picture: p.picture }))];
+  }
+
+  private whoAv(w: { key: string; color: string; initial: string; picture?: string }): TemplateResult {
+    return html`<span class="av wav" aria-hidden="true" style="background-color:${w.color};${w.picture ? `background-image:url('${w.picture}')` : ''}">${w.key ? (w.picture ? '' : w.initial) : icon(mdiHomeOutline)}</span>`;
+  }
+
+  /** Who the next add is for: the pick on the sheet, else the default from Settings, else Family (''). Only a person on the list. */
   private get arrPerson(): string {
     const keys = people(this.hass!).map(personKey);
     const want = this.arrAddOpt.person ?? config.arr?.person ?? '';
@@ -2618,9 +2629,9 @@ export class FamilyDashPanel extends LitElement {
         </div>
         <div class="addrow">
         ${(() => {
-          const who = [{ key: '', name: 'Everyone' }, ...people(this.hass!).map((p) => ({ key: personKey(p), name: p.name }))];
-          return who.length > 1 ? html`<div class="seg who" role="group" aria-label="For">${who.map((w) => html`<button aria-pressed=${this.arrPerson === w.key ? 'true' : 'false'}
-            @click=${() => { this.arrAddOpt = { ...this.arrAddOpt, person: w.key }; }}>${w.name}</button>`)}</div>` : nothing;
+          const who = this.whoList();
+          return who.length > 1 ? html`<div class="who" role="group" aria-labelledby="wholbl"><span id="wholbl" class="wholbl">For</span>${who.map((w) => html`<button class=${w.key ? 'wbtn' : 'wbtn fam'} aria-label=${w.key ? w.name : 'Family (shared)'} title=${w.name}
+            aria-pressed=${this.arrPerson === w.key ? 'true' : 'false'} @click=${() => { this.arrAddOpt = { ...this.arrAddOpt, person: w.key }; }}>${this.whoAv(w)}${w.key ? nothing : w.name}</button>`)}</div>` : nothing;
         })()}
         ${(() => {
           const named = namedTags(config.arr?.[app], this.arrTags[app]);

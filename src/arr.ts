@@ -341,14 +341,14 @@ export function addData(tab: ArrTab, f: FoundVM, o: { profile: number | undefine
     : { tmdb_id: f.ext, ...base, when: o.when === 'now' ? 'now' : 'released' };
 }
 
-/** Per app (Settings → Movies & TV): HD / 4K profile ids, Everyone's library folder, each person's, tag display names. */
+/** Per app (Settings → Movies & TV): HD / 4K profile ids, Family's (shared) library folder, each person's, tag display names. */
 export interface ArrAppCfg { hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, string> }
 
-/** A person's key for folders: their person entity, or their name ("name:sam"). '' is Everyone. */
+/** A person's key for folders: their person entity, or their name ("name:sam"). '' is Family (shared). */
 export const personKey = (p: { entity?: string; name: string }): string =>
   p.entity ?? `name:${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`;
 
-/** The folder for an add: that person's, else Everyone's, else the first; only a folder the app itself listed. */
+/** The folder for an add: that person's, else Family's, else the first; only a folder the app itself listed. */
 export function folderFor(cfg: ArrAppCfg | undefined, person: string, roots: RootFolder[] | undefined): string | undefined {
   const ok = (roots ?? []).filter((r) => r.accessible !== false).map((r) => r.path);
   const want = [person ? cfg?.folders?.[person] : undefined, cfg?.root, ok[0]];

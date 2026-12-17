@@ -153,8 +153,8 @@ library folders); Settings → Movies & TV shows the line until you do. Then, in
   *Kids can find missing* (on) and *Kids can add unrated* (off). Anything above asks for a grown-up's PIN.
 - **Quality** (admins): which Sonarr/Radarr profile means **HD** and which **4K**, and the default for new ones.
   Unset, adds use the first profile.
-- **Folders** (admins): a folder per app for **Everyone** and for each person, picked from the app's own root folders,
-  plus who is preselected on Add. A person without one uses Everyone's; unset, the app's first root folder.
+- **Folders** (admins): a folder per app for **Family** (the shared folder) and for each person, picked from the app's own root folders,
+  plus the default (✓ Default: who is preselected on Add). A person without one uses Family's; unset, the app's first root folder.
 - **Tags on Add** (admins, v0.19.1+): name any of the app's tags to offer it on Add; unnamed tags stay hidden. The HD | 4K switch
   (in Add and on a show) only appears once a 4K profile is picked, and is locked on the kid-safe tablet.
 

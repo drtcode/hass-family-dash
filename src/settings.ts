@@ -33,7 +33,7 @@ export interface KidsCfg { limit: number; find: boolean; unrated: boolean }
 export const KIDS_DEFAULTS: KidsCfg = { limit: 2, find: true, unrated: false };
 /** TV & Movies, admins only: which Sonarr/Radarr profiles mean HD and 4K, the default, and the library folder. */
 export interface ArrAppCfg { hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, string> }
-/** person: the Add sheet's preselected person key ('' or unset: Everyone). */
+/** person: the Add sheet's preselected person key ('' or unset: Family). */
 export interface ArrCfg { quality: 'hd' | '4k'; person?: string; sonarr: ArrAppCfg; radarr: ArrAppCfg }
 const PERSON_KEY = /^(person\.[a-z0-9_]{1,100}|name:[a-z0-9-]{1,40})$/;
 const ROOT_OK = (v: unknown): v is string => typeof v === 'string' && v.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v) && !/[\u0000-\u001f]/.test(v);

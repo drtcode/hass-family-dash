@@ -245,7 +245,7 @@ test('person → folder: theirs, else Everyone’s, else the first; only folders
   const roots = [{ path: '/tv' }, { path: '/tv-kids' }, { path: '/gone', accessible: false }];
   const cfg = { root: '/tv-kids', folders: { 'person.alex': '/tv', 'person.kim': '/gone', 'name:sam': '/old-path' } };
   assert.equal(folderFor(cfg, 'person.alex', roots), '/tv');
-  assert.equal(folderFor(cfg, 'person.david', roots), '/tv-kids'); // no mapping → Everyone's
+  assert.equal(folderFor(cfg, 'person.lee', roots), '/tv-kids'); // no mapping → Everyone's
   assert.equal(folderFor(cfg, 'person.kim', roots), '/tv-kids'); // not accessible → Everyone's
   assert.equal(folderFor(cfg, 'name:sam', roots), '/tv-kids'); // not in the app's list → Everyone's
   assert.equal(folderFor({}, '', roots), '/tv');

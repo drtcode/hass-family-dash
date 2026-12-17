@@ -1,7 +1,12 @@
 # Changelog
 
+## v0.19.2
+- **Add: the "For" bar matches the design.** **🏠 Family** (the shared folder) then each person's avatar. The picked one goes dark.
+- **Settings → Folders** matches too: each row shows the person's avatar, the columns say TV and movies, and **Make default** / **✓ Default** picks who's preselected on Add.
+- "Everyone" is now called **Family**. Nothing to re-run; your folders and default stay.
+
 ## v0.19.1
-- **Add: who it's for.** A bar of **Everyone** and each person on the dashboard. Each person can have their own Sonarr and Radarr folder (Settings → Movies & TV → **Folders**); anyone without one uses Everyone's. The default picked when Add opens is set there too.
+- **Add: who it's for.** A bar of **Everyone** (now **Family**) and each person on the dashboard. Each person can have their own Sonarr and Radarr folder (Settings → Movies & TV → **Folders**); anyone without one uses Everyone's. The default picked when Add opens is set there too.
 - **Add: tags.** Give Sonarr/Radarr tags a friendly name in Settings → Movies & TV → **Tags on Add** (say `autostart` → "Auto Download"). Named tags show as chips on Add; unnamed ones stay hidden.
 - Kids can pick a person and tags; only the rating limit asks for a grown-up.
 - **Run the `--arr` installer line again** (new: the tag list, and tags on add). Until then, folders work and tags don't show.

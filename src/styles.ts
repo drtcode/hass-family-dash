@@ -81,7 +81,20 @@ export const styles = css`
   .foldtab thead th { color: var(--muted); font-weight: 600; }
   .foldtab tbody th { font-weight: 600; white-space: nowrap; }
   .foldtab select { min-height: 44px; min-width: 160px; width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; padding: 0 10px; }
-  .foldtab input[type='radio'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
+  .foldtab td:last-child { width: 1%; }
+  .who1 { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; }
+  .av.wav { width: 28px; height: 28px; font-size: 13px; }
+  .av.wav svg.i { width: 18px; height: 18px; }
+  .arrdefp { min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .arrdefp.on { background: var(--glow); color: var(--glow-ink); cursor: default; }
+  .arrdefp svg.i { width: 16px; height: 16px; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .wholbl { margin: 0 2px 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .wbtn { min-height: var(--tap); min-width: var(--tap); padding: 0 12px; border-radius: 16px; background: var(--well); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  .wbtn.fam { padding: 0 16px 0 10px; }
+  .wbtn[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+  .wbtn .av.wav { width: 32px; height: 32px; font-size: 14px; }
   .tagnames { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
   .tagrow { flex-direction: row !important; align-items: center; gap: 12px; }
   .tagrow span { min-width: 120px; }
@@ -713,6 +726,11 @@ export const styles = css`
     .seg button { padding: 0 14px; }
     .frow { grid-template-columns: 44px 1fr auto; }
     .frow .rating { grid-column: 2; justify-self: start; grid-row: 2; }
+    .addsheet .seg button { padding: 0 10px; font-size: 14px; }
+    .who { gap: 6px; }
+    .wholbl { margin: 0 2px 0 0; }
+    .wbtn { min-width: 48px; min-height: 48px; padding: 0 6px; }
+    .wbtn.fam { padding: 0 12px 0 6px; }
     nav.rail button { font-size: 12px; }
     .ver { bottom: calc(80px + env(safe-area-inset-bottom)); }
     .monthwrap { grid-template-columns: minmax(0, 1fr); }
