@@ -11,6 +11,7 @@ An install is these files under `/config`:
 |---|---|
 | `www/family-dash/dash.js`, `loader.js` | The dashboard |
 | `packages/family_dash.yaml` | The panel and your house settings |
+| `packages/family_dash_sonarr.yaml`, `packages/family_dash_radarr.yaml` (optional) | TV & Movies: fixed calls to Sonarr and Radarr (§3b) |
 | `packages/family_dash_updater.yaml` + `family_dash/update.py` | Signed updates: a sensor that watches GitHub, and the action that installs a release after checking its signature |
 
 ## 1. Install from GitHub (one command)
@@ -100,6 +101,47 @@ from before v0.10.0 need the new `loader.js` once: re-run the installer, or copy
   falls back to the MJPEG stream, then to snapshots. Nothing to set up in the dashboard.
 - **House settings** (`house.config.json`): `npm run package`, copy `deploy/family_dash.yaml` over, then
   restart HA. `panel_custom` is read at startup.
+
+## 3b. TV & Movies (Sonarr, Radarr). Optional
+
+Media gets **TV** and **Movies** tabs when Home Assistant can talk to Sonarr and/or Radarr. They show posters, what's
+missing, what's downloading, and **Find missing**. Set up either one, or both.
+
+**How it works.** Each app gets a small package of fixed `rest_command`s (`deploy/family_dash_sonarr.yaml`,
+`deploy/family_dash_radarr.yaml`). They only read and start searches: there is no delete and no free-form path, and
+ids are whole numbers. The API key stays in HA's `secrets.yaml`, and the browser never sees it.
+
+1. **Keys.** In Sonarr (and Radarr): Settings → General → **API Key**. Add them to `/config/secrets.yaml` yourself,
+   never in a chat or the repo:
+   ```yaml
+   sonarr_api_key: paste-the-sonarr-key
+   radarr_api_key: paste-the-radarr-key
+   ```
+2. **The packages.** In the Terminal & SSH add-on, fill in the address HA uses to reach each app. Use the
+   release you're on in the URL, e.g. `v0.18.0`:
+   ```bash
+   V=v0.18.0
+   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/$V/deploy/family_dash_sonarr.yaml \
+     | sed 's#__SONARR_URL__#http://YOUR-SONARR-HOST:8989#' > /config/packages/family_dash_sonarr.yaml
+   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/$V/deploy/family_dash_radarr.yaml \
+     | sed 's#__RADARR_URL__#http://YOUR-RADARR-HOST:7878#' > /config/packages/family_dash_radarr.yaml
+   ```
+   No trailing slash. If Sonarr runs under a URL base (e.g. `/sonarr`), include it.
+3. **configuration.yaml:** add the ones you installed under `homeassistant: packages:`:
+   ```yaml
+       family_dash_sonarr: !include packages/family_dash_sonarr.yaml
+       family_dash_radarr: !include packages/family_dash_radarr.yaml
+   ```
+4. Run `ha core check`, then `ha core restart`. The tabs appear on the next load of the dashboard.
+
+**If something's off**
+- **"Sonarr key is wrong (see DEPLOY)":** the key in `secrets.yaml` doesn't match the app. Copy it again and restart HA.
+- **"Couldn't reach Sonarr":** check the URL in `/config/packages/family_dash_sonarr.yaml` from HA's own network.
+- **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.
+
+**Know the limit.** Every signed-in HA user, the kid-safe tablet included, can run these actions; any rest_command
+is open to any user. Here that's reading and searching, which is harmless. Hiding things on the tablet is a choice
+the dashboard makes, not something HA enforces.
 
 ## 4. Publishing a release (maintainer)
 

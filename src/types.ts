@@ -33,6 +33,8 @@ export interface Hass {
   dockedSidebar?: 'docked' | 'auto' | 'always_hidden';
   /** HA's own kiosk mode (no sidebar, no header). */
   kioskMode?: boolean;
+  /** The actions HA offers, by domain (used to see whether optional rest_commands are installed). */
+  services?: Record<string, Record<string, unknown>>;
   config: { time_zone: string; unit_system: { temperature: string } };
   callService(domain: string, service: string, data?: Record<string, unknown>, target?: unknown, notifyOnError?: boolean, returnResponse?: boolean): Promise<any>;
   callApi<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;

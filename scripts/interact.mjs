@@ -1516,6 +1516,97 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
   }
 }
 
+// 40. TV & Movies (made-up Sonarr and Radarr behind the rest_commands)
+{
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
+  async function media(qs, vp = { width: 1097, height: 617 }) {
+    const o = await open(qs, vp);
+    await o.page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+    await o.page.evaluate(() => window.dash.el.go('media'));
+    await o.page.waitForTimeout(900);
+    return o;
+  }
+  const arrCalls = (page) => page.evaluate(() => window.__ARR__?.calls.map((c) => c[0]) ?? []);
+  {
+    const { page } = await media('?sun=up');
+    check('TV & Movies: no tabs without the rest_commands', await panel(page).locator('.mediah').count() === 0 && await panel(page).locator('.page-h h1', { hasText: 'Media' }).count() === 1);
+    await page.close();
+  }
+  {
+    const { page } = await media('?sun=up&arr=tv');
+    const tabs = await panel(page).locator('.mediah [role=tab]').allTextContents();
+    check('TV & Movies: only the configured tabs (TV only)', tabs.length === 2 && /Playing/.test(tabs[0]) && /TV\s*12/.test(tabs[1]), tabs.join('|'));
+    await page.close();
+  }
+  {
+    const { page, calls } = await media('?sun=up&arr=1&arrfast=1');
+    const p = panel(page);
+    await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(500);
+    const ys = await p.locator('button.poster').evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
+    check('TV & Movies: 5 posters across at 1097', ys.filter((y) => y === ys[0]).length === 5, ys.slice(0, 6).join(','));
+    const first = await p.locator('button.poster .pchip').first().textContent();
+    check('TV & Movies: downloading sorts first, then missing', /Downloading/.test(first) && /missing/.test(await p.locator('button.poster .pchip').nth(2).textContent()), first);
+    const img = p.locator('button.poster img').first();
+    check('TV & Movies: posters load lazily with no referrer; no poster → placeholder', await img.getAttribute('referrerpolicy') === 'no-referrer' && await img.getAttribute('loading') === 'lazy'
+      && await p.locator('button.poster:not(:has(img)) .pmono').count() > 0);
+    await p.locator('button.missonly').click(); await page.waitForTimeout(300);
+    const chips = await p.locator('button.poster .pchip').allTextContents();
+    check('TV & Movies: Missing only', chips.length === 3 && chips.every((c) => /missing/.test(c)), chips.join('|'));
+    await p.locator('button.missonly').click(); await page.waitForTimeout(300);
+    check('TV & Movies: the Downloading queue (active, waiting, time left)', /2 active · 1 waiting/.test(await p.locator('.dlq .hd').textContent()) && /1[23] min/.test(await p.locator('.dlq').textContent()) && /Waiting/.test(await p.locator('.dlq').textContent()));
+    await p.locator('button.findall').click(); await page.waitForTimeout(400);
+    const c1 = await arrCalls(page);
+    check('TV & Movies: Find all missing asks both apps', c1.includes('family_dash_sonarr_search_missing') && c1.includes('family_dash_radarr_search_missing') && /Searching for/.test(await p.locator('button.findall').textContent()));
+    await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(900);
+    const m = p.locator('dash-modal');
+    const txt = (await m.textContent()).replace(/\s+/g, ' ');
+    check('TV & Movies: the sheet shows seasons, the missing episodes with air dates, and what\'s next', /Season 1/.test(txt) && /Season 2/.test(txt) && /E4/.test(txt) && /Missing · aired/.test(txt) && /Coming up/.test(txt) && /Watching for new episodes/.test(txt) && /Quality: /.test(txt), txt.slice(0, 160));
+    await m.locator('button.findshow').click(); await page.waitForTimeout(200);
+    check('TV & Movies: Find the missing episodes → Searching…', /Searching/.test(await m.locator('button.findshow').textContent()));
+    await page.waitForTimeout(1600);
+    const last = await page.evaluate(() => window.__ARR__.calls.filter((c) => c[0] === 'family_dash_sonarr_episode_search').at(-1)?.[1]);
+    check('TV & Movies: it searches exactly the missing episode ids', JSON.stringify(last?.episode_ids) === JSON.stringify([1024, 1025]), JSON.stringify(last));
+    check('TV & Movies: found → "it’s in Downloading"', /Found 1 · it’s in Downloading/.test(await m.locator('button.findshow').textContent()), await m.locator('button.findshow').textContent());
+    await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(300);
+    await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(400);
+    check('TV & Movies: Movies tab with its own chips', await p.locator('button.poster').count() === 8 && await p.locator('button.poster .pchip', { hasText: /^Missing$/ }).count() >= 1);
+    await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(500);
+    const n0 = (await arrCalls(page)).length;
+    await page.waitForTimeout(6000);
+    check('TV & Movies: no calls while Media is closed', (await arrCalls(page)).length === n0, `${n0} → ${(await arrCalls(page)).length}`);
+    await page.close();
+  }
+  {
+    const { page } = await media('?sun=up&arr=1&arrfast=1&user=kiosk');
+    const p = panel(page);
+    await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(300);
+    await p.locator('button.poster', { hasText: 'Planet Patrol' }).click(); await page.waitForTimeout(900);
+    const b = p.locator('dash-modal button.findshow');
+    check('TV & Movies: a kid can find missing episodes', await b.isEnabled() && /Find the 3 missing/.test(await b.textContent()));
+    await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(300);
+    await page.evaluate(() => window.dash.el.sleep()); await page.waitForTimeout(300);
+    const n0 = (await arrCalls(page)).length;
+    await page.waitForTimeout(6000);
+    check('TV & Movies: no calls while the screen sleeps', await p.locator('.night, .artmode').count() === 1 && (await arrCalls(page)).length === n0, `${n0} → ${(await arrCalls(page)).length}`);
+    await page.close();
+  }
+  {
+    const { page } = await media('?sun=up&arr=401');
+    const p = panel(page);
+    await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(300);
+    check('TV & Movies: a wrong key says so', /key is wrong \(see DEPLOY\)/.test(await p.locator('.arrerr').textContent()));
+    await page.close();
+  }
+  {
+    const { page } = await media('?sun=up&arr=1', { width: 390, height: 844 });
+    const p = panel(page);
+    await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(400);
+    const w = await page.evaluate(() => document.documentElement.scrollWidth);
+    check('TV & Movies (phone): same tabs, 3 across, nothing wider than the screen', await p.locator('.mediah [role=tab]').count() === 3 && w <= 390, String(w));
+    await page.close();
+  }
+}
+
 // 37. Swipes (real touch): art steps through paintings, sections follow the rail, the browser never goes back
 {
   const ctx = await browser.newContext({ viewport: { width: 1097, height: 617 }, hasTouch: true });

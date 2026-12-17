@@ -87,6 +87,9 @@ const shots = [
   ['tablet-real-dimming', 1097, 617, `?now=${evening}&sun=down&sidebar=hidden`, 'dimming'],
   ['tablet-real-security-water', 1097, 617, `?now=${morning}&sun=up&view=security`],
   ['phone-security-water', 390, 844, `?now=${morning}&sun=up&view=security`],
+  ['tablet-real-media-tv', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'tv'],
+  ['tablet-real-media-show', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShow'],
+  ['phone-media-tv', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tv'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
 ];
 
@@ -122,6 +125,8 @@ const sheets = {
   grownupNow: async (p, page) => { await sheets.grownup(p, page); await page.evaluate(() => window.dash.el.go('now')); },
   pins: async (p, page) => { await sheets.grownup(p, page); await page.waitForTimeout(300); await p.locator('.adultbar .abtn', { hasText: 'PINs' }).click(); },
   updates: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .updcheck').click(); await page.waitForTimeout(700); },
+  tv: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(700); },
+  tvShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(1000); },
   settingsArt: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal select.artstyle').selectOption('custom'); await page.waitForTimeout(200); await p.locator('dash-modal select.artfit').scrollIntoViewIfNeeded(); },
   artCover: async (p, page) => {
     await page.evaluate(() => { const all = JSON.parse(localStorage.getItem('mock-system-data')); window.dash.sysSet('family-dash-settings', { ...all['family-dash-settings'], art: { ...all['family-dash-settings'].art, fit: 'cover' } }); });
@@ -149,6 +154,9 @@ for (const [name, w, h, qs, sheet] of shots) {
   const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  // Made-up posters for the made-up library (?arr=1): plain colour fields.
+  await page.route('https://posters.example/**', (r) => { const n = Number(/(\d+)\.svg/.exec(r.request().url())?.[1] ?? 0);
+    r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="hsl(${(n * 47) % 360} 30% 42%)"/><circle cx="100" cy="120" r="54" fill="hsl(${(n * 47 + 160) % 360} 40% 70%)"/></svg>` }); });
   await page.goto(base + qs, { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(700);

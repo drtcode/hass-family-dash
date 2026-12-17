@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.18.0
+- **TV & Movies** (optional, Sonarr and Radarr): Media gets **Playing · TV · Movies** tabs.
+  - Posters, five across on the tablet, with what each needs: **N missing**, **Downloading**, **Searching…**, **All here** or **Not out yet**. Downloading comes first, then missing. Use **Missing only** to narrow the list.
+  - Beside them: what's **Downloading** (progress, time left, waiting) and **Find all missing**.
+  - Tap a show for its seasons (have / aired), the missing episodes with air dates, and what's coming up. **Find the N missing episodes** searches for exactly those, then says "Found 1 · it's in Downloading" or "Still looking". Kids can do this too.
+  - The lists refresh only while Media is open and the screen is awake: the library every 5 minutes, downloads every 15 seconds.
+  - Setup is two small HA packages, with the API keys kept in HA's `secrets.yaml` (DEPLOY.md §3b). Without them, Media is as before.
+
 ## v0.17.0
 - **Hidden calendars stay hidden on Now:** a calendar you turn off in the Calendar view is also left out of Today on Now and the count, and its chore reminders ("Garbage tomorrow") don't show in the strip. This applies to that screen only, as before. With nothing left today, Now says "Some calendars are hidden."
 - **Water card** (Security): every leak sensor with Dry, Wet (red) or Offline, and the sensor's battery when it has one. The door card keeps just the lock, the door and the lock battery. A wet sensor still raises an alert in the strip.

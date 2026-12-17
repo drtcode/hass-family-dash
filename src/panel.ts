@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiPowerSleep, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -30,6 +30,10 @@ import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provid
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from './art-styles';
 import { ART_DEFAULTS, type ArtCfg, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
+import {
+  ARR, arrCall, arrMessage, arrTabs, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
+  type ArrApp, type ArrTab, type Episode, type Missing, type Movie, type Profile, type QueueItem, type Series, type ShowVM,
+} from './arr';
 import { styles } from './styles';
 import {
   addDays, clock, dayKey, dayLabel, dayOffset, hour24, longDate, monthLabel, monthStart, rangeDays, shortDay, shortHour, since,
@@ -43,7 +47,7 @@ type Sheet =
   | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
   | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
   | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
-  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' };
+  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' } | { kind: 'show'; tab: ArrTab; id: number };
 
 /** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
 interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
@@ -202,6 +206,16 @@ export class FamilyDashPanel extends LitElement {
       || swipeBlocked(e.composedPath(), (el) => el.matches('nav.rail, dash-modal, .tile.light:not([disabled])')),
     fire: (dir) => this.swipeSection(dir),
   });
+  /** Media's tabs: what's playing, and TV and Movies when Sonarr and Radarr are set up (deploy/family_dash_*arr.yaml). */
+  @state() private mediaTab: 'play' | ArrTab = 'play';
+  @state() private missOnly = false;
+  @state() private arr: { series?: Series[]; missing?: Missing[]; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string } = {};
+  @state() private arrAll: 'idle' | 'searching' = 'idle';
+  /** The open show's episodes and its search: searching, found N, or still looking. */
+  @state() private arrShow: { key: string; eps?: Episode[]; state: 'idle' | 'searching' | 'found' | 'still'; found?: number; err?: string } | null = null;
+  private arrProfiles: Partial<Record<ArrApp, Profile[]>> = {};
+  private arrLibAt = 0;
+  private arrQAt = 0;
   /** Settings → Updates: the check the admin asked for. */
   @state() private updCheck: 'idle' | 'checking' | 'done' | 'error' = 'idle';
   /** The page's own overscroll settings, put back when the dashboard goes. */
@@ -780,6 +794,7 @@ export class FamilyDashPanel extends LitElement {
 
   /** The idle clock, every 5 s: close a forgotten sheet; reload to a newer install. */
   private idleTick() {
+    this.arrTick();
     const idle = Date.now() - this.lastReal;
     if (this.adultBy !== null && (!this.adultActive || this.sleeping || this.artOn)) this.lock();
     if (this.sheet && idle > SHEET_IDLE_MS) this.closeSheet();
@@ -816,6 +831,7 @@ export class FamilyDashPanel extends LitElement {
     this.view = v;
     this.sheet = null;
     this.swipeIn = '';
+    if (v === 'media') this.arrTick(true);
   }
 
   /** Grown-ups (and anyone not on the kid-safe profile) can add and delete events. */
@@ -1707,6 +1723,11 @@ export class FamilyDashPanel extends LitElement {
       case 'scenes': label = 'Scenes'; body = this.renderScenes(true); break;
       case 'lights': label = 'Lights'; body = this.renderLights(true); break;
       case 'appliances': label = 'Appliances'; body = html`<div class="rtog full">${house(this.hass).appliances.map((a) => this.renderAppliance(a, applianceVM(this.hass!, a, this.now)))}</div>`; break;
+      case 'show': {
+        const vm = this.arrVMs(s.tab).find((x) => x.id === s.id);
+        if (!vm) return nothing;
+        label = vm.title; body = this.sheetShow(vm); break;
+      }
       case 'strip': label = 'Notices'; body = html`<div class="strip col">${this.stripItems().map((a) => this.renderChip(a))}</div>`; break;
       case 'appliance': {
         const a = house(this.hass).appliances.find((x) => x.id === s.id);
@@ -2164,14 +2185,204 @@ export class FamilyDashPanel extends LitElement {
     this.call('media_player', 'volume_set', m.entity, { volume_level: Math.round(v * 100) / 100 });
   }
 
+  // ---------- TV & Movies (Sonarr, Radarr) ----------
+
+  /** Only while Media is open and the screen is awake: the library on open and every 5 min, the queue every 15 s. */
+  private arrTick(open = false) {
+    const h = this.hass;
+    if (!h || this.view !== 'media' || this.sleeping || this.artOn) return;
+    const t = arrTabs(h);
+    if (!t.tv && !t.mv) return;
+    const now = Date.now();
+    const libMs = (window as any).__DASH_ARR_LIB_MS__ ?? 5 * 60_000; // dev harness can shorten these
+    const qMs = (window as any).__DASH_ARR_Q_MS__ ?? 15_000;
+    if (open || now - this.arrLibAt > libMs) { this.arrLibAt = this.arrQAt = now; this.loadArr(true); }
+    else if (now - this.arrQAt > qMs) { this.arrQAt = now; this.loadArr(false); }
+  }
+
+  private async loadArr(lib: boolean) {
+    const h = this.hass!;
+    const t = arrTabs(h);
+    const next = { ...this.arr };
+    let err = '';
+    const get = async (app: ArrApp, cmd: (typeof ARR)[keyof typeof ARR], key: 'series' | 'missing' | 'sQueue' | 'movies' | 'mQueue') => {
+      try { (next as any)[key] = records(await arrCall(h, cmd)); } catch (e) { err ||= arrMessage(app, e); }
+    };
+    await Promise.all([
+      ...(t.tv ? [lib && get('sonarr', ARR.series, 'series'), lib && get('sonarr', ARR.sMissing, 'missing'), get('sonarr', ARR.sQueue, 'sQueue')] : []),
+      ...(t.mv ? [lib && get('radarr', ARR.movies, 'movies'), get('radarr', ARR.mQueue, 'mQueue')] : []),
+    ]);
+    next.err = err;
+    this.arr = next;
+  }
+
+  private arrVMs(tab: ArrTab): ShowVM[] {
+    const a = this.arr;
+    return tab === 'tv' ? seriesVMs(a.series ?? [], a.missing ?? [], a.sQueue ?? [], this.hass!.config.time_zone) : movieVMs(a.movies ?? [], a.mQueue ?? []);
+  }
+
+  private get arrMissing(): { total: number; titles: number } {
+    const a = this.arr;
+    const tvIds = new Set((a.missing ?? []).map((m) => m.seriesId));
+    const mv = (a.movies ?? []).filter(movieMissing).length;
+    return { total: (a.missing ?? []).length + mv, titles: tvIds.size + mv };
+  }
+
+  /** Find all missing: both apps' own "search missing"; the queue is read again after ~10 s. */
+  private async arrSearchAll() {
+    const h = this.hass!;
+    const t = arrTabs(h);
+    this.arrAll = 'searching';
+    try {
+      await Promise.all([
+        t.tv && (this.arr.missing ?? []).length ? arrCall(h, ARR.sSearchMissing) : null,
+        t.mv && (this.arr.movies ?? []).some(movieMissing) ? arrCall(h, ARR.mSearchMissing) : null,
+      ]);
+    } catch (e) { this.error = arrMessage(t.tv ? 'sonarr' : 'radarr', e); this.arrAll = 'idle'; return; }
+    window.setTimeout(() => this.loadArr(false), (window as any).__DASH_ARR_WAIT_MS__ ?? 10_000);
+    window.setTimeout(() => { this.arrAll = 'idle'; }, (window as any).__DASH_ARR_ALL_MS__ ?? 60_000);
+  }
+
+  private openShow(vm: ShowVM, e: Event) {
+    this.openSheet({ kind: 'show', tab: vm.kind, id: vm.id }, e);
+    const key = `${vm.kind}${vm.id}`;
+    this.arrShow = { key, state: 'idle' };
+    const h = this.hass!;
+    const app: ArrApp = vm.kind === 'tv' ? 'sonarr' : 'radarr';
+    if (!this.arrProfiles[app]) {
+      arrCall<Profile[]>(h, vm.kind === 'tv' ? ARR.sProfiles : ARR.mProfiles).then((p) => { this.arrProfiles = { ...this.arrProfiles, [app]: records<Profile>(p) }; }).catch(() => {});
+    }
+    if (vm.kind === 'tv') {
+      arrCall<Episode[]>(h, ARR.episodes, { series_id: vm.id })
+        .then((eps) => { if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, eps: records<Episode>(eps) }; })
+        .catch((err) => { if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, err: arrMessage('sonarr', err) }; });
+    }
+  }
+
+  /** Find this show's missing episodes (or this movie); then look at the queue again. */
+  private async arrSearchShow(vm: ShowVM, missingIds: number[]) {
+    const h = this.hass!;
+    const key = `${vm.kind}${vm.id}`;
+    const inQueue = () => (vm.kind === 'tv' ? this.arr.sQueue ?? [] : this.arr.mQueue ?? []).filter((q) => (vm.kind === 'tv' ? q.seriesId : q.movieId) === vm.id).length;
+    const before = inQueue();
+    this.arrShow = { ...(this.arrShow ?? { key }), key, state: 'searching' };
+    try {
+      if (vm.kind === 'tv') await arrCall(h, ARR.episodeSearch, { episode_ids: missingIds });
+      else await arrCall(h, ARR.movieSearch, { movie_id: vm.id });
+    } catch (e) {
+      if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, state: 'idle', err: arrMessage(vm.kind === 'tv' ? 'sonarr' : 'radarr', e) };
+      return;
+    }
+    window.setTimeout(async () => {
+      await this.loadArr(false);
+      const found = inQueue() - before;
+      if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, state: found > 0 ? 'found' : 'still', found };
+    }, (window as any).__DASH_ARR_WAIT_MS__ ?? 10_000);
+  }
+
+  private posterImg(vm: ShowVM): TemplateResult {
+    return html`<span class="pmono" aria-hidden="true">${vm.mono}</span>${vm.poster ? html`<img alt="" src=${vm.poster} loading="lazy" referrerpolicy="no-referrer"
+      @error=${(e: Event) => { (e.target as HTMLElement).style.display = 'none'; }}>` : nothing}`;
+  }
+
+  private renderLibrary(tab: ArrTab): TemplateResult {
+    const a = this.arr;
+    const loaded = tab === 'tv' ? a.series : a.movies;
+    const list = sortShows(this.arrVMs(tab), this.missOnly);
+    const q = queueVMs(a.sQueue ?? [], a.mQueue ?? []);
+    const waiting = q.filter((x) => x.waiting).length;
+    const miss = this.arrMissing;
+    return html`${a.err ? html`<p class="note arrerr" role="status">${a.err}</p>` : nothing}
+      <div class="lib">
+        <section class="posters" aria-label="Library">
+          ${!loaded ? html`<p class="muted">Loading…</p>` : !list.length ? html`<div class="empty"><b>${this.missOnly ? 'Nothing missing' : 'Nothing here yet'}</b><span>${this.missOnly ? 'Everything is here.' : ''}</span></div>` : nothing}
+          ${list.map((vm) => {
+            const c = chipOf(vm, this.arrAll === 'searching' || (this.arrShow?.key === `${vm.kind}${vm.id}` && this.arrShow.state === 'searching'));
+            return html`<button class="poster" aria-label=${`${vm.title}: ${c.label}`} @click=${(e: Event) => this.openShow(vm, e)}>
+              <span class="pimg">${this.posterImg(vm)}<span class="pchip ${c.kind}"><i aria-hidden="true"></i>${c.label}</span></span>
+              <b>${vm.title}</b><small>${vm.sub}</small></button>`;
+          })}
+        </section>
+        <aside class="libside">
+          <section class="card dlq" aria-labelledby="dlq">
+            <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${q.length ? `${q.length - waiting} active${waiting ? ` · ${waiting} waiting` : ''}` : ''}</span></div>
+            ${q.length ? q.map((x) => html`<div class="qrow">
+              <b>${x.title}</b><span class="muted">${x.what}</span>
+              <div class="qbar"><span class="prog" role="progressbar" aria-valuenow=${x.pct} aria-valuemin="0" aria-valuemax="100" aria-label=${`${x.title} downloaded`}><i style="width:${x.pct}%" class=${x.pct >= 100 ? 'done' : ''}></i></span><small class="num">${x.left}</small></div>
+            </div>`) : html`<p class="muted">Nothing downloading.</p>`}
+          </section>
+          <section class="card missbox" aria-label="Missing">
+            <p><b class="num">${miss.total} missing</b> <span class="muted">${miss.total ? `across ${miss.titles} ${miss.titles === 1 ? 'show or movie' : 'shows and movies'}` : ''}</span></p>
+            <button class="findall ${this.arrAll}" ?disabled=${!miss.total || this.arrAll === 'searching'} @click=${() => this.arrSearchAll()}>
+              ${icon(this.arrAll === 'searching' ? mdiClockOutline : mdiMagnify)}${this.arrAll === 'searching' ? `Searching for ${miss.total}…` : miss.total ? 'Find all missing' : 'Nothing missing'}</button>
+          </section>
+        </aside>
+      </div>`;
+  }
+
+  private sheetShow(vm: ShowVM): TemplateResult {
+    const h = this.hass!;
+    const tz = h.config.time_zone;
+    const st = this.arrShow?.key === `${vm.kind}${vm.id}` ? this.arrShow : null;
+    const tv = vm.kind === 'tv';
+    const series = tv ? this.arr.series?.find((x) => x.id === vm.id) : undefined;
+    const movie = tv ? undefined : this.arr.movies?.find((x) => x.id === vm.id);
+    const prof = this.arrProfiles[tv ? 'sonarr' : 'radarr']?.find((p) => p.id === (series ?? movie)?.qualityProfileId)?.name;
+    const watching = (series ?? movie)?.monitored;
+    const sv = tv && st?.eps ? seasonsVM(st.eps, this.now, tz) : null;
+    const dlEps = new Set((this.arr.sQueue ?? []).filter((q) => q.seriesId === vm.id).map((q) => q.episodeId));
+    const n = tv ? sv?.missingIds.length ?? vm.missing : vm.missing;
+    const state = st?.state ?? 'idle';
+    const btn = state === 'searching' ? { cls: 'searching', ic: mdiClockOutline, label: 'Searching… you can close this' }
+      : state === 'found' ? { cls: 'found', ic: mdiCheck, label: `Found ${st!.found} · it’s in Downloading` }
+      : state === 'still' ? { cls: 'still', ic: mdiClockOutline, label: 'Still looking. It will download when found.' }
+      : { cls: '', ic: mdiMagnify, label: tv ? `Find the ${n} missing episode${n === 1 ? '' : 's'}` : 'Find this movie' };
+    const meta = tv ? [series?.network, series?.statistics?.seasonCount ? `${series.statistics.seasonCount} season${series.statistics.seasonCount === 1 ? '' : 's'}` : '', series?.status === 'ended' ? 'ended' : series?.nextAiring ? `next ${new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric' }).format(new Date(series.nextAiring))}` : ''].filter(Boolean).join(' · ') : [vm.sub, movie?.certification].filter(Boolean).join(' · ');
+    return html`<div class="showsheet">
+      <div class="showhead">
+        <span class="pimg small">${this.posterImg(vm)}</span>
+        <div><p class="muted">${meta}</p>
+          <div class="showtags"><span class="tag">${watching ? (tv ? 'Watching for new episodes' : 'Watching for it') : 'Not watching'}</span>${prof ? html`<span class="muted small">Quality: ${prof}</span>` : nothing}</div></div>
+      </div>
+      ${st?.err ? html`<p class="note" role="status">${st.err}</p>` : nothing}
+      ${tv ? (!sv ? html`<p class="muted">Loading episodes…</p>` : html`<div class="seasons">
+        ${sv.seasons.map((se) => html`<div class="season">
+          <div class="srow"><b>${se.name}</b><span class="prog"><i style="width:${Math.min(100, se.pct)}%" class="done"></i></span><span class="muted num">${se.have}</span></div>
+          ${se.missing.map((m) => html`<div class="mep"><b class="num">${m.ep}</b><span>${m.name}</span>
+            <small class=${dlEps.has(m.id) || state === 'searching' ? 'busy' : ''}>${dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : `Missing · aired ${m.aired}`}</small></div>`)}
+        </div>`)}
+        ${sv.next ? html`<div class="season"><div class="srow"><b>Coming up</b><span class="muted num">${sv.next}</span></div></div>` : nothing}
+      </div>`)
+      : html`<dl class="facts"><div><dt>Status</dt><dd>${vm.downloading ? 'Downloading' : movie?.hasFile ? 'Here' : vm.soon ? 'Not out yet' : vm.missing ? 'Missing' : 'Not watching'}</dd></div></dl>`}
+      ${n > 0 || state !== 'idle' ? html`<button class="findshow ${btn.cls}" ?disabled=${state === 'searching' || (tv && !sv)}
+        @click=${() => (state === 'idle' || state === 'still' ? this.arrSearchShow(vm, sv?.missingIds ?? []) : undefined)}>${icon(btn.ic)}${btn.label}</button>` : nothing}
+    </div>`;
+  }
+
   private renderMedia(): TemplateResult {
+    const t = arrTabs(this.hass!);
+    const tab = this.mediaTab === 'tv' && t.tv ? 'tv' : this.mediaTab === 'mv' && t.mv ? 'mv' : 'play';
+    if (!t.tv && !t.mv) return this.renderPlaying(true);
+    const tabs: Array<['play' | ArrTab, string, number | null]> = [['play', 'Playing', null],
+      ...(t.tv ? [['tv', 'TV', this.arr.series?.length ?? null] as ['tv', string, number | null]] : []),
+      ...(t.mv ? [['mv', 'Movies', this.arr.movies?.length ?? null] as ['mv', string, number | null]] : [])];
+    return html`<div class="page-h mediah"><h1>Media</h1>
+        <div class="seg" role="tablist" aria-label="Media">${tabs.map(([k, label, n]) => html`<button role="tab" aria-selected=${tab === k ? 'true' : 'false'}
+          @click=${() => { this.mediaTab = k; }}>${label}${n != null ? html` <span class="num cnt">${n}</span>` : nothing}</button>`)}</div>
+        ${tab !== 'play' ? html`<button class="missonly" aria-pressed=${this.missOnly ? 'true' : 'false'} @click=${() => { this.missOnly = !this.missOnly; }}>Missing only</button>` : nothing}
+      </div>
+      ${tab === 'play' ? this.renderPlaying(false) : this.renderLibrary(tab)}`;
+  }
+
+  private renderPlaying(head: boolean): TemplateResult {
     const kindOf = (m: MediaVM) => mediaKind(this.hass!.states[m.entity], m.name);
     // Screens stay listed when unavailable (a TV that is off at the wall reads that way), as a plain Off tile.
     const list = media(this.hass!).filter((m) => !m.unavailable || kindOf(m) === 'device');
     const active = list.filter((m) => m.active && !m.unavailable);
     const rest = list.filter((m) => !m.active || m.unavailable);
     const isTv = (m: MediaVM) => kindOf(m) === 'device';
-    return html`<div class="page-h"><h1>Media</h1><span class="muted">${active.length ? `${active.length} playing` : 'Nothing playing'}</span></div>
+    const says = active.length ? `${active.length} playing` : 'Nothing playing';
+    return html`${head ? html`<div class="page-h"><h1>Media</h1><span class="muted">${says}</span></div>` : html`<p class="muted playing">${says}</p>`}
       ${active.length ? html`<div class="mgrid">${active.map((m) => html`<section class="card mcard" aria-label=${m.name}>
         <button class="art" aria-label=${`${m.name}: details`} style=${m.picture ? `background-image:url('${m.picture}')` : ''}
           @click=${(e: Event) => this.openSheet({ kind: 'device', id: m.entity, name: m.name }, e)}>${m.picture ? nothing : icon(isTv(m) ? mdiTelevision : mdiSpeaker)}</button>

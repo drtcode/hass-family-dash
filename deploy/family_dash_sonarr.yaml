@@ -1,0 +1,47 @@
+# Family dashboard: TV (Sonarr). Optional. Fixed, read-and-search-only calls; the API key stays in secrets.yaml.
+# Install (DEPLOY.md → TV & Movies): copy to /config/packages/ with __SONARR_URL__ filled in, add
+# `sonarr_api_key: …` to secrets.yaml, list the package in configuration.yaml, restart.
+# The dashboard sends only a command name and whole-number ids. Nothing here deletes anything.
+rest_command:
+  family_dash_sonarr_series:
+    url: "__SONARR_URL__/api/v3/series"
+    method: get
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    timeout: 20
+  family_dash_sonarr_episodes:
+    url: "__SONARR_URL__/api/v3/episode?seriesId={{ series_id | int(0) }}"
+    method: get
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    timeout: 20
+  family_dash_sonarr_queue:
+    url: "__SONARR_URL__/api/v3/queue?pageSize=500&includeSeries=true&includeEpisode=true"
+    method: get
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    timeout: 20
+  family_dash_sonarr_missing:
+    url: "__SONARR_URL__/api/v3/wanted/missing?pageSize=500&includeSeries=true&monitored=true"
+    method: get
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    timeout: 20
+  family_dash_sonarr_profiles:
+    url: "__SONARR_URL__/api/v3/qualityprofile"
+    method: get
+    headers: { X-Api-Key: !secret sonarr_api_key }
+  family_dash_sonarr_search_missing:
+    url: "__SONARR_URL__/api/v3/command"
+    method: post
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"name": "MissingEpisodeSearch"}'
+  family_dash_sonarr_series_search:
+    url: "__SONARR_URL__/api/v3/command"
+    method: post
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"name": "SeriesSearch", "seriesId": {{ series_id | int(0) }}}'
+  family_dash_sonarr_episode_search:
+    url: "__SONARR_URL__/api/v3/command"
+    method: post
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"name": "EpisodeSearch", "episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}}'

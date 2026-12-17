@@ -14,6 +14,7 @@
 //   ?calfeat=7         the Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Garbage can add
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins)
+//   ?arr=1            TV & Movies: a made-up Sonarr and Radarr (?arr=tv or mv: one only; ?arr=401: wrong key); &arrfast=1 shortens the waits
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
@@ -37,6 +38,7 @@ import { dayKey, zonedMidnight } from '../time';
 import { adults } from '../model';
 import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
+import { arrMock } from './arr-mock';
 
 /** The harness's test PIN. Only here and in scripts/interact.mjs; never logged. */
 const TEST_PIN = '2580';
@@ -332,9 +334,12 @@ async function boot() {
     el.hass = { ...hass, states: { ...states } };
   };
 
+  const arr = q.get('arr') ? arrMock(q.get('arr')!, NOW) : null;
+  if (q.get('arrfast')) Object.assign(window, { __DASH_ARR_WAIT_MS__: 800, __DASH_ARR_ALL_MS__: 2000, __DASH_ARR_Q_MS__: 1000 });
   const hass: Hass = {
     states,
     ...reg,
+    ...(arr ? { services: arr.services } : {}),
     dockedSidebar: q.get('sidebar') === 'hidden' ? 'always_hidden' : 'docked',
     user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false }
       // a user whose name isn't on the list, linked to person.kiosk (the person's name is)
@@ -345,6 +350,7 @@ async function boot() {
       const id = String(data.entity_id);
       console.info('[mock] callService', domain, service, data);
       await new Promise((r) => setTimeout(r, 250));
+      if (domain === 'rest_command' && arr) return arr.call(service, data);
       if (domain === 'calendar' && service === 'create_event') {
         const allDay = !!data.start_date;
         const iso = (v: unknown) => new Date(String(v).replace(' ', 'T') + 'Z').toISOString(); // the harness runs on GMT

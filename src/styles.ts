@@ -52,6 +52,60 @@ export const styles = css`
   main { padding: 28px var(--s6) 24px var(--s2); display: flex; flex-direction: column; gap: var(--s4); min-height: 100vh; }
   .enter { animation: enter .5s cubic-bezier(.2, .7, .2, 1) both; }
   @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  /* Media: TV and Movies (Sonarr, Radarr) */
+  .page-h.mediah { align-items: center; justify-content: flex-start; flex-wrap: wrap; }
+  .mediah .seg button { min-height: 48px; }
+  .mediah .cnt { color: var(--muted); font-weight: 500; }
+  .missonly { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--well); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; }
+  .missonly[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+  .playing { margin: -6px 0 0; }
+  .lib { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  .posters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 12px; align-content: start; }
+  .posters .empty, .posters > p { grid-column: 1 / -1; }
+  .poster { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; text-align: left; min-width: 0; font: inherit; color: inherit; }
+  .poster b { font-size: 14px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+  .poster small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; margin-top: -4px; }
+  .pimg { position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; border-radius: 14px; overflow: hidden; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+  .pimg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pmono { position: absolute; left: 12px; bottom: 10px; font-family: var(--font-head); font-weight: 600; font-size: 34px; line-height: 1; color: var(--ink); opacity: .22; }
+  .pimg.small { width: 60px; flex: none; border-radius: 10px; }
+  .pimg.small .pmono { font-size: 20px; left: 8px; bottom: 6px; }
+  .pchip { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--card); color: var(--muted); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+  .pchip i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pchip.miss { background: var(--ink); color: var(--bg); }
+  .pchip.dl, .pchip.search { background: var(--glow); color: var(--glow-ink); }
+  .pchip.dl i, .pchip.search i { background: var(--lamp); }
+  .libside { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 12px; }
+  .qrow { padding: 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+  .qrow:first-of-type { border-top: 0; }
+  .qrow b, .qrow > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qrow b { font-size: 15px; } .qrow > span { font-size: 13px; }
+  .qbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .qbar .prog { flex: 1; margin: 0; } .qbar small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .prog i.done { background: var(--muted); }
+  .missbox p { margin: 0; font-size: 15px; }
+  .findall, .findshow { margin-top: 10px; width: 100%; min-height: var(--tap); border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; font-size: 16px; background: var(--well); color: var(--ink); }
+  .findshow { background: var(--ink); color: var(--bg); font-size: 17px; }
+  .findall.searching, .findshow.searching, .findshow.still { background: var(--glow); color: var(--glow-ink); }
+  .findshow.found { background: var(--well); color: var(--ink); }
+  .findall:disabled:not(.searching) { opacity: .6; }
+  .arrerr { margin: 0; }
+  .showsheet { display: flex; flex-direction: column; gap: 14px; }
+  .showhead { display: flex; gap: 16px; align-items: flex-start; }
+  .showhead p { margin: 0; }
+  .showtags { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .showtags .tag { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--well); font-size: 13px; font-weight: 600; }
+  .season { border-top: 1px solid var(--line); padding: 10px 0; }
+  .srow { display: flex; align-items: center; gap: 12px; }
+  .srow b { width: 96px; flex: none; font-size: 17px; }
+  .srow .prog { flex: 1; margin: 0; }
+  .srow > span:last-child { width: 120px; text-align: right; font-size: 14px; }
+  .season:last-child .srow > span.num:only-of-type { width: auto; }
+  .mep { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 12px; border-radius: 12px; background: var(--well); }
+  .mep b { width: 52px; flex: none; font-size: 14px; }
+  .mep span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+  .mep small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .mep small.busy { color: var(--glow-ink); font-weight: 600; }
   /* After a section swipe: the new section slides in from the side it came from. */
   main.swipe-l0 { animation: swl0 .15s ease-out both; } main.swipe-l1 { animation: swl1 .15s ease-out both; }
   main.swipe-r0 { animation: swr0 .15s ease-out both; } main.swipe-r1 { animation: swr1 .15s ease-out both; }
@@ -525,6 +579,10 @@ export const styles = css`
 
   /* Phone */
   @container (max-width: 760px) {
+    .lib { grid-template-columns: minmax(0, 1fr); }
+    .posters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .libside { position: static; }
+    .srow b { width: 80px; } .srow > span:last-child { width: auto; }
     :host { --tap: 48px; }
     .shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     nav.rail {
