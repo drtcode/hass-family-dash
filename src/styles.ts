@@ -39,7 +39,7 @@ export const styles = css`
   }
 
   /* Navigation: a rail on the tablet, a tab bar on the phone */
-  nav.rail { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; scrollbar-width: none; }
+  nav.rail { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding: var(--s6) 0; position: sticky; top: 0; height: 100vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   nav.rail button {
     width: 72px; min-height: 64px; border-radius: var(--r-ctl); display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--muted);
@@ -52,6 +52,18 @@ export const styles = css`
   main { padding: 28px var(--s6) 24px var(--s2); display: flex; flex-direction: column; gap: var(--s4); min-height: 100vh; }
   .enter { animation: enter .5s cubic-bezier(.2, .7, .2, 1) both; }
   @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  /* After a section swipe: the new section slides in from the side it came from. */
+  main.swipe-l0 { animation: swl0 .15s ease-out both; } main.swipe-l1 { animation: swl1 .15s ease-out both; }
+  main.swipe-r0 { animation: swr0 .15s ease-out both; } main.swipe-r1 { animation: swr1 .15s ease-out both; }
+  @keyframes swl0 { from { opacity: .4; transform: translateX(40px); } } @keyframes swl1 { from { opacity: .4; transform: translateX(40px); } }
+  @keyframes swr0 { from { opacity: .4; transform: translateX(-40px); } } @keyframes swr1 { from { opacity: .4; transform: translateX(-40px); } }
+  /* Sideways swipes are ours (sections, art); the page only scrolls up and down. Sideways scrollers keep both. */
+  .shell { touch-action: pan-y; }
+  .seg { touch-action: pan-x pan-y; overscroll-behavior-x: contain; }
+  .night, .artmode { touch-action: none; }
+  /* Nothing further back: a small nudge. */
+  .artmode.bump0 .painting { animation: bump0 .3s ease; } .artmode.bump1 .painting { animation: bump1 .3s ease; }
+  @keyframes bump0 { 30% { transform: translate(calc(var(--dx) + 18px), var(--dy)); } } @keyframes bump1 { 30% { transform: translate(calc(var(--dx) + 18px), var(--dy)); } }
 
   /* Header */
   header.top { display: flex; align-items: center; justify-content: space-between; gap: var(--s6); min-height: 80px; flex-wrap: wrap; }
@@ -407,6 +419,9 @@ export const styles = css`
   .setsheet input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
   .setlist { display: flex; flex-direction: column; gap: 8px; }
   .setrow { display: flex; align-items: center; gap: 10px; }
+  .updrow { flex-wrap: wrap; min-height: 56px; }
+  .updrow .sbtn, .updrow hold-button { min-height: 56px; }
+  .updrow .setmsg { flex: 1 1 auto; margin: 0; }
   .setrow input[type='text'] { flex: 1; min-width: 0; }
   .setrow input[type='color'] { width: 48px; height: 48px; border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
   .setrow .pname { flex: 1; font-weight: 600; }
@@ -604,7 +619,7 @@ export const styles = css`
       .adultbar { margin-top: -14px; min-height: 48px; }
       main.is-adult { gap: 10px; }
       main.now .cols { gap: 12px; }
-      main.now .col { gap: 10px; overflow-y: auto; scrollbar-width: none; }
+      main.now .col { gap: 10px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
       header.top { min-height: 0; flex-wrap: nowrap; gap: var(--s4); }
       .clockrow { gap: 14px; align-items: center; }
       .clock { font-size: 56px; }

@@ -15,7 +15,7 @@ import { arm as armExit } from './kiosk-guard';
 import { injectFonts } from './fonts';
 import './hold-button';
 import './modal';
-import { Gestures } from './gestures';
+import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import {
   applyReset, clearPin, emptyRecord, failed, hashPin, lockedFor, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY, PIN_KEY, PIN_LEN, setPin,
@@ -26,7 +26,7 @@ import {
   tidySummary, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
-import { ART_KEY, choose, periodMs, provider, readPick, slotOf, type Pick, type Provider } from './art';
+import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from './art-styles';
 import { ART_DEFAULTS, type ArtCfg, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
@@ -186,6 +186,26 @@ export class FamilyDashPanel extends LitElement {
   /** Per light, during a slide: the level it started from and whether anything was sent yet. */
   private slideFrom: Record<string, { start: number; sent: boolean }> = {};
   private swallowClick = false;
+  /** Asleep (art or the Night clock): the finger that went down; what it did is decided when it comes up. */
+  private wakeDown?: { id: number; x: number; y: number };
+  /** Paintings swiped through this session (never stored), and this period's candidates for the next one. */
+  private artHist = new ArtHistory();
+  private artCands?: { slot: string; c: Candidates };
+  private artStepping = false;
+  /** A short nudge when there's nothing further back. */
+  @state() private artBump = 0;
+  /** The slide-in after a section swipe (two names, so the same direction twice still animates). */
+  @state() private swipeIn = '';
+  private swipeN = 0;
+  private swipes = new SwipeNav(this, {
+    blocked: (e) => this.sleeping || this.artOn || !!this.sheet
+      || swipeBlocked(e.composedPath(), (el) => el.matches('nav.rail, dash-modal, .tile.light:not([disabled])')),
+    fire: (dir) => this.swipeSection(dir),
+  });
+  /** Settings → Updates: the check the admin asked for. */
+  @state() private updCheck: 'idle' | 'checking' | 'done' | 'error' = 'idle';
+  /** The page's own overscroll settings, put back when the dashboard goes. */
+  private overscroll?: [string, string];
   private ro = new ResizeObserver(([e]) => { this.phone = e.contentRect.width <= 760; });
 
   private timers: number[] = [];
@@ -200,6 +220,14 @@ export class FamilyDashPanel extends LitElement {
     this.ro.observe(this);
     this.addEventListener('pointerdown', this.onActivity, { capture: true });
     this.addEventListener('keydown', this.onActivity, { capture: true });
+    this.addEventListener('pointerup', this.onWakeUp, { capture: true });
+    this.addEventListener('pointercancel', this.onWakeCancel, { capture: true });
+    this.swipes.attach();
+    // A sideways swipe must never be the browser's back/forward (the kiosk flag is the main guard; this is the page's own).
+    const de = document.documentElement, b = document.body;
+    this.overscroll = [de.style.overscrollBehaviorX, b.style.overscrollBehaviorX];
+    de.style.overscrollBehaviorX = 'none';
+    b.style.overscrollBehaviorX = 'none';
     // Long-press on a touch screen opens the browser menu over the dashboard: never, except in text fields.
     this.addEventListener('contextmenu', (e) => {
       const t = e.composedPath()[0] as HTMLElement | undefined;
@@ -234,6 +262,12 @@ export class FamilyDashPanel extends LitElement {
     super.disconnectedCallback();
     this.ro.disconnect();
     this.colRo.disconnect();
+    this.swipes.detach();
+    if (this.overscroll) {
+      document.documentElement.style.overscrollBehaviorX = this.overscroll[0];
+      document.body.style.overscrollBehaviorX = this.overscroll[1];
+      this.overscroll = undefined;
+    }
     this.observedCol = undefined;
     document.removeEventListener('visibilitychange', this.onVisibility);
     clearTimeout(this.visTimer);
@@ -560,23 +594,18 @@ export class FamilyDashPanel extends LitElement {
     if (!this.artPick) {
       let stored: Pick | null = null;
       try { stored = readPick(localStorage.getItem(ART_KEY)); } catch { /* private mode */ }
-      if (stored) { this.artPick = stored; if (stored.slot === slot) return; }
+      if (stored) { this.artPick = stored; this.artHist.push(stored.art); if (stored.slot === slot) return; }
     }
     if (Date.now() < this.artRetryAt) return;
     this.artBusy = true;
-    const loads = (url: string) => new Promise<boolean>((res) => {
-      const img = new Image();
-      const t = window.setTimeout(() => res(false), 15_000);
-      img.onload = () => { clearTimeout(t); res(true); };
-      img.onerror = () => { clearTimeout(t); res(false); };
-      img.src = url;
-    });
+    const loads = this.artLoads;
     try {
       const p = this.artProvider(a.source);
-      const got = await choose(p, a, slot, loads, 5, (why) => { this.artWhy = why; console.warn('[family-dash] art mode:', why); });
+      const got = await choose(p, a, slot, loads, 5, (why) => { this.artWhy = why; console.warn('[family-dash] art mode:', why); }, (c) => { this.artCands = { slot, c }; });
       if (got) {
         this.artWhy = '';
         this.artPick = got;
+        this.artHist.push(got.art); // the scheduled pick; anything swiped ahead of it is dropped
         try { localStorage.setItem(ART_KEY, JSON.stringify(got)); } catch { /* private mode */ }
         // Warm the browser cache with the next period's painting.
         const next = `${slotOf(new Date(this.now.getTime() + periodMs(a.rate)), a.rate, tz)}|${a.source}|${a.style}`;
@@ -585,18 +614,111 @@ export class FamilyDashPanel extends LitElement {
     } finally { this.artBusy = false; }
   }
 
+  /** Any touch or key while awake keeps the screen awake. Asleep, a key wakes at once; a finger is decided on the way up. */
   private onActivity = (e: Event) => {
-    const wasAsleep = this.sleeping || this.artOn;
+    const asleep = this.sleeping || this.artOn;
+    if (asleep && e.type === 'pointerdown') {
+      e.stopPropagation(); e.preventDefault();
+      const p = e as PointerEvent;
+      if (p.isPrimary) this.wakeDown = { id: p.pointerId, x: p.clientX, y: p.clientY };
+      return;
+    }
+    this.wake();
+    // The waking key presses nothing. A later press clears the flag rather than letting it eat the next real tap.
+    if (asleep) { e.stopPropagation(); e.preventDefault(); this.swallowClick = true; }
+    else if (e.type === 'pointerdown') this.swallowClick = false;
+  };
+
+  private wake() {
     const frozen = (window as any).__DASH_NOW__ as string | undefined;
     this.now = frozen ? new Date(frozen) : new Date();
     this.lastTouch = this.now.getTime(); // same clock as `now`
     this.lastReal = Date.now();
     this.sleepNow = false;
-    // The waking tap presses nothing. Its click often never comes (the overlay is gone by pointerup), so a
-    // later press clears the flag rather than letting it eat the next real tap.
-    if (wasAsleep) { e.stopPropagation(); e.preventDefault(); this.swallowClick = true; }
-    else if (e.type === 'pointerdown') this.swallowClick = false;
+    this.artBump = 0;
+  }
+
+  /** Asleep: a tap wakes; a sideways swipe on art changes the painting and leaves it asleep; anything else does nothing. */
+  private onWakeUp = (e: PointerEvent) => {
+    const d = this.wakeDown;
+    if (!d || e.pointerId !== d.id) return;
+    this.wakeDown = undefined;
+    e.stopPropagation(); e.preventDefault();
+    const c = classify(e.clientX - d.x, e.clientY - d.y, null, this.getBoundingClientRect().width || window.innerWidth);
+    if (c === 'tap') {
+      if (!(this.sleeping || this.artOn)) return;
+      this.wake();
+      this.swallowClick = true; // its click, if one comes, presses nothing
+    } else if ((c === 'left' || c === 'right') && this.artOn && !this.sleeping) {
+      if (c === 'left') this.artNext(); else this.artBack();
+    }
   };
+
+  private onWakeCancel = () => { this.wakeDown = undefined; };
+
+  /** The painting on screen: where the swipes are, else the scheduled one. */
+  private get artShown(): Art | null {
+    return this.artHist.current ?? this.artPick?.art ?? null;
+  }
+
+  private artLoads = (url: string) => new Promise<boolean>((res) => {
+    const img = new Image();
+    const t = window.setTimeout(() => res(false), 15_000);
+    img.onload = () => { clearTimeout(t); res(true); };
+    img.onerror = () => { clearTimeout(t); res(false); };
+    img.src = url;
+  });
+
+  /** Swipe left: forward in this session's history, else the next of this period's candidates (no new search). */
+  private async artNext() {
+    if (this.artHist.forward()) { this.requestUpdate(); return; }
+    const raw = config.art;
+    const pick = this.artPick;
+    if (!raw || !pick || this.artStepping) return;
+    this.artStepping = true;
+    try {
+      const a = { ...raw, style: normalizeStyle(raw.style) };
+      const p = this.artProvider(a.source);
+      if (this.artCands?.slot !== pick.slot) {
+        // After a reload only the stored pick is known: one list for this period, then it's cached.
+        const ids = await p.list(a.style).catch(() => [] as string[]);
+        if (!ids.length) return;
+        const at = ids.indexOf(this.artShown?.id ?? '');
+        this.artCands = { slot: pick.slot, c: { ids, pos: at >= 0 ? at : pickIndex(pick.slot, a.style, ids.length) } };
+      }
+      const art = await nextCandidate(p, this.artCands.c, this.artLoads);
+      if (art) { this.artHist.push(art); this.requestUpdate(); }
+    } finally { this.artStepping = false; }
+  }
+
+  /** Swipe right: back in this session's history, else a small nudge (none with reduced motion). */
+  private artBack() {
+    if (this.artHist.back()) { this.requestUpdate(); return; }
+    this.artBump++;
+  }
+
+  /** The rail's sections, in order (Rooms and Calendar only when they exist). */
+  private get sections(): Array<[View, string, string]> {
+    const h = this.hass!;
+    return [
+      ['now', 'Now', mdiHomeOutline],
+      ...(house(h).floors.length ? [['rooms', 'Rooms', mdiSofaOutline] as [View, string, string]] : []),
+      ['climate', 'Climate', mdiThermometer],
+      ...(house(h).calendars.length ? [['calendar', 'Calendar', mdiCalendarMonthOutline] as [View, string, string]] : []),
+      ['security', 'Security', mdiShieldHomeOutline],
+      ['media', 'Media', mdiMusicNote],
+    ];
+  }
+
+  /** Swipe left: the next section; right: the previous one. Stops at the ends. */
+  private swipeSection(dir: 'left' | 'right') {
+    const list = this.sections.map(([v]) => v);
+    const i = list.indexOf(this.view);
+    const next = list[i + (dir === 'left' ? 1 : -1)];
+    if (i < 0 || !next) return;
+    this.go(next);
+    this.swipeIn = `swipe-${dir === 'left' ? 'l' : 'r'}${this.swipeN++ % 2}`;
+  }
 
   private get kidSafe(): boolean {
     return kidUser(this.hass) && !this.adultActive;
@@ -693,6 +815,7 @@ export class FamilyDashPanel extends LitElement {
   private go(v: View) {
     this.view = v;
     this.sheet = null;
+    this.swipeIn = '';
   }
 
   /** Grown-ups (and anyone not on the kid-safe profile) can add and delete events. */
@@ -981,14 +1104,7 @@ export class FamilyDashPanel extends LitElement {
 
   render() {
     if (!this.hass) return html`<div class="shell"></div>`;
-    const nav: Array<[View, string, string]> = [
-      ['now', 'Now', mdiHomeOutline],
-      ...(house(this.hass).floors.length ? [['rooms', 'Rooms', mdiSofaOutline] as [View, string, string]] : []),
-      ['climate', 'Climate', mdiThermometer],
-      ...(house(this.hass).calendars.length ? [['calendar', 'Calendar', mdiCalendarMonthOutline] as [View, string, string]] : []),
-      ['security', 'Security', mdiShieldHomeOutline],
-      ['media', 'Media', mdiMusicNote],
-    ];
+    const nav = this.sections;
     return html`<div class="shell">
       <nav class="rail" aria-label="Sections">
         ${nav.map(([v, label, ic]) => html`<button aria-current=${this.view === v ? 'page' : 'false'} @click=${() => this.go(v)}>${icon(ic)}${label}</button>`)}
@@ -1003,7 +1119,7 @@ export class FamilyDashPanel extends LitElement {
           : html`<hold-button class="exit" label="Exit" spoken="Open the Home Assistant menu, hold 4 seconds" duration="4000"
           .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>`}
       </nav>
-      <main class="enter ${this.view} ${this.kidSafe || !kidUser(this.hass) ? '' : 'is-adult'}">
+      <main class="enter ${this.view} ${this.swipeIn} ${this.kidSafe || !kidUser(this.hass) ? '' : 'is-adult'}">
         ${this.renderAdultBar()}
         ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate()
           : this.view === 'calendar' ? this.renderCalendar() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
@@ -1031,10 +1147,10 @@ export class FamilyDashPanel extends LitElement {
   private renderArt(): TemplateResult {
     const h = this.hass!;
     const a = config.art!;
-    const pick = this.artPick?.art;
+    const pick = this.artShown;
     const c = clock(this.now, h.config.time_zone);
     const drift = this.now.getMinutes() % 6;
-    return html`<div class="artmode" role="dialog" aria-label="Art. Tap to wake." style="--dx:${drift * 3}px;--dy:${drift * 2}px">
+    return html`<div class="artmode ${this.artBump ? `bump${this.artBump % 2}` : ''}" role="dialog" aria-label="Art. Tap to wake. Swipe for another painting." style="--dx:${drift * 3}px;--dy:${drift * 2}px">
       ${pick ? html`<img class="painting ${a.fit === 'cover' ? 'cover' : ''}" src=${pick.url} alt=${pick.title}>
         ${a.details === false ? nothing : html`<div class="artcap"><b>${pick.title}</b>${pick.artist ? html` · ${pick.artist}` : nothing}<small>${pick.credit}</small></div>`}` : nothing}
       ${a.clock || !pick ? html`<div class="artclock num ${pick ? '' : 'big'}">${c.time}<small>${c.ampm}</small></div>` : nothing}
@@ -1621,6 +1737,40 @@ export class FamilyDashPanel extends LitElement {
       ${this.setMsg && this.setMsgAt === 'pins' ? html`<p class="setmsg" role="status">${this.setMsg}</p>` : nothing}`;
   }
 
+  /** Admins only: which version runs, the newest signed one, and a check right now (the sensor polls every 6 hours). */
+  private settingsUpdates(): TemplateResult {
+    const h = this.hass!;
+    const sensor = h.states[config.updateSensor];
+    if (!sensor) return html`<h3 class="sh">Updates</h3><p class="muted small updhint">You have ${__DASH_VERSION__}. Signed updates aren’t set up (see DEPLOY).</p>`;
+    const up = this.availableUpdate;
+    const at = Date.parse(sensor.last_updated);
+    const checked = this.updCheck === 'done' ? 'checked just now' : Number.isFinite(at) ? `checked ${Date.now() - at < 60_000 ? 'just now' : `${duration(Math.round((Date.now() - at) / 60_000))} ago`}` : '';
+    const latest = /^v\d/.test(sensor.state) ? sensor.state : 'not known yet';
+    return html`<h3 class="sh">Updates</h3>
+      <p class="muted small updinfo">You have <b>${__DASH_VERSION__}</b> · newest signed: <b>${latest}</b>${checked ? html` · ${checked}` : nothing}</p>
+      <div class="setrow updrow">
+        ${this.updating ? html`<p class="setmsg" role="status">${this.updating}</p>`
+          : up ? html`<p class="setmsg upready" role="status">Update ${up} ready</p><hold-button label="Hold to update" @confirm=${() => this.applyUpdate(up)}></hold-button>`
+          : this.updCheck === 'done' ? html`<p class="setmsg" role="status">You’re up to date · checked just now</p>`
+          : this.updCheck === 'error' ? html`<p class="setmsg" role="status">Couldn’t check. Try again</p>` : nothing}
+        ${up || this.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${this.updCheck === 'checking'} @click=${() => this.checkUpdate()}>${this.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
+      </div>`;
+  }
+
+  /** Ask Home Assistant to refresh the updater's sensor now; the call returns once it has. */
+  private async checkUpdate() {
+    this.updCheck = 'checking';
+    const ms = (window as any).__DASH_CHECK_MS__ ?? 30_000; // dev harness can shorten it
+    let t = 0;
+    try {
+      await Promise.race([
+        this.hass!.callService('homeassistant', 'update_entity', { entity_id: config.updateSensor }),
+        new Promise((_, no) => { t = window.setTimeout(() => no(new Error('timeout')), ms); }),
+      ]);
+      this.updCheck = 'done';
+    } catch { this.updCheck = 'error'; } finally { clearTimeout(t); }
+  }
+
   private sheetSettings(): TemplateResult {
     const h = this.hass!;
     const d = this.setDraft;
@@ -1661,6 +1811,7 @@ export class FamilyDashPanel extends LitElement {
     return html`<div class="setsheet ${ro ? 'ro' : ''}">
       ${note ? html`<p class="pinhint">${note}</p>` : nothing}
       ${this.setMsg && !this.setMsgAt ? html`<p class="setmsg" role="status">${this.setMsg}</p>` : nothing}
+      ${h.user?.is_admin ? this.settingsUpdates() : nothing}
 
       <h3 class="sh">Display</h3>
       <div class="setgrid">

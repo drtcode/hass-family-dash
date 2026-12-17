@@ -4,7 +4,8 @@
 //                               from where it was (no jump); a cancelled touch puts it back
 //   press and hold still 0.5 s  details sheet
 //   move up or down 8px         it's a scroll: nothing fires
-// The grown-up 4 s hold is a separate, labelled button; tiles never unlock anything.
+//   swipe sideways (not on a dimmable tile)  the next or previous section (SwipeNav, below)
+// Tiles never unlock anything.
 
 export interface TileGesture {
   /** Lights that dim: the level when the slide starts (0–100), where each step goes, and how to undo
@@ -101,4 +102,73 @@ export class Gestures {
     a.el.removeEventListener('lostpointercapture', this.up);
     this.a = undefined;
   }
+}
+
+// ---------- swipes: sections, and art while asleep ----------
+
+/** Movement under this on both axes is a tap (it wakes the asleep screen). */
+export const TAP_PX = 10;
+/** A swipe: sideways at least a quarter of the width (120 px or more), twice as far as up or down. */
+export const SWIPE_MIN_PX = 120;
+export const SWIPE_FRACTION = 0.25;
+export const SWIPE_MS = 600;
+
+export type Stroke = 'tap' | 'left' | 'right' | null;
+
+/** What a finger did, from where it went down to where it came up. `ms` null: no time limit (art). */
+export function classify(dx: number, dy: number, ms: number | null, width: number): Stroke {
+  if (Math.abs(dx) < TAP_PX && Math.abs(dy) < TAP_PX) return 'tap';
+  const need = Math.max(SWIPE_MIN_PX, width * SWIPE_FRACTION);
+  if (Math.abs(dx) >= need && Math.abs(dx) > 2 * Math.abs(dy) && (ms == null || ms <= SWIPE_MS)) return dx < 0 ? 'left' : 'right';
+  return null;
+}
+
+/** A swipe that starts here belongs to something else: a text field, a hold button, a sideways scroller, or `own(el)`. */
+export function swipeBlocked(path: EventTarget[], own: (el: HTMLElement) => boolean): boolean {
+  for (const t of path) {
+    if (!(t instanceof HTMLElement)) continue;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t.isContentEditable) return true;
+    if (t.localName === 'hold-button' || own(t)) return true;
+    if (t.scrollWidth > t.clientWidth + 1) {
+      const o = getComputedStyle(t).overflowX;
+      if (o === 'auto' || o === 'scroll') return true;
+    }
+  }
+  return false;
+}
+
+/** One-finger sideways swipes on `host` (touch and pen; a mouse drag is ignored). Nothing is prevented: it only listens. */
+export class SwipeNav {
+  private s?: { id: number; x: number; y: number; t: number };
+  private host: HTMLElement;
+  private o: { blocked: (e: PointerEvent) => boolean; fire: (dir: 'left' | 'right') => void };
+  constructor(host: HTMLElement, o: { blocked: (e: PointerEvent) => boolean; fire: (dir: 'left' | 'right') => void }) { this.host = host; this.o = o; }
+
+  attach() {
+    this.host.addEventListener('pointerdown', this.down);
+    this.host.addEventListener('pointerup', this.up);
+    this.host.addEventListener('pointercancel', this.cancel);
+  }
+
+  detach() {
+    this.host.removeEventListener('pointerdown', this.down);
+    this.host.removeEventListener('pointerup', this.up);
+    this.host.removeEventListener('pointercancel', this.cancel);
+    this.s = undefined;
+  }
+
+  private down = (e: PointerEvent) => {
+    if (!e.isPrimary || e.pointerType === 'mouse' || this.o.blocked(e)) { this.s = undefined; return; }
+    this.s = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+  };
+
+  private up = (e: PointerEvent) => {
+    const s = this.s;
+    if (!s || e.pointerId !== s.id) return;
+    this.s = undefined;
+    const c = classify(e.clientX - s.x, e.clientY - s.y, e.timeStamp - s.t, this.host.getBoundingClientRect().width || window.innerWidth);
+    if (c === 'left' || c === 'right') this.o.fire(c);
+  };
+
+  private cancel = () => { this.s = undefined; };
 }

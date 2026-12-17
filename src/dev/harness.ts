@@ -14,6 +14,7 @@
 //   ?calfeat=7         the Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Garbage can add
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins)
+//   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players
@@ -352,6 +353,11 @@ async function boot() {
           start: allDay ? { date: data.start_date } : { dateTime: iso(data.start_date_time) },
           end: allDay ? { date: data.end_date } : { dateTime: iso(data.end_date_time) },
         });
+        return [];
+      }
+      if (domain === 'homeassistant' && service === 'update_entity') {
+        if (q.get('checkfail') === '1') throw new Error('refused');
+        set({ [id]: { state: q.get('checkto') ?? states[id]?.state ?? 'unknown', attributes: states[id]?.attributes ?? {} } });
         return [];
       }
       if (domain === 'shell_command') return { response: q.get('update_ok') === '1' ? { returncode: 0, stdout: 'Installed', stderr: '' } : { returncode: 6, stdout: 'Signature check FAILED for ' + data.version + '. Nothing installed.', stderr: '' } };

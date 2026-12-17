@@ -20,7 +20,8 @@ Home Assistant's own rooms and floors, so it works with no setup, and updates it
    If it ends by printing a **Developer tools → Actions** step, run that step in HA.
 3. **Open Home** in the sidebar (`/family`). Everything is discovered.
 4. **Optional:** add your family, a kid-safe tablet user and renames (see Settings below).
-5. **Updates:** admins see **Update ready** on the dashboard. Hold the button to install.
+5. **Updates:** admins see **Update ready** on the dashboard. Hold the button to install. To look right away:
+   ⚙ Settings → **Updates** → **Check now**.
 
 [DEPLOY.md](DEPLOY.md) has the details: what the installer does, manual install, publishing and signing
 releases, and setting up a Windows wall tablet.
@@ -47,13 +48,16 @@ Also built in:
   the tablet user's HA profile data, so all kid-safe tablets share them; no YAML, no restart.
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
   signed with the maintainer's passphrase.
+- **Swipes:** swipe left or right to move through the sections in rail order (it stops at the ends). Swipes on a
+  light dim it instead; inside a sheet nothing moves. Touch and pen only.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
 - **Art mode** (off by default): outside night hours, after a while without a touch, the tablet shows a
   public-domain painting from the Cleveland Museum of Art, the Art Institute of Chicago or The Met (Auto: the
   first that answers), with its title and a small clock. A new
   painting each hour, day or week, by a style you pick from a list (Landscapes, Japanese woodblock prints,
   Winter scenes…), **Surprise me** (a different style each time), or your own words. **Picture:** show the whole
-  painting (default) or fill the screen (may crop). The first tap only wakes it. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
+  painting (default) or fill the screen (may crop). The first tap only wakes it. **Swipe left** for another
+  painting, **right** for the one before; a swipe keeps the screen asleep. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
   people's order and colours, names and hiding, appliance alerts. On the kid-safe tablet, a grown-up whose PIN is

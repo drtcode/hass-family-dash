@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.16.0
+- **Swipe between sections:** swipe left for the next section on the rail, right for the one before (Now → Rooms → Climate…). It stops at the ends. Swipes on a light still dim it, and swipes inside a sheet, a text field or a sideways list are left alone. Touch and pen only; up and down still scroll. A short slide shows where you went (none with reduced motion). Phones too.
+- **Art: swipe for another painting.** Swipe left for a new one from the same period's choices (no new museum search), right to go back to the one before. A swipe doesn't wake the screen or reset its idle time; a tap still wakes. Paintings you swiped through are kept for this session only; the next scheduled painting still comes at its time. On the Night clock a swipe does nothing.
+- **Browser back/forward can't be triggered by a swipe** while the dashboard is open (the Edge kiosk flag stays the main guard; see DEPLOY.md if a swipe ever goes back).
+- **Settings → Updates** (admins): the version you have, the newest signed one and when HA last checked. **Check now** asks HA to look right away; a newer one shows **Update vX ready · Hold to update** right there.
+- The asleep screen now decides on finger-up: a tap wakes, a keypress wakes at once.
+
 ## v0.15.2
 - Fixed: **Small clock in the corner** (and other art settings) changed from a phone didn't apply on a tablet that had saved art settings in adult mode before. Those older tablet copies held every art setting, so they're now ignored; the tablet follows the house settings again, and its future saves keep only its own changes.
 - New: **Show art details** (Settings → Art mode): turn off the painting's title, artist and museum along the bottom.

@@ -187,7 +187,7 @@ export interface Pick { slot: string; art: Art }
  * so the caller keeps the last painting.
  */
 export async function choose(p: Provider, cfg: ArtCfg, slot: string, loads: (url: string) => Promise<boolean>, tries = 5,
-  report: (why: string) => void = () => {}): Promise<Pick | null> {
+  report: (why: string) => void = () => {}, keep?: (c: Candidates) => void): Promise<Pick | null> {
   let ids: string[];
   const surprise = cfg.style === SURPRISE ? surprisePreset(slot, pickIndex) : undefined;
   try { ids = await p.list(cfg.style, surprise); } catch (e) {
@@ -201,7 +201,7 @@ export async function choose(p: Provider, cfg: ArtCfg, slot: string, loads: (url
     const id = ids[(start + i) % ids.length];
     let art: Art | null = null;
     try { art = await p.get(id); } catch { art = null; }
-    if (art && await loads(art.url)) return { slot, art };
+    if (art && await loads(art.url)) { keep?.({ ids, pos: (start + i) % ids.length }); return { slot, art }; }
   }
   report('the paintings’ images wouldn’t load');
   return null;
@@ -216,4 +216,36 @@ export function readPick(raw: string | null): Pick | null {
     if (typeof x?.slot !== 'string' || typeof a?.url !== 'string' || !/^(https:|data:image\/)/.test(a.url)) return null;
     return { slot: x.slot, art: { id: String(a.id), url: a.url, title: String(a.title ?? ''), artist: String(a.artist ?? ''), credit: String(a.credit ?? '') } };
   } catch { return null; }
+}
+
+// ---------- swiping through paintings (this session only, never stored) ----------
+
+/** This period's candidate ids and where the screen is in them; swipes step through it without a new search. */
+export interface Candidates { ids: string[]; pos: number }
+
+/** The next candidate after `c.pos` whose image loads (skipping failures, at most `tries`); moves `c.pos`. */
+export async function nextCandidate(p: Provider, c: Candidates, loads: (url: string) => Promise<boolean>, tries = 5): Promise<Art | null> {
+  for (let k = 0; k < Math.min(tries, c.ids.length - 1); k++) {
+    c.pos = (c.pos + 1) % c.ids.length;
+    let art: Art | null = null;
+    try { art = await p.get(c.ids[c.pos]); } catch { art = null; }
+    if (art && await loads(art.url)) return art;
+  }
+  return null;
+}
+
+/** Paintings seen this session, newest last; `i` is the one on screen. A new one drops anything ahead of it. */
+export class ArtHistory {
+  items: Art[] = [];
+  i = -1;
+  private cap: number;
+  constructor(cap = 30) { this.cap = cap; }
+  get current(): Art | null { return this.items[this.i] ?? null; }
+  push(a: Art) {
+    if (this.current?.id === a.id) return;
+    this.items = [...this.items.slice(0, this.i + 1), a].slice(-this.cap);
+    this.i = this.items.length - 1;
+  }
+  back(): Art | null { return this.i > 0 ? this.items[--this.i] : null; }
+  forward(): Art | null { return this.i < this.items.length - 1 ? this.items[++this.i] : null; }
 }

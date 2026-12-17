@@ -89,7 +89,8 @@ from before v0.10.0 need the new `loader.js` once: re-run the installer, or copy
   dashboard. Hold the button to install. HA checks the signature and the screen you're on reloads. Every other screen
   (the tablet too) notices the new version within 10 minutes and reloads itself after a minute without a
   touch. The tablet and other non-admin users never see the button.
-- **Check sooner:** HA looks for releases every 6 hours. To look now: Developer tools → Actions →
+- **Check sooner:** HA looks for releases every 6 hours. To look now: ⚙ Settings → **Updates** → **Check now**
+  (admins). A newer release shows **Hold to update** right there. Fallback: Developer tools → Actions →
   `homeassistant.update_entity` with `sensor.family_dash_latest`.
 - **New devices** need nothing. The panel discovers lights, switches, thermostats, cameras, media, locks, leak
   sensors, calendars and people from Home Assistant's own areas and floors. Give a device a room in HA and it
@@ -166,7 +167,9 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
    "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --kiosk http://homeassistant.local:8123/family --edge-kiosk-type=fullscreen --no-first-run --overscroll-history-navigation=0 --disable-pinch
    ```
    - `--kiosk … fullscreen`: no address bar or tabs.
-   - `--overscroll-history-navigation=0`: a swipe can't go "back".
+   - `--overscroll-history-navigation=0`: a swipe can't go "back". The dashboard also blocks this while it's open
+     and uses sideways swipes itself (sections, art). **If a swipe ever goes back a page**, check that the
+     shortcut's Target still has this flag (right-click the shortcut → Properties).
    - `--disable-pinch`: no accidental zooming.
    - Close it with Alt+F4 from a keyboard.
 
