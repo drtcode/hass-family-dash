@@ -71,6 +71,21 @@ export const styles = css`
   .arrstale svg.i { width: 22px; height: 22px; flex: none; color: var(--muted); }
   .arrstale span { flex: 1; min-width: 0; }
   .arrstale .sbtn { min-height: 40px; }
+  .tagchips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tagchip { min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+  .tagchip[aria-pressed='true'] { background: var(--ink); color: var(--bg); font-weight: 600; }
+  .tagchip svg.i { width: 18px; height: 18px; }
+  .tabwrap { overflow-x: auto; }
+  .foldtab { border-collapse: collapse; width: 100%; }
+  .foldtab th, .foldtab td { padding: 6px 8px 6px 0; text-align: left; font-size: 14px; }
+  .foldtab thead th { color: var(--muted); font-weight: 600; }
+  .foldtab tbody th { font-weight: 600; white-space: nowrap; }
+  .foldtab select { min-height: 44px; min-width: 160px; width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; padding: 0 10px; }
+  .foldtab input[type='radio'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
+  .tagnames { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .tagrow { flex-direction: row !important; align-items: center; gap: 12px; }
+  .tagrow span { min-width: 120px; }
+  .tagrow input { flex: 1; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; }
   .addsheet { display: flex; flex-direction: column; gap: 12px; }
   .addsearch { display: flex; gap: 8px; }
   .addsearch input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; }
@@ -90,6 +105,8 @@ export const styles = css`
   .frow .tag { padding: 6px 12px; border-radius: 999px; background: var(--well); font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
   .frow .tag.added { color: var(--ink); }
   .addopts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .addrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; width: 100%; }
+  .addrow .seg.qual, .addrow .tagchips { margin-left: auto; justify-content: flex-end; }
   .showqual { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   .setsheet h4.sub { font-size: 14px; font-weight: 600; margin: 12px 0 6px; color: var(--ink); }
   .playing { margin: -6px 0 0; }

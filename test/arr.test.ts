@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
+import { folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -239,4 +239,27 @@ test('outages: a non-list answer is an error; down after two misses in a row; on
   assert.equal(nextHealth(c, 'x', 4000).okAt, 3000);
   assert.equal(msgOf('sonarr', new ArrError('answered 503')), 'Sonarr isn’t answering (error 503)');
   assert.match(msgOf('radarr', new ArrError('unexpected')), /Radarr sent an answer/);
+});
+
+test('person → folder: theirs, else Everyone’s, else the first; only folders the app listed', () => {
+  const roots = [{ path: '/tv' }, { path: '/tv-kids' }, { path: '/gone', accessible: false }];
+  const cfg = { root: '/tv-kids', folders: { 'person.alex': '/tv', 'person.kim': '/gone', 'name:sam': '/old-path' } };
+  assert.equal(folderFor(cfg, 'person.alex', roots), '/tv');
+  assert.equal(folderFor(cfg, 'person.david', roots), '/tv-kids'); // no mapping → Everyone's
+  assert.equal(folderFor(cfg, 'person.kim', roots), '/tv-kids'); // not accessible → Everyone's
+  assert.equal(folderFor(cfg, 'name:sam', roots), '/tv-kids'); // not in the app's list → Everyone's
+  assert.equal(folderFor({}, '', roots), '/tv');
+  assert.equal(folderFor({ root: '/nope' }, '', roots), '/tv');
+  assert.equal(folderFor(cfg, '', undefined), undefined); // nothing listed yet: never a guess
+  assert.equal(personKey({ entity: 'person.robin', name: 'Robin' }), 'person.robin');
+  assert.equal(personKey({ name: 'Kim  Jr.' }), 'name:kim-jr');
+});
+
+test('tags: only named ones that the app still has; the add body carries their ids', () => {
+  const tags = [{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'x' }];
+  assert.deepEqual(namedTags({ tags: { '1': 'Auto Download', '2': ' ', '9': 'Gone' } }, tags), [{ id: 1, name: 'Auto Download' }]);
+  assert.deepEqual(namedTags(undefined, tags), []);
+  const [f] = foundVMs('tv', [{ tvdbId: 9, title: 'A' }]);
+  assert.deepEqual(addData('tv', f, { profile: 4, root: '/tv', tags: [1, 1, 5, -2, 1.5] }).tags, [1, 5]);
+  assert.equal('tags' in addData('tv', f, { profile: 4, root: '/tv', tags: [] }), false);
 });

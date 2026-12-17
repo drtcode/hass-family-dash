@@ -151,8 +151,11 @@ run the same `--arr` line again with the new version.
 library folders); Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
 - **What kids can do:** *Kids can add up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
   *Kids can find missing* (on) and *Kids can add unrated* (off). Anything above asks for a grown-up's PIN.
-- **Quality and folders** (admins): which Sonarr/Radarr profile means **HD** and which **4K**, the default for new
-  ones, and the library folder. Unset, adds use the first profile and the first library folder. The HD | 4K switch
+- **Quality** (admins): which Sonarr/Radarr profile means **HD** and which **4K**, and the default for new ones.
+  Unset, adds use the first profile.
+- **Folders** (admins): a folder per app for **Everyone** and for each person, picked from the app's own root folders,
+  plus who is preselected on Add. A person without one uses Everyone's; unset, the app's first root folder.
+- **Tags on Add** (admins, v0.19.1+): name any of the app's tags to offer it on Add; unnamed tags stay hidden. The HD | 4K switch
   (in Add and on a show) only appears once a 4K profile is picked, and is locked on the kid-safe tablet.
 
 **Outages.** If Sonarr or Radarr stops answering (two misses in a row), Media says so, keeps what it last had, and Now

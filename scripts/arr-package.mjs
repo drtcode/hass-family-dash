@@ -19,11 +19,12 @@ const CALLS = [
   ['sonarr', 'series_search', 'post', '/api/v3/command', '{"name": "SeriesSearch", "seriesId": {{ series_id | int(0) }}}'],
   ['sonarr', 'episode_search', 'post', '/api/v3/command',
     '{"name": "EpisodeSearch", "episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}}'],
-  // v0.19: add a show, its quality, the library folders
+  // v0.19: add a show (with a library folder and tags), its quality; the folders and tags to pick from
   ['sonarr', 'lookup', 'get', '/api/v3/series/lookup?term={{ (term | string)[:100] | urlencode }}', '', 30],
   ['sonarr', 'rootfolders', 'get', '/api/v3/rootfolder'],
   ['sonarr', 'add', 'post', '/api/v3/series',
-    '{"tvdbId": {{ tvdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "seasonFolder": true, "addOptions": { "monitor": {{ (monitor if monitor in ["firstSeason", "future", "all"] else "firstSeason") | to_json }}, "searchForMissingEpisodes": {{ (monitor != "future") | to_json }} } }', 30],
+    '{"tvdbId": {{ tvdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "seasonFolder": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "addOptions": { "monitor": {{ (monitor if monitor in ["firstSeason", "future", "all"] else "firstSeason") | to_json }}, "searchForMissingEpisodes": {{ (monitor != "future") | to_json }} } }', 30],
+  ['sonarr', 'tags', 'get', '/api/v3/tag'],
   ['sonarr', 'set_profile', 'put', '/api/v3/series/editor', '{"seriesIds": [{{ series_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'],
 
   ['radarr', 'status', 'get', '/api/v3/system/status'],
@@ -35,7 +36,8 @@ const CALLS = [
   ['radarr', 'lookup', 'get', '/api/v3/movie/lookup?term={{ (term | string)[:100] | urlencode }}', '', 30],
   ['radarr', 'rootfolders', 'get', '/api/v3/rootfolder'],
   ['radarr', 'add', 'post', '/api/v3/movie',
-    '{"tmdbId": {{ tmdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "minimumAvailability": {{ ("announced" if when == "now" else "released") | to_json }}, "addOptions": { "searchForMovie": true } }', 30],
+    '{"tmdbId": {{ tmdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "minimumAvailability": {{ ("announced" if when == "now" else "released") | to_json }}, "addOptions": { "searchForMovie": true } }', 30],
+  ['radarr', 'tags', 'get', '/api/v3/tag'],
   ['radarr', 'set_profile', 'put', '/api/v3/movie/editor', '{"movieIds": [{{ movie_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'],
 ];
 

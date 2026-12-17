@@ -29,11 +29,16 @@ export const ARR = {
   sRoots: 'family_dash_sonarr_rootfolders',
   sAdd: 'family_dash_sonarr_add',
   sSetProfile: 'family_dash_sonarr_set_profile',
+  sTags: 'family_dash_sonarr_tags',
   mLookup: 'family_dash_radarr_lookup',
   mRoots: 'family_dash_radarr_rootfolders',
   mAdd: 'family_dash_radarr_add',
   mSetProfile: 'family_dash_radarr_set_profile',
+  mTags: 'family_dash_radarr_tags',
 } as const;
+
+/** Tags to pick from on Add (v0.19.1 package): only those an admin gave a display name. */
+export const TAG_CMD: Record<ArrApp, ArrCmd> = { sonarr: ARR.sTags, radarr: ARR.mTags };
 
 /** Per app: the commands behind Add and the quality switch. */
 export const ADD_CMDS: Record<ArrApp, { lookup: ArrCmd; roots: ArrCmd; add: ArrCmd; setProfile: ArrCmd; profiles: ArrCmd }> = {
@@ -127,6 +132,7 @@ export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<st
     const ids = data.episode_ids;
     if (!Array.isArray(ids) || !ids.length || !ids.every((n) => Number.isInteger(n) && n > 0)) throw new ArrError('bad id');
   }
+  if ('tags' in data && !(Array.isArray(data.tags) && data.tags.every((n) => Number.isInteger(n) && n > 0))) throw new ArrError('bad id');
   if ('term' in data && !(typeof data.term === 'string' && data.term.trim() && data.term.length <= 100)) throw new ArrError('bad search');
   const r = await h.callService('rest_command', arrCmdName(h, cmd), data, undefined, false, true);
   const res = (r?.response ?? r) as { status?: number; content?: unknown } | undefined;
@@ -155,6 +161,7 @@ export interface QueueItem {
   series?: { title?: string }; episode?: { seasonNumber?: number; episodeNumber?: number; title?: string }; movie?: { title?: string };
 }
 export interface Profile { id: number; name: string }
+export interface Tag { id: number; label: string }
 export interface RootFolder { id?: number; path: string; accessible?: boolean; freeSpace?: number }
 /** A search result (series/lookup, movie/lookup): id > 0 means it's already in the library. */
 export interface Lookup {
@@ -323,18 +330,38 @@ export const WHENS: Array<[When, string]> = [['released', 'When it’s out'], ['
 export const rootOk = (p: unknown): p is string => typeof p === 'string' && p.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(p) && !/[\u0000-\u001f]/.test(p);
 
 /** What the add command gets; throws (never sends) when something's off. */
-export function addData(tab: ArrTab, f: FoundVM, o: { profile: number | undefined; root: string | undefined; monitor?: Monitor; when?: When }): Record<string, unknown> {
+export function addData(tab: ArrTab, f: FoundVM, o: { profile: number | undefined; root: string | undefined; monitor?: Monitor; when?: When; tags?: number[] }): Record<string, unknown> {
   if (!(Number.isInteger(f.ext) && f.ext > 0)) throw new ArrError('bad id');
   if (!(Number.isInteger(o.profile) && (o.profile as number) > 0)) throw new ArrError('No quality profile: set one in Settings → Movies & TV');
   if (!rootOk(o.root)) throw new ArrError('No library folder: set one in Settings → Movies & TV');
-  const base = { title: f.title.slice(0, 200), profile_id: o.profile, root: o.root };
+  const tags = [...new Set((o.tags ?? []).filter((n) => Number.isInteger(n) && n > 0))];
+  const base = { title: f.title.slice(0, 200), profile_id: o.profile, root: o.root, ...(tags.length ? { tags } : {}) };
   return tab === 'tv'
     ? { tvdb_id: f.ext, ...base, monitor: MONITORS.some(([m]) => m === o.monitor) ? o.monitor : 'firstSeason' }
     : { tmdb_id: f.ext, ...base, when: o.when === 'now' ? 'now' : 'released' };
 }
 
-/** The HD / 4K profile ids an admin picked for each app (Settings → Movies & TV). */
-export interface ArrAppCfg { hd?: number; uhd?: number; root?: string }
+/** Per app (Settings → Movies & TV): HD / 4K profile ids, Everyone's library folder, each person's, tag display names. */
+export interface ArrAppCfg { hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, string> }
+
+/** A person's key for folders: their person entity, or their name ("name:sam"). '' is Everyone. */
+export const personKey = (p: { entity?: string; name: string }): string =>
+  p.entity ?? `name:${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`;
+
+/** The folder for an add: that person's, else Everyone's, else the first; only a folder the app itself listed. */
+export function folderFor(cfg: ArrAppCfg | undefined, person: string, roots: RootFolder[] | undefined): string | undefined {
+  const ok = (roots ?? []).filter((r) => r.accessible !== false).map((r) => r.path);
+  const want = [person ? cfg?.folders?.[person] : undefined, cfg?.root, ok[0]];
+  return want.find((p): p is string => !!p && ok.includes(p));
+}
+
+/** The tags shown on Add: named in Settings and still in the app's own list. */
+export function namedTags(cfg: ArrAppCfg | undefined, tags: Tag[] | undefined): Array<{ id: number; name: string }> {
+  return (tags ?? []).flatMap((t) => {
+    const name = cfg?.tags?.[String(t.id)]?.trim();
+    return name && Number.isInteger(t.id) && t.id > 0 ? [{ id: t.id, name }] : [];
+  });
+}
 /** Which profile "HD" or "4K" means here; HD falls back to the first profile. */
 export function profileFor(q: Quality, cfg: ArrAppCfg | undefined, profiles: Profile[] | undefined): number | undefined {
   return q === '4k' ? cfg?.uhd : cfg?.hd ?? profiles?.[0]?.id;

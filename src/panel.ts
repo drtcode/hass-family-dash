@@ -32,6 +32,7 @@ import { ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, type ArrCfg, type KidsCfg, t
 import { LiveStream } from './camera-stream';
 import {
   ArrError, isDown, listOf, nextHealth, type ArrHealth,
+  folderFor, namedTags, personKey, TAG_CMD, type Tag,
   ADD_CMDS, addData, appOf, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, MONITORS, profileFor, qualityOf, WHENS,
   type FoundVM, type Monitor, type Quality, type RootFolder, type When,
   ARR, ARR_URL, ARR_INSECURE, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
@@ -222,11 +223,13 @@ export class FamilyDashPanel extends LitElement {
   @state() private arrProfiles: Partial<Record<ArrApp, Profile[]>> = {};
   /** Library folders, per session (Add uses the one picked in Settings, else the first). */
   @state() private arrRoots: Partial<Record<ArrApp, RootFolder[]>> = {};
+  @state() private arrTags: Partial<Record<ArrApp, Tag[]>> = {};
   /** The Add sheet: what was searched, what came back, and each result's add. */
   @state() private arrAddQ = '';
   @state() private arrFound: { tab: ArrTab; list: FoundVM[] | null; busy: boolean; err: string } | null = null;
   @state() private arrAdded: Record<string, { state: 'adding' | 'added' | 'err'; msg?: string }> = {};
-  @state() private arrAddOpt: { monitor: Monitor; when: When; quality: Quality | null } = { monitor: 'firstSeason', when: 'released', quality: null };
+  @state() private arrAddOpt: { monitor: Monitor; when: When; quality: Quality | null; person: string | null; tags: Partial<Record<ArrTab, number[]>> } =
+    { monitor: 'firstSeason', when: 'released', quality: null, person: null, tags: {} };
   /** The show sheet's HD/4K change. */
   @state() private arrQual: { key: string; busy: boolean; msg: string } | null = null;
   /** After a grown-up's PIN: carry on with what was tapped (add, find, quality). */
@@ -1875,6 +1878,17 @@ export class FamilyDashPanel extends LitElement {
       if (k === 'root') { if (v) cur.root = v; else delete cur.root; } else { const n = Number(v); if (n > 0) cur[k] = n; else delete cur[k]; }
       upd({ arr: { ...arr, [app]: cur } });
     };
+    const setFolder = (app: ArrApp, person: string, v: string) => {
+      if (!person) { pick(app, 'root', v); return; }
+      const folders = { ...arr[app].folders };
+      if (v) folders[person] = v; else delete folders[person];
+      upd({ arr: { ...arr, [app]: { ...arr[app], folders } } });
+    };
+    const setTag = (app: ArrApp, id: number, v: string) => {
+      const tags = { ...arr[app].tags };
+      if (v.trim()) tags[String(id)] = v.trim().slice(0, 30); else delete tags[String(id)];
+      upd({ arr: { ...arr, [app]: { ...arr[app], tags } } });
+    };
     return html`${h.user?.is_admin ? nothing : html`<h3 class="sh">Movies &amp; TV</h3>`}
       <h4 class="sub">What kids can do</h4>
       <div class="setgrid">
@@ -1885,25 +1899,52 @@ export class FamilyDashPanel extends LitElement {
       </div>
       <p class="muted small">Anything above the limit asks for a grown-up’s PIN. This is the dashboard’s rule; Home Assistant doesn’t enforce it.</p>
       ${save(['kids'])}
-      ${admin && addApps.length ? html`<h4 class="sub">Quality and folders</h4>
+      ${admin && addApps.length ? html`<h4 class="sub">Quality</h4>
         <div class="setgrid">
           <label class="fld"><span>New shows and movies in</span><select class="arrdefq" @change=${(e: Event) => upd({ arr: { ...arr, quality: (e.target as HTMLSelectElement).value === '4k' ? '4k' : 'hd' } })}>
             <option value="hd" ?selected=${arr.quality !== '4k'}>HD</option><option value="4k" ?selected=${arr.quality === '4k'}>4K (where set)</option></select></label>
         </div>
-          ${addApps.map((app) => {
-            const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
-            const profiles = this.arrProfiles[app] ?? [];
-            const roots = this.arrRoots[app] ?? [];
-            const c = arr[app];
-            const prof = (k: 'hd' | 'uhd') => html`<select class=${`arr${k} ${app}`} @change=${(e: Event) => pick(app, k, (e.target as HTMLSelectElement).value)}>
-              <option value="" ?selected=${!c[k]}>${k === 'hd' ? 'The first profile' : 'None (no 4K)'}</option>
-              ${profiles.map((p) => html`<option value=${p.id} ?selected=${c[k] === p.id}>${p.name}</option>`)}</select>`;
-            return html`<div class="setgrid"><label class="fld"><span>${name}: HD profile</span>${prof('hd')}</label>
-              <label class="fld"><span>${name}: 4K profile</span>${prof('uhd')}</label>
-              <label class="fld"><span>${name}: library folder</span><select class=${`arrroot ${app}`} @change=${(e: Event) => pick(app, 'root', (e.target as HTMLSelectElement).value)}>
-                <option value="" ?selected=${!c.root}>${roots[0] ? `The first (${roots[0].path})` : 'The first'}</option>
-                ${roots.map((r) => html`<option value=${r.path} ?selected=${c.root === r.path}>${r.path}</option>`)}</select></label></div>`;
-          })}
+        ${addApps.map((app) => {
+          const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+          const profiles = this.arrProfiles[app] ?? [];
+          const c = arr[app];
+          const prof = (k: 'hd' | 'uhd') => html`<select class=${`arr${k} ${app}`} @change=${(e: Event) => pick(app, k, (e.target as HTMLSelectElement).value)}>
+            <option value="" ?selected=${!c[k]}>${k === 'hd' ? 'The first profile' : 'None (no 4K)'}</option>
+            ${profiles.map((p) => html`<option value=${p.id} ?selected=${c[k] === p.id}>${p.name}</option>`)}</select>`;
+          return html`<div class="setgrid"><label class="fld"><span>${name}: HD profile</span>${prof('hd')}</label>
+            <label class="fld"><span>${name}: 4K profile</span>${prof('uhd')}</label></div>`;
+        })}
+        <h4 class="sub">Folders</h4>
+        <p class="muted small">Where each person’s additions go. Someone without a folder uses Everyone’s. Default: who’s picked when Add opens.</p>
+        <div class="tabwrap"><table class="foldtab">
+          <thead><tr><th scope="col">Who</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder' : 'Radarr folder'}</th>`)}<th scope="col">Default</th></tr></thead>
+          <tbody>${[{ key: '', name: 'Everyone' }, ...people(h).map((p) => ({ key: personKey(p), name: p.name }))].map((r) => html`<tr>
+            <th scope="row">${r.name}</th>
+            ${addApps.map((app) => {
+              const roots = this.arrRoots[app] ?? [];
+              const c = arr[app];
+              const cur = r.key ? c.folders?.[r.key] ?? '' : c.root ?? '';
+              return html`<td><select class=${`arrfold ${app}`} data-person=${r.key || 'everyone'} aria-label=${`${r.name}: ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} folder`}
+                @change=${(e: Event) => setFolder(app, r.key, (e.target as HTMLSelectElement).value)}>
+                <option value="" ?selected=${!cur}>${r.key ? 'Same as Everyone' : roots[0] ? `The first (${roots[0].path})` : 'The first'}</option>
+                ${roots.map((x) => html`<option value=${x.path} ?selected=${cur === x.path}>${x.path}</option>`)}</select></td>`;
+            })}
+            <td><input type="radio" name="arrperson" class="arrdefp" aria-label=${`Default: ${r.name}`} .checked=${(arr.person ?? '') === r.key}
+              @change=${() => upd({ arr: { ...arr, person: r.key || undefined } })}></td>
+          </tr>`)}</tbody>
+        </table></div>
+        <h4 class="sub">Tags on Add</h4>
+        <p class="muted small">Name a tag to offer it when adding (say “autostart” → “Auto Download”). Tags without a name stay hidden.</p>
+        ${addApps.map((app) => {
+          const tags = this.arrTags[app];
+          const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+          return html`<div class="tagnames"><b>${name}</b>
+            ${!tags ? html`<span class="muted small">${h.services?.rest_command?.[TAG_CMD[app]] ? 'Loading…' : 'Run the installer line again to use tags.'}</span>`
+              : !tags.length ? html`<span class="muted small">No tags in ${name}.</span>`
+              : tags.map((t) => html`<label class="fld tagrow"><span><code>${t.label}</code></span><input type="text" class=${`arrtag ${app}`} data-tag=${t.id} maxlength="30" placeholder="Hidden"
+                  .value=${arr[app].tags?.[String(t.id)] ?? ''} @change=${(e: Event) => setTag(app, t.id, (e.target as HTMLInputElement).value)}></label>`)}
+          </div>`;
+        })}
         ${save(['arr'])}` : nothing}`;
   }
 
@@ -2481,6 +2522,8 @@ export class FamilyDashPanel extends LitElement {
       this.arrProfiles[app] ? null : arrCall(h, c.profiles).then((p) => { this.arrProfiles = { ...this.arrProfiles, [app]: records<Profile>(p) }; }).catch(() => {}),
       this.arrRoots[app] || !arrCanAdd(h, app) ? null
         : arrCall(h, c.roots).then((r) => { this.arrRoots = { ...this.arrRoots, [app]: records<RootFolder>(r).filter((x) => typeof x?.path === 'string') }; }).catch(() => {}),
+      this.arrTags[app] || !(TAG_CMD[app] in (h.services?.rest_command ?? {})) ? null
+        : arrCall(h, TAG_CMD[app]).then((t) => { this.arrTags = { ...this.arrTags, [app]: records<Tag>(t).filter((x) => Number.isInteger(x?.id) && typeof x?.label === 'string') }; }).catch(() => {}),
     ]);
   }
 
@@ -2515,8 +2558,9 @@ export class FamilyDashPanel extends LitElement {
     try {
       const data = addData(tab, f, {
         profile: profileFor(this.arrQuality(app), cfg, this.arrProfiles[app]),
-        root: cfg?.root ?? this.arrRoots[app]?.find((r) => r.accessible !== false)?.path,
+        root: folderFor(cfg, this.arrPerson, this.arrRoots[app]),
         monitor: this.arrAddOpt.monitor, when: this.arrAddOpt.when,
+        tags: (this.arrAddOpt.tags[tab] ?? []).filter((id) => namedTags(cfg, this.arrTags[app]).some((t) => t.id === id)),
       });
       await arrCall(h, ADD_CMDS[app].add, data);
       this.arrAdded = { ...this.arrAdded, [f.key]: { state: 'added' } };
@@ -2547,6 +2591,13 @@ export class FamilyDashPanel extends LitElement {
       aria-pressed=${cur === v ? 'true' : 'false'} ?disabled=${busy} @click=${(e: Event) => { if (v !== cur) pick(v, e); }}>${this.kidSafe ? icon(mdiLockOutline) : nothing}${v === 'hd' ? 'HD' : '4K'}</button>`)}</div>`;
   }
 
+  /** Who the next add is for: the pick on the sheet, else the default from Settings, else Everyone (''). Only a person on the list. */
+  private get arrPerson(): string {
+    const keys = people(this.hass!).map(personKey);
+    const want = this.arrAddOpt.person ?? config.arr?.person ?? '';
+    return keys.includes(want) ? want : '';
+  }
+
   private sheetArrAdd(tab: ArrTab): TemplateResult {
     const app = appOf(tab);
     const f = this.arrFound?.tab === tab ? this.arrFound : null;
@@ -2559,10 +2610,26 @@ export class FamilyDashPanel extends LitElement {
         <button class="sbtn" type="submit" ?disabled=${!!f?.busy || !this.arrAddQ.trim()}>${icon(mdiMagnify)}Search</button>
       </form>
       <div class="addopts">
+        <div class="addrow">
         ${tab === 'tv'
           ? html`<div class="seg" role="group" aria-label="Which episodes">${MONITORS.map(([v, l]) => html`<button aria-pressed=${opt.monitor === v ? 'true' : 'false'} @click=${() => { this.arrAddOpt = { ...opt, monitor: v }; }}>${l}</button>`)}</div>`
           : html`<div class="seg" role="group" aria-label="When">${WHENS.map(([v, l]) => html`<button aria-pressed=${opt.when === v ? 'true' : 'false'} @click=${() => { this.arrAddOpt = { ...opt, when: v }; }}>${l}</button>`)}</div>`}
         ${config.arr?.[app]?.uhd ? this.qualSeg(this.arrQuality(app), (q, e) => this.gate(true, relock(() => { this.arrAddOpt = { ...this.arrAddOpt, quality: q }; }), e)) : nothing}
+        </div>
+        <div class="addrow">
+        ${(() => {
+          const who = [{ key: '', name: 'Everyone' }, ...people(this.hass!).map((p) => ({ key: personKey(p), name: p.name }))];
+          return who.length > 1 ? html`<div class="seg who" role="group" aria-label="For">${who.map((w) => html`<button aria-pressed=${this.arrPerson === w.key ? 'true' : 'false'}
+            @click=${() => { this.arrAddOpt = { ...this.arrAddOpt, person: w.key }; }}>${w.name}</button>`)}</div>` : nothing;
+        })()}
+        ${(() => {
+          const named = namedTags(config.arr?.[app], this.arrTags[app]);
+          const on = new Set(this.arrAddOpt.tags[tab] ?? []);
+          return named.length ? html`<div class="tagchips" role="group" aria-label="Tags">${named.map((t) => html`<button class="tagchip" aria-pressed=${on.has(t.id) ? 'true' : 'false'}
+            @click=${() => { const next = new Set(on); if (next.has(t.id)) next.delete(t.id); else next.add(t.id); this.arrAddOpt = { ...this.arrAddOpt, tags: { ...this.arrAddOpt.tags, [tab]: [...next] } }; }}>
+            ${on.has(t.id) ? icon(mdiCheck) : nothing}${t.name}</button>`)}</div>` : nothing;
+        })()}
+        </div>
       </div>
       ${f?.err ? html`<p class="note" role="status">${f.err}</p>` : nothing}
       ${f?.busy && !f.list ? html`<p class="muted">Searching…</p>` : f?.list && !f.list.length ? html`<p class="muted">Nothing found. Try fewer words.</p>` : nothing}

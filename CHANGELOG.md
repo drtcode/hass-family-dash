@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.19.1
+- **Add: who it's for.** A bar of **Everyone** and each person on the dashboard. Each person can have their own Sonarr and Radarr folder (Settings → Movies & TV → **Folders**); anyone without one uses Everyone's. The default picked when Add opens is set there too.
+- **Add: tags.** Give Sonarr/Radarr tags a friendly name in Settings → Movies & TV → **Tags on Add** (say `autostart` → "Auto Download"). Named tags show as chips on Add; unnamed ones stay hidden.
+- Kids can pick a person and tags; only the rating limit asks for a grown-up.
+- **Run the `--arr` installer line again** (new: the tag list, and tags on add). Until then, folders work and tags don't show.
+
 ## v0.19.0
 - **Add shows and movies** (TV & Movies): **Add a show** / **Add a movie** on the right of Media. Search, then **Add**. Each result shows its rating, and what you already have says **In library**. Pick **First season · New episodes · Every episode** for a show, or **When it's out · Right away** for a movie.
 - **Kids' limits:** Settings → Movies & TV → *What kids can do*. On the kid-safe tablet, anything above the limit (PG · TV-PG by default), and anything unrated, shows **🔒 Grown-up**: a grown-up's PIN, then it's added. *Kids can find missing* can be turned off the same way.

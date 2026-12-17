@@ -99,3 +99,12 @@ test('kids (TV & Movies): both layers, key by key, defaults filled; arr profiles
   assert.deepEqual(e.kids, { limit: 3, find: false, unrated: true });
   assert.deepEqual(effective({}, {}, {}).kids, { limit: 2, find: true, unrated: false });
 });
+
+test('arr folders, default person and tag names: typed, unknown shapes dropped', () => {
+  const a = validate({ arr: { person: 'person.alex', sonarr: { root: '/tv', folders: { 'person.alex': '/tv-kids', 'bad key': '/x', 'name:sam': 'relative', 'person.david': '/tv' }, tags: { '1': ' Auto Download ', '0': 'Zero', 'x': 'X', '2': '', '3': 'y'.repeat(31) } }, radarr: { folders: [] } } }, 'house').arr!;
+  assert.equal(a.person, 'person.alex');
+  assert.deepEqual(a.sonarr.folders, { 'person.alex': '/tv-kids', 'person.david': '/tv' });
+  assert.deepEqual(a.sonarr.tags, { '1': 'Auto Download' });
+  assert.deepEqual(a.radarr, {});
+  assert.equal(validate({ arr: { person: 'everyone!' } }, 'house').arr!.person, undefined);
+});

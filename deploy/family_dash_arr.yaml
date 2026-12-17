@@ -89,8 +89,12 @@ rest_command:
     method: post
     headers: { X-Api-Key: !secret sonarr_api_key }
     content_type: application/json
-    payload: '{"tvdbId": {{ tvdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "seasonFolder": true, "addOptions": { "monitor": {{ (monitor if monitor in ["firstSeason", "future", "all"] else "firstSeason") | to_json }}, "searchForMissingEpisodes": {{ (monitor != "future") | to_json }} } }'
+    payload: '{"tvdbId": {{ tvdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "seasonFolder": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "addOptions": { "monitor": {{ (monitor if monitor in ["firstSeason", "future", "all"] else "firstSeason") | to_json }}, "searchForMissingEpisodes": {{ (monitor != "future") | to_json }} } }'
     timeout: 30
+  family_dash_sonarr_tags:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: get
+    headers: { X-Api-Key: !secret sonarr_api_key }
   family_dash_sonarr_set_profile:
     url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/series/editor"
     method: put
@@ -141,8 +145,12 @@ rest_command:
     method: post
     headers: { X-Api-Key: !secret radarr_api_key }
     content_type: application/json
-    payload: '{"tmdbId": {{ tmdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "minimumAvailability": {{ ("announced" if when == "now" else "released") | to_json }}, "addOptions": { "searchForMovie": true } }'
+    payload: '{"tmdbId": {{ tmdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "minimumAvailability": {{ ("announced" if when == "now" else "released") | to_json }}, "addOptions": { "searchForMovie": true } }'
     timeout: 30
+  family_dash_radarr_tags:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: get
+    headers: { X-Api-Key: !secret radarr_api_key }
   family_dash_radarr_set_profile:
     url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/movie/editor"
     method: put
@@ -220,8 +228,13 @@ rest_command:
     method: post
     headers: { X-Api-Key: !secret sonarr_api_key }
     content_type: application/json
-    payload: '{"tvdbId": {{ tvdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "seasonFolder": true, "addOptions": { "monitor": {{ (monitor if monitor in ["firstSeason", "future", "all"] else "firstSeason") | to_json }}, "searchForMissingEpisodes": {{ (monitor != "future") | to_json }} } }'
+    payload: '{"tvdbId": {{ tvdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "seasonFolder": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "addOptions": { "monitor": {{ (monitor if monitor in ["firstSeason", "future", "all"] else "firstSeason") | to_json }}, "searchForMissingEpisodes": {{ (monitor != "future") | to_json }} } }'
     timeout: 30
+    verify_ssl: false
+  family_dash_sonarr_tags_insecure:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: get
+    headers: { X-Api-Key: !secret sonarr_api_key }
     verify_ssl: false
   family_dash_sonarr_set_profile_insecure:
     url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/series/editor"
@@ -282,8 +295,13 @@ rest_command:
     method: post
     headers: { X-Api-Key: !secret radarr_api_key }
     content_type: application/json
-    payload: '{"tmdbId": {{ tmdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "minimumAvailability": {{ ("announced" if when == "now" else "released") | to_json }}, "addOptions": { "searchForMovie": true } }'
+    payload: '{"tmdbId": {{ tmdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "minimumAvailability": {{ ("announced" if when == "now" else "released") | to_json }}, "addOptions": { "searchForMovie": true } }'
     timeout: 30
+    verify_ssl: false
+  family_dash_radarr_tags_insecure:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: get
+    headers: { X-Api-Key: !secret radarr_api_key }
     verify_ssl: false
   family_dash_radarr_set_profile_insecure:
     url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/movie/editor"

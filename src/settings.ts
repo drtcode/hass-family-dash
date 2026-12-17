@@ -32,8 +32,11 @@ export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'da
 export interface KidsCfg { limit: number; find: boolean; unrated: boolean }
 export const KIDS_DEFAULTS: KidsCfg = { limit: 2, find: true, unrated: false };
 /** TV & Movies, admins only: which Sonarr/Radarr profiles mean HD and 4K, the default, and the library folder. */
-export interface ArrAppCfg { hd?: number; uhd?: number; root?: string }
-export interface ArrCfg { quality: 'hd' | '4k'; sonarr: ArrAppCfg; radarr: ArrAppCfg }
+export interface ArrAppCfg { hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, string> }
+/** person: the Add sheet's preselected person key ('' or unset: Everyone). */
+export interface ArrCfg { quality: 'hd' | '4k'; person?: string; sonarr: ArrAppCfg; radarr: ArrAppCfg }
+const PERSON_KEY = /^(person\.[a-z0-9_]{1,100}|name:[a-z0-9-]{1,40})$/;
+const ROOT_OK = (v: unknown): v is string => typeof v === 'string' && v.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v) && !/[\u0000-\u001f]/.test(v);
 export const ARR_DEFAULTS: ArrCfg = { quality: 'hd', sonarr: {}, radarr: {} };
 
 /** What the ⚙ sheet can store. */
@@ -154,10 +157,20 @@ export function validate(raw: unknown, layer: Layer): Stored {
       const o: ArrAppCfg = {};
       const hd = int(x.hd, 1, 1e6); if (hd !== undefined) o.hd = hd;
       const uhd = int(x.uhd, 1, 1e6); if (uhd !== undefined) o.uhd = uhd;
-      if (typeof x.root === 'string' && x.root.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(x.root) && !/[\u0000-\u001f]/.test(x.root)) o.root = x.root;
+      if (ROOT_OK(x.root)) o.root = x.root;
+      if (x.folders && typeof x.folders === 'object' && !Array.isArray(x.folders)) {
+        const f = Object.fromEntries(Object.entries(x.folders as Record<string, unknown>).slice(0, 30).filter(([k, v]) => PERSON_KEY.test(k) && ROOT_OK(v)));
+        if (Object.keys(f).length) o.folders = f as Record<string, string>;
+      }
+      if (x.tags && typeof x.tags === 'object' && !Array.isArray(x.tags)) {
+        const t = Object.fromEntries(Object.entries(x.tags as Record<string, unknown>).slice(0, 50)
+          .filter(([k, v]) => /^[1-9][0-9]{0,6}$/.test(k) && typeof v === 'string' && v.trim() && v.length <= 30).map(([k, v]) => [k, (v as string).trim()]));
+        if (Object.keys(t).length) o.tags = t;
+      }
       return o;
     };
     out.arr = { quality: ar.quality === '4k' ? '4k' : 'hd', sonarr: app(ar.sonarr), radarr: app(ar.radarr) };
+    if (typeof ar.person === 'string' && PERSON_KEY.test(ar.person)) out.arr.person = ar.person;
   }
   if (layer === 'tablet') for (const k of HOUSE_ONLY) delete out[k];
   return out;

@@ -57,8 +57,8 @@ export function arrMock(mode: string, now: Date) {
     ...(mv ? ['status', 'movies', 'queue', 'profiles', 'search_missing', 'movie_search'].map((n) => `family_dash_radarr_${n}`) : []),
   ];
   if (new URLSearchParams(location.search).get('arrold') !== '1') names.push(
-    ...(tv ? ['lookup', 'rootfolders', 'add', 'set_profile'].map((n) => `family_dash_sonarr_${n}`) : []),
-    ...(mv ? ['lookup', 'rootfolders', 'add', 'set_profile'].map((n) => `family_dash_radarr_${n}`) : []),
+    ...(tv ? ['lookup', 'rootfolders', 'add', 'set_profile', 'tags'].map((n) => `family_dash_sonarr_${n}`) : []),
+    ...(mv ? ['lookup', 'rootfolders', 'add', 'set_profile', 'tags'].map((n) => `family_dash_radarr_${n}`) : []),
   );
   // Search results: invented titles across the ratings, one already in the library.
   const img = (n: number) => [{ coverType: 'poster', remoteUrl: `https://posters.example/${n}.svg` }];
@@ -118,8 +118,10 @@ export function arrMock(mode: string, now: Date) {
       case 'family_dash_radarr_profiles': return ok([{ id: 1, name: 'HD-1080p' }, { id: 5, name: 'Ultra-HD' }]);
       case 'family_dash_sonarr_lookup': return ok(match(sFound, data.term));
       case 'family_dash_radarr_lookup': return ok(match(mFound, data.term));
-      case 'family_dash_sonarr_rootfolders': return ok([{ id: 1, path: '/data/tv', accessible: true, freeSpace: 1e12 }]);
-      case 'family_dash_radarr_rootfolders': return ok([{ id: 1, path: '/data/movies', accessible: true, freeSpace: 1e12 }]);
+      case 'family_dash_sonarr_rootfolders': return ok([{ id: 1, path: '/data/tv', accessible: true }, { id: 2, path: '/data/tv-kids', accessible: true }, { id: 3, path: '/data/tv-grownups', accessible: true }]);
+      case 'family_dash_radarr_rootfolders': return ok([{ id: 1, path: '/data/movies', accessible: true }, { id: 2, path: '/data/movies-kids', accessible: true }]);
+      case 'family_dash_sonarr_tags': return ok([{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'upgrade-4k' }]);
+      case 'family_dash_radarr_tags': return ok([{ id: 1, label: 'autostart' }, { id: 3, label: 'kids' }]);
       case 'family_dash_sonarr_add': {
         const f = sFound.find((x) => x.tvdbId === data.tvdb_id);
         if (!f || series.some((x) => x.title === f.title)) return { response: { status: 400, content: [{ errorMessage: 'This series has already been added' }], headers: {} } };
