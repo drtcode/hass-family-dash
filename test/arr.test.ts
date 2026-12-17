@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ARR, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
+import { ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -31,6 +31,23 @@ test('Test: Connected with the version, Key wrong, Can’t reach', async () => {
   assert.equal(await arrStatus(hass({ response: { status: 200, content: { version: '4.0.11.2680' } } }), 'sonarr'), 'Connected ✓ (v4.0)');
   assert.equal(await arrStatus(hass({ response: { status: 401, content: '' } }), 'radarr'), 'Key wrong (401)');
   assert.equal(await arrStatus(hass({ response: { status: 502 } }), 'radarr'), 'Can’t reach');
+  const bad = hass(null); bad.callService = async () => { throw new Error('Client error: Cannot connect to host nas:9898 ssl:True [SSLCertVerificationError: certificate verify failed]'); };
+  assert.equal(await arrStatus(bad, 'sonarr'), 'Certificate not trusted');
+});
+
+test('self-signed switch: the _insecure twin only while that app\'s switch is on and the package has it', async () => {
+  const twins = { [ARR.series]: {}, [`${ARR.series}_insecure`]: {}, [ARR.movies]: {}, [`${ARR.movies}_insecure`]: {} };
+  const calls: unknown[][] = [];
+  const h = hass({ response: { status: 200, content: [] } }, calls, twins);
+  assert.equal(arrCmdName(h, ARR.series), ARR.series);
+  h.states[ARR_INSECURE.sonarr] = { state: 'on' };
+  assert.equal(arrCmdName(h, ARR.series), `${ARR.series}_insecure`);
+  assert.equal(arrCmdName(h, ARR.movies), ARR.movies); // per app
+  await arrCall(h, ARR.series);
+  assert.equal(calls[0][1], `${ARR.series}_insecure`);
+  assert.equal(arrCmdName(hass(null, [], { [ARR.series]: {} }), ARR.series), ARR.series); // older package: no twin
+  const old = hass(null, [], { [ARR.series]: {} }); old.states[ARR_INSECURE.sonarr] = { state: 'on' };
+  assert.equal(arrCmdName(old, ARR.series), ARR.series);
 });
 
 test('calls: a rest_command with return_response; ids must be whole numbers above 0 (never sent otherwise)', async () => {
@@ -69,7 +86,14 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
   for (const c of Object.values(ARR)) assert.ok(y0.includes(`  ${c}:`), c);
   // every URL is built from the validated helper, never a free-form value
   for (const m of y0.matchAll(/url: "(.*)"/g)) assert.match(m[1], /^\{% set u = states\('input_text\.family_dash_(sonarr|radarr)_url'\)[^%]*%\}\{\{ u if u is match\('[^']+'\) else 'invalid:' \}\}\/api\/v3\//, m[1]);
-  assert.doesNotMatch(y0, /initial:/); // the address is kept across restarts
+  assert.doesNotMatch(y0, /initial:/); // the address and the switches are kept across restarts
+  // every call has an _insecure twin, identical but for verify_ssl: false; the plain ones verify
+  const blocks = Object.fromEntries([...y0.matchAll(/^  (family_dash_\w+):\n((?:    .*\n?)*)/gm)].map((m) => [m[1], m[2].trimEnd()]));
+  for (const c of Object.values(ARR)) {
+    assert.doesNotMatch(blocks[c], /verify_ssl/, c);
+    assert.equal(blocks[`${c}_insecure`], `${blocks[c]}\n    verify_ssl: false`, c);
+  }
+  for (const b of Object.values(ARR_INSECURE)) assert.ok(y0.includes(`  ${b.split('.')[1]}:`), b);
 });
 
 test('posters: https only, TMDB originals shrunk; placeholder otherwise', () => {

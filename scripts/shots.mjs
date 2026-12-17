@@ -91,7 +91,7 @@ const shots = [
   ['tablet-real-media-show', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShow'],
   ['phone-media-tv', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tv'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
-  ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=401`, 'settingsArr'],
+  ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
 ];
 
 mkdirSync('shots', { recursive: true });

@@ -55,12 +55,21 @@ export function arrMock(mode: string, now: Date) {
     ...(tv ? ['status', 'series', 'episodes', 'queue', 'missing', 'profiles', 'search_missing', 'series_search', 'episode_search'].map((n) => `family_dash_sonarr_${n}`) : []),
     ...(mv ? ['status', 'movies', 'queue', 'profiles', 'search_missing', 'movie_search'].map((n) => `family_dash_radarr_${n}`) : []),
   ];
-  const services = { rest_command: Object.fromEntries(names.map((n) => [n, {}])), input_text: { set_value: {} } };
+  const twins = new URLSearchParams(location.search).get('arrtwins') !== '0'; // &arrtwins=0: an older package without the _insecure calls
+  const services = {
+    rest_command: Object.fromEntries([...names, ...(twins ? names.map((n) => `${n}_insecure`) : [])].map((n) => [n, {}])),
+    input_text: { set_value: {} }, ...(twins ? { input_boolean: { turn_on: {}, turn_off: {} } } : {}),
+  };
+  const insecure: Record<string, string> = twins ? { 'input_boolean.family_dash_sonarr_insecure': 'off', 'input_boolean.family_dash_radarr_insecure': 'off' } : {};
   const urls: Record<string, string> = mode === 'nourl' ? {} : { 'input_text.family_dash_sonarr_url': 'http://nas.local:8989', 'input_text.family_dash_radarr_url': 'http://nas.local:7878' };
   const status = new URLSearchParams(location.search).get('arrstatus');
 
-  async function call(service: string, data: Record<string, unknown>) {
-    st.calls.push([service, data]);
+  async function call(called: string, data: Record<string, unknown>) {
+    st.calls.push([called, data]);
+    if (called.endsWith('_insecure') && !twins) throw new Error(`Action rest_command.${called} not found`);
+    const service = called.replace(/_insecure$/, '');
+    // &arrstatus=selfsigned: only the _insecure twin gets through
+    if (status === 'selfsigned' && !called.endsWith('_insecure')) throw new Error('Client error: certificate verify failed: self-signed certificate');
     if (!names.includes(service)) throw new Error(`Action rest_command.${service} not found`);
     if (mode === '401' || (service.endsWith('_status') && status === '401')) return { response: { status: 401, content: 'Unauthorized', headers: {} } };
     if (service.endsWith('_status') && status === 'down') throw new Error('Client error: Cannot connect to host');
@@ -86,5 +95,5 @@ export function arrMock(mode: string, now: Date) {
       default: return ok({ id: 1, status: 'queued' });
     }
   }
-  return { services, call, urls };
+  return { services, call, urls, insecure };
 }

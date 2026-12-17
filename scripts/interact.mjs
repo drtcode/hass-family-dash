@@ -1604,6 +1604,25 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
       check('Movies & TV settings: then Test says Connected with the version', /Connected ✓ \(v4\.0\)/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
       await page.close();
     }
+    { // self-signed HTTPS: a per-app switch; on → the _insecure twin of every call
+      const { page, calls } = await settings('?sun=up&arr=1&arrstatus=selfsigned');
+      const p = panel(page);
+      check('Movies & TV settings: a self-signed switch per app, off', await p.locator('input.arrinsecure').count() === 2 && !(await p.locator('input.arrinsecure.sonarr').isChecked()));
+      await p.locator('button.arrtest').first().click(); await page.waitForTimeout(700);
+      check('Movies & TV settings: switch off → Test says Certificate not trusted', /Certificate not trusted/.test(await p.locator('.arrst').first().textContent()));
+      await p.locator('input.arrinsecure.sonarr').check(); await page.waitForTimeout(1800);
+      check('Movies & TV settings: switch on → input_boolean.turn_on, then the _insecure Test connects', calls.some((c) => c.includes('input_boolean turn_on') && c.includes('family_dash_sonarr_insecure')) && /Connected ✓/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
+      check('Movies & TV settings: Radarr still uses the verified call', !calls.some((c) => c.includes('family_dash_radarr_') && c.includes('_insecure')));
+      await page.close();
+    }
+    {
+      const { page } = await open('?sun=up&arr=1&arrtwins=0');
+      await page.evaluate(() => window.dash.set({ 'input_text.family_dash_sonarr_url': { state: 'https://nas.local:9898' } }));
+      await panel(page).locator('button.gear').click(); await page.waitForTimeout(500);
+      const p = panel(page);
+      check('Movies & TV settings: older package + https → "run the installer again" with the line, no switch', await p.locator('input.arrinsecure').count() === 0 && await p.locator('.arrold').count() === 1 && await p.locator('.arrconn .cmdbox').count() === 1);
+      await page.close();
+    }
     for (const [st, want] of [['401', /Key wrong \(401\)/], ['down', /Can’t reach/]]) {
       const { page } = await settings(`?sun=up&arr=1&arrstatus=${st}`);
       const p = panel(page);

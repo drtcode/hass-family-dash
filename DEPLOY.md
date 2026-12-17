@@ -131,11 +131,18 @@ key field, and the browser never sees them.
    e.g. `http://192.0.2.10:8989` (include a URL base like `/sonarr` if it has one), tap **Save**, then **Test**:
    **Connected ✓ (v4.0)**, **Key wrong (401)** or **Can't reach**.
 
+**Self-signed HTTPS.** If Sonarr or Radarr uses its own certificate, tick **Accept self-signed certificate** under its
+address in Settings → Movies & TV (Test says **Certificate not trusted** until you do). HA then uses a twin of each call
+with `verify_ssl: false` for that app only. The traffic is still encrypted, but HA no longer checks who answers, so
+someone on your home network could pretend to be Sonarr and read the key. If the app also serves plain `http://` at
+home, that's equally fine. No switch shown? Your package predates v0.18.1: run the `--arr` line again.
+
 The package isn't delivered by the dashboard's signed updates. If a future release changes it, the changelog says so:
 run the same `--arr` line again with the new version.
 
 **If something's off**
 - **"Key wrong (401)"** or **"Sonarr key is wrong (see DEPLOY)":** the key in `secrets.yaml` doesn't match the app. Copy it again and restart HA.
+- **"Certificate not trusted":** a self-signed certificate. Tick **Accept self-signed certificate** (above).
 - **"Can't reach":** the address isn't reachable from HA's own network, or Sonarr is down.
 - **Tabs show "Not set up"** (admins only): the package is installed but no address is saved yet. Others see no tabs.
 - **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.

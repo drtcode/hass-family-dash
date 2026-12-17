@@ -31,7 +31,7 @@ import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPR
 import { ART_DEFAULTS, type ArtCfg, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import {
-  ARR, ARR_URL, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
+  ARR, ARR_URL, ARR_INSECURE, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
   type ArrApp, type ArrTab, type Episode, type Missing, type Movie, type Profile, type QueueItem, type Series, type ShowVM,
 } from './arr';
 import { styles } from './styles';
@@ -1805,6 +1805,10 @@ export class FamilyDashPanel extends LitElement {
           <button class="sbtn arrtest" ?disabled=${!arrUrl(saved) || st === 'Testing…'} @click=${() => this.testArr(app)}>Test</button>
           <span class=${`arrst ${/✓/.test(st) ? 'ok' : st && st !== 'Testing…' ? 'bad' : ''}`} role="status">${st}</span>
         </div>
+        ${h.states[ARR_INSECURE[app]]
+          ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
+              @change=${(e: Event) => this.setArrInsecure(app, (e.target as HTMLInputElement).checked)}><span>Accept self-signed certificate</span></label>`
+          : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}
       </div>`;
     };
     return html`<h3 class="sh">Movies &amp; TV</h3>
@@ -1824,6 +1828,14 @@ export class FamilyDashPanel extends LitElement {
       this.arrTest = { ...this.arrTest, [app]: u ? 'Saved. Testing…' : 'Not set up' };
       if (u) window.setTimeout(() => this.testArr(app), 600); // let the new address reach HA's state first
       this.arrLibAt = 0;
+    } catch { this.arrTest = { ...this.arrTest, [app]: 'Couldn’t save' }; }
+  }
+
+  private async setArrInsecure(app: ArrApp, on: boolean) {
+    try {
+      await this.hass!.callService('input_boolean', on ? 'turn_on' : 'turn_off', { entity_id: ARR_INSECURE[app] });
+      this.arrLibAt = 0;
+      window.setTimeout(() => this.testArr(app), 600); // let the switch reach HA's state first
     } catch { this.arrTest = { ...this.arrTest, [app]: 'Couldn’t save' }; }
   }
 

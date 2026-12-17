@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.18.1
+- **TV & Movies with a self-signed certificate:** Settings → Movies & TV has an **Accept self-signed certificate** switch for each app. Test now says **Certificate not trusted** when that's the problem. The switch is kept in HA, so it applies to every screen.
+- **Run the `--arr` installer line again** to get the new package (Settings → Movies & TV shows it when your Sonarr/Radarr address is https). Your addresses and keys stay as they are.
+
 ## v0.18.0
 - **TV & Movies** (optional, Sonarr and Radarr): Media gets **Playing · TV · Movies** tabs.
   - Posters, five across on the tablet, with what each needs: **N missing**, **Downloading**, **Searching…**, **All here** or **Not out yet**. Downloading comes first, then missing. Use **Missing only** to narrow the list.

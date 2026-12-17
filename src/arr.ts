@@ -30,6 +30,16 @@ export type ArrCmd = (typeof ARR)[keyof typeof ARR];
 /** The helpers holding each app's address (set in Settings → Movies & TV). */
 export const ARR_URL: Record<ArrApp, string> = { sonarr: 'input_text.family_dash_sonarr_url', radarr: 'input_text.family_dash_radarr_url' };
 
+/** Each app's "Accept self-signed certificate" switch (input_boolean). On → the _insecure twin of every call (verify_ssl: false). */
+export const ARR_INSECURE: Record<ArrApp, string> = { sonarr: 'input_boolean.family_dash_sonarr_insecure', radarr: 'input_boolean.family_dash_radarr_insecure' };
+
+/** The rest_command to call: the _insecure twin while that app's switch is on and the package has it. */
+export function arrCmdName(h: Hass, cmd: ArrCmd): string {
+  const app: ArrApp = cmd.startsWith('family_dash_radarr_') ? 'radarr' : 'sonarr';
+  const twin = `${cmd}_insecure`;
+  return h.states[ARR_INSECURE[app]]?.state === 'on' && twin in (h.services?.rest_command ?? {}) ? twin : cmd;
+}
+
 /** http(s)://host[:port][/path], without a trailing slash; null for anything else (the YAML template agrees). */
 export function arrUrl(raw: string | undefined | null): string | null {
   const u = String(raw ?? '').trim().replace(/\/+$/, '');
@@ -57,7 +67,8 @@ export async function arrStatus(h: Hass, app: ArrApp): Promise<string> {
     const r = await arrCall<{ version?: string }>(h, app === 'sonarr' ? ARR.sStatus : ARR.mStatus);
     return `Connected ✓${r?.version ? ` (v${String(r.version).split('.').slice(0, 2).join('.')})` : ''}`;
   } catch (e) {
-    return /\b401\b/.test(String((e as Error)?.message)) ? 'Key wrong (401)' : 'Can’t reach';
+    const m = String((e as Error)?.message);
+    return /\b401\b/.test(m) ? 'Key wrong (401)' : /ssl|certificate/i.test(m) ? 'Certificate not trusted' : 'Can’t reach';
   }
 }
 
@@ -82,7 +93,7 @@ export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<st
     const ids = data.episode_ids;
     if (!Array.isArray(ids) || !ids.length || !ids.every((n) => Number.isInteger(n) && n > 0)) throw new ArrError('bad id');
   }
-  const r = await h.callService('rest_command', cmd, data, undefined, false, true);
+  const r = await h.callService('rest_command', arrCmdName(h, cmd), data, undefined, false, true);
   const res = (r?.response ?? r) as { status?: number; content?: unknown } | undefined;
   const status = Number(res?.status ?? 0);
   if (status === 401 || status === 403) throw new ArrError('401');
