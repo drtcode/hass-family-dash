@@ -115,7 +115,7 @@
 
 ## v0.9.3
 - Every name on Now answers a tap: a grown-up's opens their PIN pad; a name without a Home Assistant login says so and offers the adults and the grown-up hold; on a grown-up's own login it says everything is already unlocked.
-- The PIN pad shows the names Now shows (e.g. "David", not the HA username).
+- The PIN pad shows the names Now shows (e.g. "Sam", not the HA username).
 - Fixed: kid-safe also recognises the tablet by the person linked to its login, so a login whose user name differs from `kidSafeUsers` (e.g. "Wall tablet" linked to person "Kiosk") is still kid-safe.
 
 ## v0.9.2

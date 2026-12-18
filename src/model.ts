@@ -94,7 +94,7 @@ export function adults(h: Hass): AdultVM[] {
   return ids.flatMap((id, i) => {
     const e = h.states[id];
     if (!e) return [];
-    // The name Now shows (settings), so the pad says "David", not the HA username
+    // The name Now shows (settings), so the pad says "Sam", not the HA username
     const shown = house(h).people.find((p) => p.entity === id)?.name;
     const name = String(shown ?? config.names[id] ?? e.attributes.friendly_name ?? id.slice(7)).split(/\s+/)[0];
     return [{ id, name, initial: name.charAt(0).toUpperCase(), color: color(id, i) }];

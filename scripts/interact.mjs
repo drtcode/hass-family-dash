@@ -939,7 +939,9 @@ const setHidden = (page, hidden) => page.evaluate((h) => {
   await page.waitForTimeout(300);
   check('A name without a login: says so, offers the adults (no hold)', (await p.locator('dash-modal .pinhint').textContent()).includes('no Home Assistant login')
     && await p.locator('dash-modal .adult').count() >= 1 && await p.locator('dash-modal hold-button').count() === 0);
-  check('The pad uses the name Now shows', (await p.locator('dash-modal .adult').first().textContent()).includes('David'), await p.locator('dash-modal .adult').first().textContent());
+  { const nowNames = (await p.locator('header.top .person span').allTextContents()).map((t) => t.trim());
+    const padName = (await p.locator('dash-modal .adult').first().textContent()).trim();
+    check('The pad uses the name Now shows', nowNames.some((n) => n && padName.includes(n))); }
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   check('Kid-safe is quiet: no banner, no "Kid-safe" label on Now', !(await p.locator('.adultbar').count()) && !(await p.locator('main').innerText()).includes('Kid-safe'));
