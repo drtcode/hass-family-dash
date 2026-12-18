@@ -2068,6 +2068,14 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     check(`Add popover ${at}: the first control has focus`, await page.evaluate(() => window.dash.el.shadowRoot.activeElement === window.dash.el.shadowRoot.querySelector('#addpop button')));
     await page.close();
   }
+  { // the For bar with Family + 4 people stays on one row in the 420 px popover
+    const { page } = await lib('?sun=up&arr=1&people=4');
+    await search(page);
+    await pop(page, 'Garden');
+    const tops = await panel(page).locator('#addpop .who button').evaluateAll((bs) => bs.map((x) => x.offsetTop));
+    check('Add popover 1097×617: the For bar (Family + 4 people) fits on one row', tops.length === 5 && tops.every((t) => t === tops[0]), tops.join(','));
+    await page.close();
+  }
   { // defaults, then the memory while the sheet stays open
     const probe = await lib('?sun=up&arr=1');
     const k = await keys(probe.page);

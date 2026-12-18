@@ -21,6 +21,7 @@
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players
 //   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline; ?art=real: the real providers (&artsrc=auto|cma|aic|met)
+//   ?people=4          that many invented people (no logins), instead of the house's list
 //   ?intl=1            people named Zoë, Łukasz, Дарья, Søren (font fallback)
 //   ?sysdata=0         Home Assistant without system data (older versions): settings are read-only, YAML applies
 //   ?tv=on|unavailable|offon   the living-room TV: on with no app; unavailable; off but able to turn on
@@ -465,6 +466,8 @@ async function boot() {
   const cfg = q.get('config') === '0' ? undefined : { ...(house as any) };
   if (cfg && q.get('noadults') === '1') delete cfg.adults;
   if (cfg && q.get('setadults') === '0') cfg.settingsAdults = ['person.nobody']; // no adult may edit tablet settings
+  // ?people=4: that many invented people (by name, no login), whatever the house settings list (Add's For bar)
+  if (cfg && q.get('people')) cfg.people = ['Robin', 'Kai', 'Noor', 'Jules', 'Ari', 'Tess'].slice(0, Math.min(6, Number(q.get('people')) || 0)).map((name) => ({ name }));
   // ?intl=1: names with accents (kept in the font) and in Cyrillic (the system font, letter by letter)
   if (cfg && q.get('intl') === '1') cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
   el.panel = { config: cfg };

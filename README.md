@@ -148,7 +148,7 @@ controls than its card shows), `?served=v9.9.9` (a newer install on the server),
 `?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
-`?intl=1` (non-Latin names), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the living-room TV),
+`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the living-room TV),
 `?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?pinsfail=1` (the PIN record can't be read),
 `?user=tablet` (a tablet user linked to the Kiosk person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 

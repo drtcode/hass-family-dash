@@ -143,6 +143,11 @@ export const styles = css`
   .addpop .seg button, .addpop .tagchip, .addpop .wbtn { min-height: var(--tap); }
   .addpop .seg button { flex: 1 0 auto; justify-content: center; padding: 0 12px; }
   .addpop .qone { align-self: flex-start; margin: 0; }
+  /* The For bar on one row in the 420 px popover: compact avatar buttons (Family keeps its label). */
+  .addpop .who { gap: 6px; flex-wrap: nowrap; }
+  .addpop .wholbl { margin: 0 2px 0 0; }
+  .addpop .wbtn { min-width: 48px; padding: 0 6px; flex: none; }
+  .addpop .wbtn.fam { padding: 0 12px 0 8px; }
   .addpop .popfoot { display: flex; gap: 10px; margin-top: 4px; }
   .addpop .popfoot button { flex: 1; min-height: var(--tap); border-radius: var(--r-ctl); font: inherit; font-weight: 600; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .popcancel { background: var(--well); color: var(--ink); }
