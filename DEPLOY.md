@@ -159,9 +159,24 @@ library folders); Settings → Movies & TV shows the line until you do. Then, in
 - **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags stay hidden. Each named tag is
   **Optional** (a chip, starts off), **Pre-selected** (a chip, starts on) or **Always** (no chip, always sent) (v0.20+). These apply
   to kids' adds too; kids can untick a pre-selected tag. A tag Sonarr/Radarr no longer has is never sent.
-- The SD | HD | 4K switch (in Add and on a show) lists only the tiers mapped for that app (one tier: just its label), and is locked
-  on the kid-safe tablet.
+- The SD | HD | 4K switch (in Add and on a show) lists only the tiers mapped for that app (one tier: just its label). On a show
+  it's locked on the kid-safe tablet; on Add (v0.21+) a kid may pick another tier, and **Add** then asks for the PIN.
 - **Refresh** (↻ next to Add, v0.20+) reads the library again; after an add it also reloads by itself (now, 3 s and 10 s).
+
+**Add (v0.21+).** **Add a show / Add a movie** opens a search. Each result shows its rating; **Add** on one opens its
+choices beside it (on a phone, from the bottom): **For** (Family or a person, which picks the folder), **First season ·
+New episodes · Every episode** (a movie: **When it's out · Right away**), **SD | HD | 4K** and the tag chips (Optional
+starts off, Pre-selected starts on; Always tags aren't shown and are always sent). Then **Cancel** or **Add**. The sheet
+remembers your last picks for the next result while it stays open (a new search keeps them; Cancel doesn't change them);
+opened again from Media it starts from the house defaults. On the kid-safe tablet **Add** asks for a grown-up's PIN when
+the rating is above the kids' limit (or unrated, unless allowed) or the quality isn't the default, every time; after the
+PIN you're back on the same results.
+
+**Finding a title (v0.21+).** Above the posters: **Find in TV / Find in Movies** filters as you type (every word must
+match; accents and case don't matter), **To do first · A–Z** sorts, and **Missing only** keeps what's missing. With 20 or
+more titles an **A–Z strip** runs beside the posters: tap a letter (it switches to A–Z and jumps), or drag along it and
+a big letter shows where you are. "The", "A" and "An" at the start are skipped; titles starting with a digit are under #.
+Search and order are for this visit only.
 
 **Outages.** If Sonarr or Radarr stops answering (two misses in a row), Media says so, keeps what it last had, and Now
 shows a notice until it's back. Away from Media, the dashboard checks each app's status every 5 minutes (2 while one is down).
@@ -169,9 +184,30 @@ shows a notice until it's back. Away from Media, the dashboard checks each app's
 **Know the limit.** Every signed-in HA user, the kid-safe tablet included, can run these actions; any rest_command
 is open to any user. Reading and searching are harmless, but the add and quality calls work too: someone who opens
 HA's developer tools (or its API) as the tablet user could add a show above the kids' limit. The limits, like hiding
-things on the tablet, are a choice the dashboard makes, not something HA enforces. Nothing here can delete.
+things on the tablet, are a choice the dashboard makes, not something HA enforces. Gated in the dashboard only:
+- adding a title above the kids' limit (or unrated, unless allowed);
+- a quality other than the default, on Add and on a show's page;
+- **Find missing** / **Find all missing** when *Kids can find missing* is off.
+
+Nothing here can delete.
 
 ## 4. Publishing a release (maintainer)
+
+### Release checklist
+
+1. Bump `version` in `package.json`.
+2. A `CHANGELOG.md` section for it: **Changed** for behaviour that's different; **"Run the `--arr` installer line
+   again"** when `deploy/family_dash_arr.yaml` changed (run `node scripts/arr-package.mjs` after the bump: it
+   records the new package in `deploy/arr.hash`), or else **"No need to run `--arr` again"**.
+3. README.md and DEPLOY.md updated for every user-visible change, setting, harness flag and new gated action
+   (the "Know the limit" lists).
+4. `npm run build` (450 KB at most), `npm test`, `npm run test:ui`, `npm run shots` (look at them).
+5. Then `npm run release -- vX.Y.Z`.
+
+`npm test` (which the release build also runs) fails when `package.json` and the top CHANGELOG section disagree, or
+when the arr package changed without the "Run the `--arr` installer line again" line. `npm run release` asks before
+going on when `src/` or `deploy/` changed since the last release but neither README.md nor DEPLOY.md did (`--yes`
+only warns).
 
 Releases are signed with a key that comes from **a passphrase only the maintainer knows**. The same passphrase
 always gives the same key, so nothing needs storing or backing up. Installs hold only the public half, which
@@ -281,7 +317,7 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
   tablet signed in as that user shares them.
 - Who appears: the `people` with an HA user, except kid-safe users (set `adults` to choose).
 
-**Settings (⚙).** Saved in Home Assistant, never in `/local` or the browser:
+**Settings (⚙).** Saved in Home Assistant, never in `/local` or the browser (the table below lists every place):
 - *House:* HA's frontend system data, key `family-dash-settings`. Every logged-in user can read it; only admins can
   write it (HA checks this). Admin logins edit it from the ⚙ sheet; every screen applies a change at once.
 - *Tablet:* the kid-safe login's own profile data (same key). In adult mode, a grown-up whose PIN is in
@@ -292,6 +328,18 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
   Like the PINs, the tablet layer is UI-only: a determined kid could write it through HA's API, which would change
   only what the dashboard shows.
 - Home Assistant versions without system data: the sheet is read-only and the YAML applies.
+
+### Where settings are stored
+
+| Layer | Where | Who writes | What |
+|---|---|---|---|
+| YAML | `packages/family_dash.yaml` (`panel_custom` config, from `house.config.json`) | you: the file, then restart HA | README → Settings. **Only here:** `kidSafeUsers`, `adults`, `settingsAdults`, `updateSensor` |
+| House | HA system data `family-dash-settings` | admins (HA checks) | the ⚙ sheet. **House-only:** `grownUpSeconds`, `arr` (the quality map and default, Family's and each person's folders, the default person, tag names and modes) |
+| Tablet | the kid-safe login's user data `family-dash-settings` | a `settingsAdults` grown-up in adult mode | per-tablet overrides, except house-only ones |
+| PIN admin / PINs | system data `family-dash-pin-admin`; user data `family-dash-pins` (hashed) | admins / adults | the setup window; the PINs |
+| Secrets | HA `secrets.yaml`: `sonarr_api_key`, `radarr_api_key` | you: the file, then restart HA | never in the dashboard, the browser, `/local` or the repo |
+| Arr helpers | `input_text.family_dash_{sonarr,radarr}_url`, `input_boolean.family_dash_{sonarr,radarr}_insecure` | admins, from ⚙ | the addresses; the self-signed switch |
+| This browser | localStorage | each screen on its own | `family-dash-grade` (the day/evening override); `family-dash-calendar` (the calendar range, which calendars you hid and the one you used last, by entity id: these ids can contain names); `family-dash-art` (the current painting); `family-dash-loader-hint` (a dismissed reminder); `family-dash-bust` (a cache stamp). No secrets |
 
 **Art mode** (off by default) fetches paintings from `openaccess-api.clevelandart.org` / `openaccess-cdn.clevelandart.org`,
 `api.artic.edu` / `www.artic.edu`, or `collectionapi.metmuseum.org` and its image host (Auto tries them in that order). Only the style term is sent. The chosen painting is remembered per screen in the browser.
@@ -307,3 +355,7 @@ only in adult mode, so a kid who learns a PIN can reach HA's other pages; they s
 tablet's HA user is allowed to. HA has no per-device
 permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the
 local-network-only login are what keep that out of reach.
+
+Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
+and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
+above the kids' limit, a quality other than the default (on Add and on a show), and Find missing when kids can't.

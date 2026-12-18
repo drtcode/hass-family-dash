@@ -33,7 +33,7 @@ releases, and setting up a Windows wall tablet.
 | **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up enters their PIN |
 | **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen; hidden calendars are hidden on Now too, chore reminders included). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
 | **Security** | Front door lock (hold to lock or unlock), door contact, a Water card (every leak sensor: Dry, Wet or Offline, with its battery), camera snapshots; tap one for live video, nearly full screen: WebRTC or HLS the way Home Assistant's own player does it, else the MJPEG stream, else a snapshot every 10 s. The badge says **Live** or **Snapshot**; the stream stops when the sheet closes or the screen sleeps |
-| **Media** | **Playing · TV · Movies** (TV and Movies with Sonarr/Radarr set up, DEPLOY §3b: posters, what's missing or downloading, Find missing, **Add a show/movie** with kids' rating limits, SD | HD | 4K and tags; ↻ Refresh). Playing: anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups. A TV that is on gets play/pause; **Turn on** only where the TV supports it |
+| **Media** | **Playing · TV · Movies** (TV and Movies with Sonarr/Radarr set up: see [TV & Movies](#tv--movies) below). Playing: anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups. A TV that is on gets play/pause; **Turn on** only where the TV supports it |
 
 Also built in:
 - **Day and evening palettes**, switched by `sun.sun`, with a manual override on the rail.
@@ -60,9 +60,12 @@ Also built in:
   painting, **right** for the one before; a swipe keeps the screen asleep. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
-  people's order and colours, names and hiding, appliance alerts. On the kid-safe tablet, a grown-up whose PIN is
+  people's order and colours, names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
+  self-signed switch, the kids' limits, the Quality table, Folders, Tags on Add); **PINs** (open PIN setup on the
+  tablet, reset); **Updates** (what runs, Check now). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
+  Where each setting is stored: [DEPLOY → Where settings are stored](DEPLOY.md#where-settings-are-stored).
 
   | Timer | Default | Where |
   |---|---|---|
@@ -95,6 +98,23 @@ Also built in:
   someone). An open fridge door, a warm freezer, an oven left on or another problem also shows on Now's strip
   (three chips at most; **+N more** opens the rest).
 
+## TV & Movies
+
+Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach Sonarr and/or Radarr through a small
+package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
+- **Set up** in 3 steps (DEPLOY §3b): run the installer line with `--arr`, paste the keys into `secrets.yaml`,
+  then enter each address in Settings → Movies & TV and tap **Test**.
+- **The library:** posters with what's missing, downloading or not out yet; **Find all missing**; ↻ **Refresh**.
+  **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Missing only**
+  sits beside them. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
+- **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
+  episodes (or when, for a movie), SD | HD | 4K and tags. The sheet remembers your picks until it closes.
+- **A show's page:** its seasons (newest first, what's coming up on top), the missing episodes, **Find missing**,
+  and the quality switch.
+- **Kids' limits:** on the kid-safe tablet, a rating above the limit, unrated titles (unless allowed), a quality
+  other than the default, and Find missing (if turned off) ask for a grown-up's PIN.
+- When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
+
 ## Development
 
 Built with Lit and TypeScript into one ES module, `dist/dash.js`.
@@ -102,8 +122,8 @@ Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 ```bash
 npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
-npm test           # unit tests: time zones, discovery, signing and the updater
-npm run test:ui    # ~200 interaction checks in Chromium (needs `npm run dev` running and a build)
+npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
+npm run test:ui    # about 500 interaction checks in Chromium (needs `npm run dev` running and a build)
 npm run shots      # screenshots to shots/ (needs `npm run dev`)
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
@@ -115,15 +135,27 @@ npm run sign -- v0.3.0   # sign a release with your passphrase (DEPLOY.md → Pu
 ```
 
 The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `registry.json`, calendars and
-forecasts). It's never committed, so the harness and UI checks need your own snapshot.
+forecasts). It's never committed, so the harness and UI checks need your own snapshot. For the same reason this
+README has no screenshots: the harness uses your own private snapshot (fixtures/), so screenshots aren't committed.
+
+Before each release, follow the [release checklist](DEPLOY.md#release-checklist): it includes updating this README
+and DEPLOY.md for every user-visible change. `npm test` checks the version and the `--arr` note.
 
 Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?sample=1`
 (sample family events), `?calfeat=7` (Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality), `?busy=1` (a room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
-`?pins=1` (an adult already has a PIN), `?adult=1` (start in adult mode), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner),
+`?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
-older HA).
+older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
+`?intl=1` (non-Latin names), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the living-room TV),
+`?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?pinsfail=1` (the PIN record can't be read),
+`?user=tablet` (a tablet user linked to the Kiosk person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
+
+TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
+installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
+`&arrold=1|019` (a package from before v0.19, or v0.19.0 without the tag list), `&arrtwins=0` (no `_insecure` twins),
+`&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits).
 
 ## Where things live
 
@@ -134,8 +166,12 @@ older HA).
 - `src/config.ts`: the settings and their defaults (all optional, see below). **`house.config.json`** holds this
   house's settings. They reach the panel through `panel_custom`'s `config:`, so `dash.js` carries no house data
   (files under `/local/` are public).
+- `src/arr.ts`: TV & Movies (Sonarr and Radarr through fixed rest_commands): the calls, the library, search and A–Z,
+  adding. `scripts/arr-package.mjs` writes `deploy/family_dash_arr.yaml` (and `deploy/arr.hash`).
+- `src/settings.ts`: the settings saved from the ⚙ sheet (house and tablet layers), checked field by field.
+- `src/dev/`: the dev harness (`harness.ts`, a mock Home Assistant) and `arr-mock.ts` (a made-up Sonarr and Radarr).
 - `install.sh`, `deploy/update.py`, `deploy/family_dash_updater.yaml`: the installer and signed updates.
-  `scripts/sign.mjs` signs releases.
+  `scripts/sign.mjs` signs releases; `scripts/release.mjs` runs a release (`npm run release`).
 - `DEPLOY.md`: installing on Home Assistant, publishing releases, the wall tablet.
 - `house.example.json`: example settings. Copy it to `house.config.json`, which git ignores, so your house's
   details never reach the repo.
@@ -153,6 +189,7 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
 | `adults` | the people above who have an HA user, except kid-safe users | who can unlock with a PIN (`person.*` ids) |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
+| `kids` | `{ "limit": 2, "find": true, "unrated": false }` | TV & Movies on the kid-safe tablet: `limit` 0 (nothing) … 4 (anything), 2 = PG · TV-PG; `find`: kids can start Find missing; `unrated`: kids can add unrated titles |
 | `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscapes", "fit": "contain", "clock": true, "details": true, "allScreens": false }` (`style`: a preset id such as `landscapes`, `japanese-prints`, `winter`, or `surprise`, or `custom:your words`; `fit`: `contain` or `cover`; `rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
@@ -167,6 +204,9 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 | `updateSensor` | `sensor.family_dash_latest` | the sensor holding the newest signed release |
 
 List entries can be plain ids or `{ "entity": "…", "name": "…" }`.
+
+`arr` (TV & Movies: the quality profiles and default, folders, the default person, tag names and modes) is
+**house-only**: admins set it in ⚙ Settings → Movies & TV. It's never read from the YAML or the tablet layer.
 
 ## Design rules
 

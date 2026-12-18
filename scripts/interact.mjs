@@ -1693,6 +1693,10 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await p.locator('dash-modal input.arrq').fill(term); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
   };
   const row = (page, name) => panel(page).locator('dash-modal .frow', { hasText: name });
+  /** v0.21: Add on a result opens its popover; the choices live there. */
+  const pop = async (page, name) => { await row(page, name).locator('button.addbtn').click(); await page.waitForTimeout(300); };
+  const popAdd = async (page, ms = 900) => { await panel(page).locator('#addpop button.popadd').click(); await page.waitForTimeout(ms); };
+  const add = async (page, name, pick = async () => {}) => { await pop(page, name); await pick(); await popAdd(page); };
   const sent = (page, cmd) => page.evaluate((c) => window.__ARR__.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
   const kid = '?sun=up&arr=1&user=kiosk&pins=1';
   {
@@ -1704,7 +1708,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     const locked = async (n) => (await row(page, n).locator('button.addbtn').getAttribute('class')).includes('locked');
     check('Add (kid, PG limit): TV-Y and TV-PG can be added; TV-14, TV-MA and unrated ask for a grown-up',
       !(await locked('Puddle')) && !(await locked('Garden')) && await locked('Night Shift') && await locked('Iron Coast') && await locked('Pebble'));
-    await row(page, 'Garden Gnome').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await add(page, 'Garden Gnome');
     const d = (await sent(page, 'family_dash_sonarr_add'))[0] ?? {};
     check('Add (kid): a TV-PG show is added with the first profile, the first folder and the first season', d.tvdb_id === 9002 && d.profile_id === 4 && d.root === '/data/tv' && d.monitor === 'firstSeason' && d.title === 'Garden Gnome Detectives', JSON.stringify(d));
     check('Add: the row says Added ✓', /Added ✓/.test(await row(page, 'Garden Gnome').textContent()));
@@ -1716,7 +1720,9 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     const { page } = await lib(kid);
     const p = panel(page);
     await search(page);
-    await row(page, 'Night Shift').locator('button.addbtn').click(); await page.waitForTimeout(500);
+    await pop(page, 'Night Shift');
+    check('Add (kid): above the limit the popover’s Add says Grown-up', /Grown-up/.test(await p.locator('#addpop button.popadd').textContent()));
+    await popAdd(page, 500);
     check('Add (kid): above the limit opens the PIN pad, nothing sent', await p.locator('dash-modal .keys .key').count() === 11 && !(await sent(page, 'family_dash_sonarr_add')).length);
     await type(page, PIN); await page.waitForTimeout(900);
     const d = (await sent(page, 'family_dash_sonarr_add'))[0] ?? {};
@@ -1738,9 +1744,10 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     const { page } = await lib('?sun=up&arr=1');
     await search(page);
     const p = panel(page);
-    check('Add (admin): nothing locked, no HD/4K without a 4K profile', await p.locator('dash-modal button.addbtn.locked').count() === 0 && await p.locator('dash-modal .seg.qual').count() === 0);
-    await p.locator('dash-modal .addopts button', { hasText: 'New episodes' }).click();
-    await row(page, 'Iron Coast').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await pop(page, 'Iron Coast');
+    check('Add (admin): nothing locked, no HD/4K without a 4K profile', await p.locator('dash-modal button.addbtn.locked').count() === 0 && await p.locator('#addpop .seg.qual').count() === 0);
+    await p.locator('#addpop button', { hasText: 'New episodes' }).click();
+    await popAdd(page);
     check('Add: "New episodes" sends monitor: future', (await sent(page, 'family_dash_sonarr_add'))[0]?.monitor === 'future');
     await page.close();
   }
@@ -1749,8 +1756,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await search(page);
     const p = panel(page);
     check('Add a movie: the Movies tab has its own button and results', /Add a movie/.test(await p.locator('button.arradd').textContent()) && /PG-13/.test(await row(page, 'Midnight Ferry').textContent()));
-    await p.locator('dash-modal .addopts button', { hasText: 'Right away' }).click();
-    await row(page, 'Owl Post').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await add(page, 'Owl Post', () => p.locator('#addpop button', { hasText: 'Right away' }).click());
     const d = (await sent(page, 'family_dash_radarr_add'))[0] ?? {};
     check('Add a movie: tmdb id, profile, folder and "right away"', d.tmdb_id === 7002 && d.profile_id === 1 && d.root === '/data/movies' && d.when === 'now', JSON.stringify(d));
     await page.close();
@@ -1760,8 +1766,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     const { page } = await lib('?sun=up&arr=1', 'TV', undefined, q);
     await search(page);
     const p = panel(page);
-    await p.locator('dash-modal .seg.qual button.q4k').click(); await page.waitForTimeout(200);
-    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await add(page, 'Puddle', () => p.locator('#addpop .seg.qual button.q4k').click());
     check('Quality: with a 4K profile set, 4K adds with it', (await sent(page, 'family_dash_sonarr_add'))[0]?.profile_id === 7);
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(700);
@@ -1855,31 +1860,30 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(800);
     await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(400);
     await search(page);
-    const bar = await p.locator('dash-modal .who button').evaluateAll((bs) => bs.map((b) => b.title));
-    check('Add: the person bar is Family + each person’s avatar, the default preselected', bar[0] === 'Family' && bar.length === who.length && (await p.locator('dash-modal .who button').first().textContent()).trim() === 'Family'
-      && await p.locator('dash-modal .who button.wbtn:not(.fam) .av').count() === who.length - 1 && await p.locator('dash-modal .who button[aria-pressed="true"]').getAttribute('title') === gName, bar.join('|'));
-    check('Add: only named tags show as chips', (await p.locator('dash-modal .tagchip').allTextContents()).map((t) => t.trim()).join('|') === 'Auto Download');
-    await p.locator('dash-modal .tagchip').click();
-    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await pop(page, 'Puddle');
+    const bar = await p.locator('#addpop .who button').evaluateAll((bs) => bs.map((b) => b.title));
+    check('Add: the person bar is Family + each person’s avatar, the default preselected', bar[0] === 'Family' && bar.length === who.length && (await p.locator('#addpop .who button').first().textContent()).trim() === 'Family'
+      && await p.locator('#addpop .who button.wbtn:not(.fam) .av').count() === who.length - 1 && await p.locator('#addpop .who button[aria-pressed="true"]').getAttribute('title') === gName, bar.join('|'));
+    check('Add: only named tags show as chips', (await p.locator('#addpop .tagchip').allTextContents()).map((t) => t.trim()).join('|') === 'Auto Download');
+    await p.locator('#addpop .tagchip').click();
+    await popAdd(page);
     let d = (await sent(page, 'family_dash_sonarr_add'))[0] ?? {};
     check('Add: the person’s folder and the chosen tag ids are sent', d.root === '/data/tv-kids' && JSON.stringify(d.tags) === '[1]', JSON.stringify(d));
-    await p.locator('dash-modal .who button.fam').click();
-    await row(page, 'Garden').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await add(page, 'Garden', () => p.locator('#addpop .who button.fam').click());
     d = (await sent(page, 'family_dash_sonarr_add'))[1] ?? {};
     check('Add: Family → Family’s folder (the first, unset)', d.root === '/data/tv', JSON.stringify(d));
     await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(200);
     await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(300);
     await search(page);
-    check('Add a movie: no tag chips when none of Radarr’s are named', await p.locator('dash-modal .tagchip').count() === 0);
+    await pop(page, 'Owl Post');
+    check('Add a movie: no tag chips when none of Radarr’s are named', await p.locator('#addpop .tagchip').count() === 0);
     await page.close();
   }
   {
     const { page } = await lib(kid, 'TV', undefined, { arr: { quality: 'hd', sonarr: { tags: { '2': 'Kids' } }, radarr: {} } });
     await search(page);
     const p = panel(page);
-    await p.locator('dash-modal .tagchip').click();
-    await p.locator('dash-modal .who button').last().click();
-    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await add(page, 'Puddle', async () => { await p.locator('#addpop .tagchip').click(); await p.locator('#addpop .who button').last().click(); });
     check('Add (kid): picking a person and tags isn’t locked; only the rating gate is', JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[0]?.tags) === '[2]' && await p.locator('dash-modal .keys').count() === 0);
     await page.close();
   }
@@ -1896,7 +1900,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     check('Refresh: on Movies too', (await sent(page, 'family_dash_radarr_movies')).length === m0 + 1);
     await search(page);
     const a0 = (await sent(page, 'family_dash_radarr_movies')).length;
-    await row(page, 'Owl Post').locator('button.addbtn').click(); await page.waitForTimeout(800);
+    await add(page, 'Owl Post');
     const a1 = (await sent(page, 'family_dash_radarr_movies')).length;
     await page.waitForTimeout(3000);
     const a2 = (await sent(page, 'family_dash_radarr_movies')).length;
@@ -1910,14 +1914,14 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await search(page);
     const p = panel(page);
     const k = who === kid ? ' (kid)' : '';
-    const chips = (await p.locator('dash-modal .tagchip').allTextContents()).map((t) => t.trim());
+    await pop(page, 'Puddle');
+    const chips = (await p.locator('#addpop .tagchip').allTextContents()).map((t) => t.trim());
     check(`Tag modes${k}: chips are Optional + Pre-selected only (Always and deleted tags hidden)`, chips.join('|') === 'Auto|Kids', chips.join('|'));
-    check(`Tag modes${k}: Pre-selected starts on, Optional off`, await p.locator('dash-modal .tagchip', { hasText: 'Kids' }).getAttribute('aria-pressed') === 'true'
-      && await p.locator('dash-modal .tagchip', { hasText: 'Auto' }).getAttribute('aria-pressed') === 'false');
-    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    check(`Tag modes${k}: Pre-selected starts on, Optional off`, await p.locator('#addpop .tagchip', { hasText: 'Kids' }).getAttribute('aria-pressed') === 'true'
+      && await p.locator('#addpop .tagchip', { hasText: 'Auto' }).getAttribute('aria-pressed') === 'false');
+    await popAdd(page);
     check(`Tag modes${k}: Always is sent with the Pre-selected one; never a deleted tag`, JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[0]?.tags) === '[5,2]', JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[0]));
-    await p.locator('dash-modal .tagchip', { hasText: 'Kids' }).click();
-    await row(page, 'Garden').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await add(page, 'Garden', () => p.locator('#addpop .tagchip', { hasText: 'Kids' }).click());
     check(`Tag modes${k}: Pre-selected can be unticked (no PIN); Always still sent`, JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[1]?.tags) === '[5]' && await p.locator('dash-modal .keys').count() === 0);
     await page.close();
   }
@@ -1925,9 +1929,11 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     const { page } = await lib('?sun=up&arr=1&arrold=019', 'TV', undefined, modes);
     await search(page);
     const p = panel(page);
-    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await pop(page, 'Puddle');
+    const chips = await p.locator('#addpop .tagchip').count();
+    await popAdd(page);
     const d = (await sent(page, 'family_dash_sonarr_add'))[0];
-    check('Tag modes, v0.19.0 package (no tag list): no chips, no tags sent, the add goes ahead', d && !('tags' in d) && await p.locator('dash-modal .tagchip').count() === 0, JSON.stringify(d));
+    check('Tag modes, v0.19.0 package (no tag list): no chips, no tags sent, the add goes ahead', d && !('tags' in d) && chips === 0, JSON.stringify(d));
     await page.close();
   }
   { // Settings: the mode bar per tag, only once named
@@ -1962,9 +1968,10 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     const { page } = await lib('?sun=up&arr=1', 'TV', undefined, sdq);
     await search(page);
     const p = panel(page);
-    const bar = (await p.locator('dash-modal .seg.qual button').allTextContents()).map((t) => t.trim());
-    check('SD: the Add bar lists SD | HD | 4K when all are mapped, SD (the default) picked', bar.join('|') === 'SD|HD|4K' && await p.locator('dash-modal .seg.qual button.qsd').getAttribute('aria-pressed') === 'true', bar.join('|'));
-    await row(page, 'Puddle').locator('button.addbtn').click(); await page.waitForTimeout(900);
+    await pop(page, 'Puddle');
+    const bar = (await p.locator('#addpop .seg.qual button').allTextContents()).map((t) => t.trim());
+    check('SD: the Add bar lists SD | HD | 4K when all are mapped, SD (the default) picked', bar.join('|') === 'SD|HD|4K' && await p.locator('#addpop .seg.qual button.qsd').getAttribute('aria-pressed') === 'true', bar.join('|'));
+    await popAdd(page);
     check('SD: adds with the SD profile', (await sent(page, 'family_dash_sonarr_add'))[0]?.profile_id === 8);
     await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(900);
@@ -1973,15 +1980,20 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(200);
     await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(400);
     await search(page);
-    check('SD: Radarr with only HD → just the label, no bar; adds in HD (nearest)', await p.locator('dash-modal .seg.qual').count() === 0 && (await p.locator('dash-modal .qone').textContent()).trim() === 'HD');
+    await pop(page, 'Owl Post');
+    check('SD: Radarr with only HD → just the label, no bar; adds in HD (nearest)', await p.locator('#addpop .seg.qual').count() === 0 && (await p.locator('#addpop .qone').textContent()).trim() === 'HD');
     await page.close();
   }
   {
     const { page } = await lib(kid, 'TV', undefined, sdq);
     await search(page);
     const p = panel(page);
-    await p.locator('dash-modal .seg.qual button.q4k').click(); await page.waitForTimeout(400);
-    check('SD (kid): another tier is still locked behind the PIN', await p.locator('dash-modal .keys .key').count() === 11);
+    await pop(page, 'Puddle');
+    await p.locator('#addpop .seg.qual button.q4k').click(); await page.waitForTimeout(300);
+    check('SD (kid): picking another tier is allowed (🔒 on it, no PIN yet)', await p.locator('dash-modal .keys').count() === 0 && await p.locator('#addpop .seg.qual button.q4k svg').count() === 1
+      && await p.locator('#addpop .seg.qual button.qsd svg').count() === 0);
+    await popAdd(page, 500);
+    check('SD (kid): another tier is still locked behind the PIN, at Add', await p.locator('dash-modal .keys .key').count() === 11 && !(await sent(page, 'family_dash_sonarr_add')).length);
     await page.close();
   }
   {
@@ -2006,6 +2018,289 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await p.locator('dash-modal button.save-arr').click(); await page.waitForTimeout(500);
     const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']);
     check('Settings: kids’ limit and 4K profile + folder saved for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
+    await page.close();
+  }
+}
+
+// 41b. Add popover (v0.21): the choices per result, what it remembers, nothing passes through it, the kid gate at the tap
+{
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
+  async function lib(qs, tab = 'TV', vp = { width: 1097, height: 617 }, sys = null, touch = false) {
+    const page = await browser.newPage({ viewport: vp, hasTouch: touch });
+    page.on('console', (m) => logs.push(m.text()));
+    await page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+    await page.goto(base + qs, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(400);
+    if (sys) { await page.evaluate((v) => window.dash.sysSet('family-dash-settings', v), sys); await page.waitForTimeout(200); }
+    await page.evaluate(() => window.dash.el.go('media'));
+    await page.waitForTimeout(800);
+    await panel(page).locator('.mediah [role=tab]', { hasText: tab }).click();
+    await page.waitForTimeout(500);
+    return { page };
+  }
+  const search = async (page, term = '*') => {
+    const p = panel(page);
+    await p.locator('button.arradd').click(); await page.waitForTimeout(400);
+    await p.locator('dash-modal input.arrq').fill(term); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
+  };
+  const row = (page, name) => panel(page).locator('dash-modal .frow', { hasText: name });
+  const pop = async (page, name) => { await row(page, name).locator('button.addbtn').click(); await page.waitForTimeout(300); };
+  const open1 = (page) => panel(page).locator('#addpop:popover-open').count();
+  const pressed = (page) => panel(page).locator('#addpop [aria-pressed="true"]').evaluateAll((bs) => bs.map((b) => b.title || b.textContent.trim()));
+  const sent = (page, cmd) => page.evaluate((c) => window.__ARR__.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
+  const nCalls = (page) => page.evaluate(() => window.__ARR__.calls.length);
+  const keys = (page) => page.evaluate(() => window.dash.el.whoList().map((w) => w.key));
+  const tagCfg = { '1': { name: 'Auto', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' }, '5': { name: 'Up', mode: 'always' } };
+  const q4 = (person = undefined) => ({ arr: { quality: 'hd', person, sonarr: { hd: 4, uhd: 7, tags: tagCfg }, radarr: { hd: 1, uhd: 5 } } });
+
+  for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
+    const at = `${vp.width}×${vp.height}`;
+    const { page } = await lib('?sun=up&arr=1&view=media', 'TV', vp);
+    const p = panel(page);
+    await search(page);
+    check(`Add popover ${at}: the sheet is search + results (no options row)`, await p.locator('dash-modal .addopts').count() === 0 && await p.locator('dash-modal .frow').count() === 6);
+    const b = await row(page, 'Garden Gnome').locator('button.addbtn').boundingBox();
+    await pop(page, 'Garden Gnome');
+    const r = await p.locator('#addpop').boundingBox();
+    const gap = Math.max(0, r.x - (b.x + b.width), b.x - (r.x + r.width), r.y - (b.y + b.height), b.y - (r.y + r.height));
+    check(`Add popover ${at}: Add opens it, by its button (≤ 48 px) and inside the screen`, await open1(page) === 1 && gap <= 48
+      && r.x >= 0 && r.y >= 0 && r.x + r.width <= vp.width && r.y + r.height <= vp.height, JSON.stringify({ b, r }));
+    check(`Add popover ${at}: the first control has focus`, await page.evaluate(() => window.dash.el.shadowRoot.activeElement === window.dash.el.shadowRoot.querySelector('#addpop button')));
+    await page.close();
+  }
+  { // defaults, then the memory while the sheet stays open
+    const probe = await lib('?sun=up&arr=1');
+    const k = await keys(probe.page);
+    await probe.page.close();
+    const { page } = await lib('?sun=up&arr=1', 'TV', undefined, q4(k[1]));
+    const p = panel(page);
+    const names = await page.evaluate(() => window.dash.el.whoList().map((w) => w.name));
+    await search(page);
+    await pop(page, 'Puddle');
+    check('Add popover: defaults pressed (the house person, First season, HD, Pre-selected tag); Always has no chip', (await pressed(page)).join('|') === `${names[1]}|First season|HD|Kids`
+      && (await p.locator('#addpop .tagchip').allTextContents()).map((t) => t.trim()).join('|') === 'Auto|Kids', (await pressed(page)).join('|'));
+    const other = names.length > 2 ? 2 : 0;
+    await p.locator('#addpop .who button').nth(other).click();
+    await p.locator('#addpop .seg button', { hasText: 'Every episode' }).click();
+    await p.locator('#addpop .seg.qual button.q4k').click();
+    await p.locator('#addpop .tagchip', { hasText: 'Auto' }).click();
+    await p.locator('#addpop button.popadd').click(); await page.waitForTimeout(900);
+    const d = (await sent(page, 'family_dash_sonarr_add'))[0] ?? {};
+    check('Add popover: the add carries the picks', d.monitor === 'all' && d.profile_id === 7 && JSON.stringify(d.tags) === '[5,2,1]', JSON.stringify(d));
+    const want = `${names[other]}|Every episode|4K|Auto|Kids`;
+    await pop(page, 'Garden');
+    check('Add popover: the next result’s popover remembers the picks', (await pressed(page)).join('|') === want, (await pressed(page)).join('|'));
+    await p.locator('#addpop .seg.qual button.qhd').click();
+    await p.locator('#addpop button.popcancel').click(); await page.waitForTimeout(300);
+    check('Add popover: Cancel closes it and returns focus to the row’s Add', await open1(page) === 0 && await page.evaluate(() => window.dash.el.shadowRoot.activeElement?.classList.contains('addbtn')));
+    await pop(page, 'Garden');
+    check('Add popover: Cancel leaves the memory alone', (await pressed(page)).join('|') === want, (await pressed(page)).join('|'));
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    check('Add popover: Esc closes only the popover', await open1(page) === 0 && await p.locator('dash-modal .addsheet').count() === 1);
+    await p.locator('dash-modal input.arrq').fill('a'); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
+    await pop(page, 'Garden');
+    check('Add popover: a new search keeps the memory', (await pressed(page)).join('|') === want, (await pressed(page)).join('|'));
+    await page.evaluate(() => { const b = window.dash.el.shadowRoot.querySelector('dash-modal').shadowRoot.querySelector('.body'); b.scrollTop += 40; b.dispatchEvent(new Event('scroll')); });
+    await page.waitForTimeout(300);
+    check('Add popover: a scroll of the sheet closes it', await open1(page) === 0 && await p.locator('dash-modal .addsheet').count() === 1);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await search(page);
+    await pop(page, 'Garden');
+    check('Add popover: the sheet opened fresh → the house defaults again', (await pressed(page)).join('|') === `${names[1]}|First season|HD|Kids`, (await pressed(page)).join('|'));
+    await page.close();
+  }
+  for (const [form, vp, touch] of [['tablet', { width: 1097, height: 617 }, false], ['phone', { width: 390, height: 844 }, true]]) {
+    const { page } = await lib('?sun=up&arr=1', 'TV', vp, null, touch);
+    const p = panel(page);
+    await search(page);
+    const tapAt = async (x, y) => { if (touch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); await page.waitForTimeout(300); };
+    const openOn = async (n) => { const l = row(page, n).locator('button.addbtn'); if (touch) await l.tap(); else await l.click(); await page.waitForTimeout(300); };
+    await openOn('Garden');
+    const c0 = await nCalls(page);
+    const ob = await row(page, 'Iron Coast').locator('button.addbtn').boundingBox();
+    const pr = await p.locator('#addpop').boundingBox();
+    const covered = ob.y + 10 >= pr.y && ob.y + 10 <= pr.y + pr.height && ob.x + 10 >= pr.x && ob.x + 10 <= pr.x + pr.width;
+    await tapAt(covered ? 8 : ob.x + 10, covered ? 8 : ob.y + 10);
+    check(`Add popover (${form}): a tap on another row’s Add only closes it (no second popover, nothing sent)`, await open1(page) === 0 && await nCalls(page) === c0 && await p.locator('dash-modal .addsheet').count() === 1);
+    await openOn('Garden');
+    await tapAt(4, Math.round(vp.height / 2));
+    check(`Add popover (${form}): a tap at the dialog’s edge closes the popover, the Add sheet stays`, await open1(page) === 0 && await p.locator('dash-modal .addsheet').count() === 1);
+    await openOn('Garden');
+    const sb = await p.locator('dash-modal .addsearch button').boundingBox();
+    const l0 = (await sent(page, 'family_dash_sonarr_lookup')).length;
+    await tapAt(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    check(`Add popover (${form}): a tap on Search only closes it (no lookup)`, await open1(page) === 0 && (await sent(page, 'family_dash_sonarr_lookup')).length === l0);
+    await openOn('Garden');
+    const tap = await page.evaluate(() => parseFloat(getComputedStyle(window.dash.el).getPropertyValue('--tap')));
+    const hs = await p.locator('#addpop button').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height));
+    check(`Add popover (${form}): every button is at least --tap (${tap}) tall`, hs.length > 3 && hs.every((h) => h >= tap - 0.5) && (form === 'tablet' ? tap === 56 : tap >= 44), hs.join(','));
+    if (form === 'phone') {
+      const r = await p.locator('#addpop').boundingBox();
+      check('Add popover (phone): a bottom sheet the width of the screen', Math.abs(r.y + r.height - vp.height) < 1 && Math.abs(r.width - vp.width) < 1, JSON.stringify(r));
+    }
+    await page.close();
+  }
+  const kid = '?sun=up&arr=1&user=kiosk&pins=1';
+  {
+    const { page } = await lib(kid, 'TV', undefined, q4());
+    const p = panel(page);
+    await search(page);
+    await pop(page, 'Puddle');
+    check('Add popover (kid): 🔒 only on the tiers other than the default', await p.locator('#addpop .seg.qual button.q4k svg').count() === 1 && await p.locator('#addpop .seg.qual button.qhd svg').count() === 0);
+    await p.locator('#addpop .seg.qual button.q4k').click(); await page.waitForTimeout(200);
+    check('Add popover (kid): a TV-Y with 4K → Add says Grown-up', /Grown-up/.test(await p.locator('#addpop button.popadd').textContent()));
+    await p.locator('#addpop button.popadd').click(); await page.waitForTimeout(500);
+    check('Add popover (kid): the PIN pad, no add sent, the popover gone', await p.locator('dash-modal .keys .key').count() === 11 && !(await sent(page, 'family_dash_sonarr_add')).length && await open1(page) === 0);
+    await type(page, PIN); await page.waitForTimeout(900);
+    const d = (await sent(page, 'family_dash_sonarr_add'))[0] ?? {};
+    check('Add popover (kid): after the PIN, back on the results, added with 4K’s profile', d.tvdb_id === 9001 && d.profile_id === 7 && await p.locator('dash-modal .frow').count() === 6 && /Added ✓/.test(await row(page, 'Puddle').textContent()), JSON.stringify(d));
+    await pop(page, 'Garden');
+    check('Add popover (kid): the memory survives the PIN (4K still picked)', await p.locator('#addpop .seg.qual button.q4k').getAttribute('aria-pressed') === 'true');
+    await page.close();
+  }
+  {
+    const { page } = await lib(kid, 'TV', undefined, q4());
+    const p = panel(page);
+    await search(page);
+    await pop(page, 'Puddle');
+    await p.locator('#addpop button.popadd').click(); await page.waitForTimeout(900);
+    check('Add popover (kid): a TV-Y with the default tier is added with no PIN', (await sent(page, 'family_dash_sonarr_add'))[0]?.profile_id === 4 && await p.locator('dash-modal .keys').count() === 0);
+    await pop(page, 'Night Shift');
+    await p.locator('#addpop button.popadd').click(); await page.waitForTimeout(500);
+    check('Add popover (kid): TV-14 → the PIN pad first', await p.locator('dash-modal .keys .key').count() === 11 && (await sent(page, 'family_dash_sonarr_add')).length === 1);
+    await type(page, PIN); await page.waitForTimeout(900);
+    check('Add popover (kid): TV-14 added after the PIN', (await sent(page, 'family_dash_sonarr_add'))[1]?.tvdb_id === 9003);
+    await page.close();
+  }
+  { // adult mode ends while the popover is open: the lock is worked out at the tap
+    const { page } = await lib(`${kid}&adultms=2000`, 'TV', undefined, q4());
+    const p = panel(page);
+    await grownUp(page);
+    await search(page);
+    await pop(page, 'Garden');
+    await p.locator('#addpop .seg.qual button.q4k').click(); await page.waitForTimeout(100);
+    check('Add popover (expiry): in adult mode 4K shows no lock', await p.locator('#addpop .seg.qual button svg').count() === 0 && !/Grown-up/.test(await p.locator('#addpop button.popadd').textContent()));
+    await page.waitForTimeout(2500);
+    await p.locator('#addpop button.popadd').click(); await page.waitForTimeout(500);
+    check('Add popover (expiry): adult mode ran out → Add asks for the PIN, nothing sent', await p.locator('dash-modal .keys .key').count() === 11 && !(await sent(page, 'family_dash_sonarr_add')).length);
+    await type(page, PIN); await page.waitForTimeout(900);
+    check('Add popover (expiry): added with 4K after the PIN', (await sent(page, 'family_dash_sonarr_add'))[0]?.profile_id === 7);
+    await page.waitForTimeout(2500);
+    await pop(page, 'Puddle');
+    check('Add popover (memory + kid): 4K remembered, with its 🔒', await p.locator('#addpop .seg.qual button.q4k').getAttribute('aria-pressed') === 'true' && await p.locator('#addpop .seg.qual button.q4k svg').count() === 1);
+    await p.locator('#addpop button.popadd').click(); await page.waitForTimeout(500);
+    check('Add popover (memory + kid): the PIN again, nothing sent', await p.locator('dash-modal .keys .key').count() === 11 && (await sent(page, 'family_dash_sonarr_add')).length === 1);
+    await page.close();
+  }
+}
+
+// 42. TV & Movies: search and A–Z (v0.21)
+{
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
+  async function lib(qs, vp = { width: 1097, height: 617 }, touch = false, tab = 'TV') {
+    const page = await browser.newPage({ viewport: vp, hasTouch: touch });
+    await page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+    await page.goto(base + qs, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.dash.el.go('media'));
+    await page.waitForTimeout(800);
+    await panel(page).locator('.mediah [role=tab]', { hasText: tab }).click();
+    await page.waitForTimeout(500);
+    return page;
+  }
+  const titles = (page) => panel(page).locator('button.poster b').allTextContents();
+  const big = '?sun=up&arr=big';
+  for (const [form, vp, touch] of [['1280', { width: 1280, height: 800 }, false], ['1097', { width: 1097, height: 617 }, false], ['phone', { width: 390, height: 844 }, true]]) {
+    const page = await lib(big, vp, touch);
+    const p = panel(page);
+    const q = p.locator('input.libq');
+    const az0 = await p.locator('.azstrip').boundingBox();
+    await q.fill('quiet'); await page.waitForTimeout(300);
+    const t1 = await titles(page);
+    check(`Search (${form}): "quiet" keeps only titles with it`, t1.length >= 3 && t1.every((t) => /quiet/i.test(t)), t1.join('|'));
+    const az1 = await p.locator('.azstrip').boundingBox();
+    check(`Search (${form}): typing doesn't move or resize the A–Z column`, !!az0 && Math.abs(az0.x - az1.x) < 1 && Math.abs(az0.width - az1.width) < 1);
+    check(`Search (${form}): letters missing from the results are dimmed`, await p.locator('.azstrip button[aria-label="Jump to Q"]').getAttribute('aria-disabled') === 'false'
+      && await p.locator('.azstrip button[aria-label="Jump to B"]').getAttribute('aria-disabled') === 'true');
+    await p.locator('button.libx').click(); await page.waitForTimeout(300);
+    check(`Search (${form}): × clears and puts the cursor back`, await q.inputValue() === '' && await page.evaluate(() => window.dash.el.shadowRoot.activeElement?.classList.contains('libq')) && (await titles(page)).length > 100);
+    await q.fill('emile'); await page.waitForTimeout(300);
+    check(`Search (${form}): "emile" finds "Émile’s Garden"`, (await titles(page)).join('|') === 'Émile’s Garden');
+    await q.fill('zzzz'); await page.waitForTimeout(300);
+    check(`Search (${form}): nothing → "Nothing matches" with Clear`, /Nothing matches “zzzz”/.test(await p.locator('.posters .empty').textContent()) && await p.locator('.posters .empty button.libclear').count() === 1);
+    await p.locator('.posters .empty button.libclear').click(); await page.waitForTimeout(300);
+    await q.fill('harbor'); await p.locator('button.missonly').click(); await page.waitForTimeout(300);
+    check(`Search (${form}): search + Missing only = both`, (await titles(page)).join('|') === 'Harbor Lights', (await titles(page)).join('|'));
+    await p.locator('button.missonly').click(); await p.locator('button.libx').click(); await page.waitForTimeout(300);
+    await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(200); // the strip stuck at the top (on a phone, clear of the rail)
+    const qb = await p.locator('.azstrip button[aria-label="Jump to Q"]').boundingBox();
+    if (touch) await page.touchscreen.tap(qb.x + qb.width / 2, qb.y + qb.height / 2); else await page.mouse.click(qb.x + qb.width / 2, qb.y + qb.height / 2);
+    await page.waitForTimeout(400);
+    const qp = p.locator('.poster[data-az="q"]');
+    const qr = await qp.boundingBox();
+    check(`A–Z (${form}): a tap on Q switches to A–Z and puts the first Q title at the top`, (await p.locator('.libsort button[aria-pressed="true"]').textContent()).trim() === 'A–Z'
+      && /^(the |a |an )?q/i.test(await qp.locator('b').textContent()) && Math.abs(qr.y - 12) <= 4, `${await qp.locator('b').textContent()} @${qr?.y}`);
+    const w = (await p.locator('.azstrip').boundingBox()).width;
+    check(`A–Z (${form}): the strip is wide enough (${touch ? '≥ 44' : '≥ 56'})`, w >= (touch ? 44 : 56) - 0.5, String(w));
+    if (touch) {
+      const sb = await p.locator('.azstrip').boundingBox();
+      const rail = await p.locator('nav.rail').boundingBox();
+      check('A–Z (phone): the stuck strip ends above the bottom rail', sb.y + sb.height <= rail.y + 0.5, JSON.stringify({ sb, rail }));
+    }
+    const a = await p.locator('.azstrip button[aria-label="Jump to A"]').boundingBox();
+    const m = await p.locator('.azstrip button[aria-label="Jump to M"]').boundingBox();
+    if (touch) {
+      const cdp = await page.context().newCDPSession(page);
+      const pt = (y) => [{ x: a.x + a.width / 2, y }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(a.y + a.height / 2) });
+      await page.waitForTimeout(80);
+      check('A–Z (phone): the big bubble shows as the finger goes down', (await p.locator('.azbubble').textContent().catch(() => '')).trim() === 'A');
+      for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(a.y + a.height / 2 + ((m.y - a.y) * i) / 8) }); await page.waitForTimeout(30); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down(); await page.waitForTimeout(80);
+      check(`A–Z (${form}): the big bubble shows on pointerdown`, (await p.locator('.azbubble').textContent().catch(() => '')).trim() === 'A');
+      await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2, { steps: 8 }); await page.mouse.up();
+    }
+    await page.waitForTimeout(400);
+    const mr = await p.locator('.poster[data-az="m"]').boundingBox();
+    check(`A–Z (${form}): a drag from A to M lands on M; still on Media (no swipe); the bubble goes`, Math.abs(mr.y - 12) <= 4 && await page.evaluate(() => window.dash.el.view) === 'media' && await p.locator('.azbubble').count() === 0, String(mr?.y));
+    await p.locator('.libsort button', { hasText: 'To do first' }).click(); await page.waitForTimeout(300);
+    check(`A–Z (${form}): "To do first" goes back to the old order`, (await titles(page))[0] === 'Backyard Rangers', (await titles(page))[0]);
+    if (touch) {
+      const y0 = await page.evaluate(() => scrollY);
+      const pb = await p.locator('button.poster').nth(4).boundingBox();
+      const cdp = await page.context().newCDPSession(page);
+      const at = (y) => [{ x: pb.x + pb.width / 2, y }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(pb.y + 100) });
+      for (let i = 1; i <= 6; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(pb.y + 100 - i * 40) }); await page.waitForTimeout(16); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(400);
+      check('A–Z (phone): a touch scroll from a poster still scrolls the page', await page.evaluate(() => scrollY) > y0 + 50);
+    }
+    if (form === '1097') {
+      await page.evaluate(() => scrollTo(0, 0));
+      await q.focus(); await page.waitForTimeout(200);
+      const r = await q.boundingBox();
+      const vv = await page.evaluate(() => ({ h: visualViewport.height, t: visualViewport.offsetTop }));
+      check('Search (1097×617): the search box is in view when focused (above a touch keyboard)', r.y >= vv.t && r.y + r.height <= vv.t + vv.h / 2, JSON.stringify({ r, vv }));
+    }
+    await page.close();
+  }
+  {
+    const page = await lib(`${big}`, { width: 1097, height: 617 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const p = panel(page);
+    const a = await p.locator('.azstrip button[aria-label="Jump to A"]').boundingBox();
+    await page.mouse.move(a.x + 20, a.y + 5); await page.mouse.down(); await page.waitForTimeout(50);
+    const tr = await p.locator('.azbubble').evaluate((el) => [getComputedStyle(el).transitionDuration, getComputedStyle(el).animationName].join(' '));
+    await page.mouse.up();
+    check('A–Z: the bubble has no transition or animation (reduced motion)', /^0s none$/.test(tr), tr);
+    await page.close();
+  }
+  {
+    const page = await lib('?sun=up&arr=1');
+    check('A–Z: a library under 20 titles has no strip', await panel(page).locator('.azstrip').count() === 0 && await panel(page).locator('input.libq').count() === 1);
     await page.close();
   }
 }

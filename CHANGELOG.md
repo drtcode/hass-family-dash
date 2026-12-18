@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.21.0
+- **Find a title fast** (TV and Movies): a **Find in TV / Find in Movies** box above the posters filters as you type (every word; accents and case don't matter). **To do first · A–Z** sorts, and with 20 or more titles an **A–Z strip** runs down the side: tap a letter, or drag along it (a big letter shows where you are).
+- **Changed: Add's choices are per result.** The Add sheet is now just the search and its results; **Add** on a result opens its choices beside it (a bottom sheet on a phone): **For**, the episodes (or when, for a movie), **SD | HD | 4K**, tags, then **Cancel** / **Add**.
+- **Changed:** Add remembers your last picks for the next result while the sheet stays open. Opened again from Media, it starts from the house defaults.
+- **Changed:** on the kid-safe tablet a kid can pick another quality on Add (it shows 🔒); **Add** then asks for a grown-up's PIN, every time.
+- **Changed:** **Missing only** moved from the header to the bar above the posters, beside the search.
+- An adult mode that ran out isn't brought back by the next touch.
+- **Docs:** README has a TV & Movies section and every harness flag; DEPLOY has **Where settings are stored**, a **Release checklist**, and the full "Know the limit" lists. `npm test` now checks the version and the `--arr` note.
+- **No need to run `--arr` again.**
+
 ## v0.20.0
 - **Refresh:** a ↻ button next to **Add** on TV and Movies reads Sonarr/Radarr again.
 - **After an add** the list reloads by itself (right away, then at 3 s and 10 s), so the new show or movie appears.

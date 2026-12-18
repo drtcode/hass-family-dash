@@ -94,6 +94,12 @@ const shots = [
   ['phone-settings-folders', 390, 844, `?now=${morning}&sun=up&arr=1`, 'setFolders'],
   ['phone-media-add', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tvAdd'],
   ['phone-media-tv', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tv'],
+  // v0.21: Add's popover on a result; search and A–Z in a big library
+  ['tablet-real-media-add-pop', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'tvAddPop'],
+  ['phone-media-add-pop', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tvAddPop'],
+  ['tablet-media-add-pop-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'tvAddPopKid'],
+  ['tablet-media-tv-az', 1097, 617, `?now=${morning}&sun=up&arr=big&view=media`, 'tvAz'],
+  ['phone-media-tv-az', 390, 844, `?now=${morning}&sun=up&arr=big&view=media`, 'tvAz'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
   ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
   ['tablet-settings-arr', 1097, 617, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
@@ -137,6 +143,15 @@ const sheets = {
   settingsArr: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal button.arrtest').first().click(); await page.waitForTimeout(700); await p.locator('dash-modal .arrconn').first().scrollIntoViewIfNeeded(); },
   tv: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(700); },
   tvAdd: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7, tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' }, '5': { name: 'Upgrade', mode: 'always' } } }, radarr: {} } })); await sheets.tv(p, page); await p.locator('button.arradd').click(); await page.waitForTimeout(400); await p.locator('dash-modal input.arrq').fill('*'); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(900); },
+  // The results, then a result's Add: its popover (For, episodes, quality, tags).
+  tvAddPop: async (p, page) => { await sheets.tvAdd(p, page); await p.locator('dash-modal .frow', { hasText: 'Garden Gnome' }).locator('button.addbtn').click(); await page.waitForTimeout(500); },
+  // Kid-safe with 4K picked: 🔒 on 4K and on Add (a grown-up's PIN at Add).
+  tvAddPopKid: async (p, page) => { await sheets.tvAddPop(p, page); await p.locator('#addpop .seg.qual button.q4k').click(); await page.waitForTimeout(300); },
+  // A search, then A–Z with a letter tapped (the strip, the search bar, the dimmed letters).
+  tvAz: async (p, page) => {
+    await sheets.tv(p, page); await p.locator('input.libq').fill('the'); await page.waitForTimeout(300);
+    const b = await p.locator('.azstrip button[aria-label="Jump to Q"]').boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(400);
+  },
   setQuality: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { sd: 8, hd: 4, uhd: 7 }, radarr: { hd: 1 } } })); await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .qualtab').scrollIntoViewIfNeeded(); },
   setTags: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { tags: { '1': { name: 'Auto Download', mode: 'always' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: {} } })); await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .tagnames').first().scrollIntoViewIfNeeded(); },
   setFolders: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .foldtab:not(.qualtab)').scrollIntoViewIfNeeded(); },
