@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -70,6 +70,11 @@ test('errors: 401 says the key is wrong; other failures say unreachable', async 
   assert.equal(arrMessage('radarr', new TypeError('Failed to fetch')), 'Couldn’t reach Radarr');
 });
 
+/** v0.22 (R3): the only two other non-int JSON shapes, literally: a strict boolean, and set_season's one-season list. */
+const WATCH_SHAPES = [
+  /^ \(monitored is sameas true\) \| to_json $/,
+  /^ \[\{"seasonNumber": season \| int\(0\), "monitored": monitored is sameas true\}\] \| selectattr\("seasonNumber", ">", 0\) \| list \| to_json $/,
+];
 test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only from secrets, no delete', () => {
   const y0 = readFileSync('deploy/family_dash_arr.yaml', 'utf8');
   const s = y0.split('\n').filter((l, i, a) => !/radarr/.test(l) || /^#/.test(l)).join('\n');
@@ -79,7 +84,7 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
     assert.ok(!/api[_-]?key\s*[:=]\s*[^!\s]/i.test(y.replace(/^#.*$/gm, '').replace(/X-Api-Key: !secret \w+/g, '')));
     // every value in a body is cast: a whole number, or JSON (a quoted string, true/false, or an int list)
     for (const m of y.matchAll(/payload: '(.*)'/g)) for (const [, expr] of m[1].matchAll(/\{\{(.*?)\}\}/g)) assert.match(expr, /\|\s*(int\(0\)|to_json)\s*$/, expr);
-    for (const m of y.matchAll(/payload: '(.*)'/g)) for (const [, expr] of m[1].matchAll(/\{\{(.*?)\}\}/g)) if (/to_json/.test(expr) && !/map\("int"\)/.test(expr)) assert.match(expr, /^\s*\(?(\((title|root) \| string\)\[:\d+\]|\(?"|\(monitor)/, expr);
+    for (const m of y.matchAll(/payload: '(.*)'/g)) for (const [, expr] of m[1].matchAll(/\{\{(.*?)\}\}/g)) if (/to_json/.test(expr) && !/map\("int"\)/.test(expr) && !WATCH_SHAPES.some((r) => r.test(expr))) assert.match(expr, /^\s*\(?(\((title|root) \| string\)\[:\d+\]|\(?"|\(monitor)/, expr);
   }
   assert.match(s, /queue\?pageSize=500&includeSeries=true&includeEpisode=true/);
   assert.match(s, /wanted\/missing\?pageSize=500&includeSeries=true/);
@@ -357,4 +362,78 @@ test('addNeedsPin: kid-safe and (over the limit or not the default tier); never 
   assert.equal(addNeedsPin({ kidSafe: true, cert: 'TV-14', kids, quality: 'hd', dflt: 'hd' }), true);
   assert.equal(addNeedsPin({ kidSafe: true, cert: '', kids, quality: 'hd', dflt: 'hd' }), true, 'unrated');
   assert.equal(addNeedsPin({ kidSafe: false, cert: 'TV-MA', kids, quality: '4k', dflt: 'hd' }), false);
+});
+
+// ---------- v0.22: the show sheet ----------
+test('airMeta: weekly, next within 8 days, back later, ended, not out yet; minutes only when not :00', () => {
+  const now = new Date('2026-12-16T12:00:00Z'); // a Wednesday
+  const s = (o: object) => ({ id: 1, title: 'x', statistics: { seasonCount: 2 }, status: 'continuing', ...o });
+  assert.equal(airMeta(s({ nextAiring: '2026-12-20T19:00:00Z', previousAiring: '2026-12-13T19:00:00Z' }), now, 'Etc/GMT'), 'Sundays at 7 pm · 2 seasons');
+  assert.equal(airMeta(s({ nextAiring: '2026-12-20T19:30:00Z', previousAiring: '2026-12-13T20:00:00Z' }), now, 'Etc/GMT'), 'Sundays at 7:30 pm · 2 seasons', 'within an hour');
+  assert.equal(airMeta(s({ nextAiring: '2026-12-20T19:00:00Z', previousAiring: '2026-12-01T19:00:00Z' }), now, 'Etc/GMT'), 'Next: Sun 7 pm · 2 seasons');
+  assert.equal(airMeta(s({ nextAiring: '2026-12-20T19:00:00Z' }), now, 'Etc/GMT'), 'Next: Sun 7 pm · 2 seasons');
+  assert.equal(airMeta(s({ nextAiring: '2027-03-04T20:15:00Z' }), now, 'Etc/GMT'), 'Back Mar 4 · 2 seasons');
+  assert.equal(airMeta(s({ status: 'ended', statistics: { seasonCount: 1 } }), now, 'Etc/GMT'), 'Ended · 1 season');
+  assert.equal(airMeta(s({ status: 'upcoming', statistics: {} }), now, 'Etc/GMT'), 'Not out yet');
+  assert.equal(airMeta(s({ nextAiring: '2026-12-20T03:00:00Z' }), now, 'America/New_York'), 'Next: Sat 10 pm · 2 seasons', 'house time zone');
+  assert.equal(movieMeta({ id: 1, title: 'm', year: 2026, runtime: 98, certification: 'PG' }), '2026 · 1 h 38 · PG');
+});
+
+test('ownerOf: a person’s folder, Family’s, whole path segments only, Windows paths ignore case, unknown → null', () => {
+  const cfg = { root: '/data/tv', folders: { 'person.alex': '/data/tv-kids', 'person.kim': '/data/tv-kids', 'name:sam': 'D:\\TV\\Sam' } };
+  const roots = [{ path: '/data/tv' }, { path: '/data/tv-kids/' }, { path: 'd:\\tv\\sam' }, { path: '/data/other' }];
+  const keys = ['person.alex', 'person.kim', 'name:sam'];
+  assert.equal(ownerOf({ rootFolderPath: '/data/tv-kids/' }, cfg, roots, keys), 'person.alex', 'shared: the first person');
+  assert.equal(ownerOf({ rootFolderPath: '/data/tv' }, cfg, roots, keys), '');
+  assert.equal(ownerOf({ path: '/data/tv-kids/Show (2020)' }, cfg, roots, keys), 'person.alex');
+  assert.equal(ownerOf({ path: '/data/tv/Show' }, cfg, roots, keys), '', '/data/tv/Show is Family’s');
+  assert.equal(ownerOf({ path: '/data/tv-kidsx/Show' }, cfg, [{ path: '/data/tv-kids' }], keys), null, 'not a whole segment');
+  assert.equal(ownerOf({ path: 'D:\\TV\\SAM\\Show' }, cfg, roots, keys), 'name:sam');
+  assert.equal(ownerOf({ rootFolderPath: '/data/other' }, cfg, roots, keys), null);
+  assert.equal(ownerOf({}, cfg, roots, keys), null);
+  assert.equal(ownerOf({ rootFolderPath: '/data/tv-kids' }, cfg, roots, ['person.kim']), 'person.kim', 'only people on the list');
+});
+
+test('itemTags: named ones only, in Settings order; seasonsVM.watching from the season flag, else any episode', () => {
+  const named = namedTags({ tags: { '2': { name: 'Kids', mode: 'optional' }, '1': { name: 'Auto', mode: 'always' } } }, [{ id: 1, label: 'a' }, { id: 2, label: 'k' }, { id: 3, label: 'x' }]);
+  assert.deepEqual(itemTags([3, 2, 1], named), ['Auto', 'Kids']);
+  assert.deepEqual(itemTags(undefined, named), []);
+  const now = new Date('2026-12-16T12:00:00Z');
+  const e = (id: number, se: number, monitored: boolean) => ({ id, seriesId: 1, seasonNumber: se, episodeNumber: id, airDateUtc: '2026-01-01T00:00:00Z', hasFile: true, monitored });
+  const eps = [e(1, 1, false), e(2, 1, false), e(3, 2, true), e(4, 2, false)];
+  assert.deepEqual(seasonsVM(eps, now, 'Etc/GMT').seasons.map((x) => [x.n, x.watching]), [[2, true], [1, false]]);
+  assert.deepEqual(seasonsVM(eps, now, 'Etc/GMT', [{ seasonNumber: 1, monitored: true }, { seasonNumber: 2, monitored: false }]).seasons.map((x) => [x.n, x.watching]), [[2, false], [1, true]]);
+  assert.deepEqual(chunks([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(chunks([]), []);
+});
+
+test('Watching calls: season and monitored are checked before anything is sent; the package has them', async () => {
+  const calls: unknown[] = [];
+  const h = hass({ response: { status: 202, content: {} } }, calls);
+  for (const bad of [{ series_id: 1, season: 0, monitored: true }, { series_id: 1, season: 1.5, monitored: true }, { series_id: 1, season: 2, monitored: 'true' }]) {
+    await assert.rejects(arrCall(h, ARR.sSetSeason, bad), ArrError, JSON.stringify(bad));
+  }
+  await assert.rejects(arrCall(h, ARR.sSetEpisodes, { episode_ids: [], monitored: false }), ArrError);
+  await assert.rejects(arrCall(h, ARR.mSetMonitored, { movie_id: 3, monitored: 1 }), ArrError);
+  assert.equal(calls.length, 0);
+  await arrCall(h, ARR.sSetSeason, { series_id: 1, season: 2, monitored: false });
+  assert.equal(calls.length, 1);
+  const all = Object.fromEntries(Object.values(ARR).map((c) => [c, {}]));
+  assert.ok(arrCanWatch(hass(null, [], all), 'sonarr') && arrCanWatch(hass(null, [], all), 'radarr'));
+  const { [ARR.sSetEpisodes]: _gone, ...noEps } = all;
+  assert.ok(!arrCanWatch(hass(null, [], noEps), 'sonarr'), 'Sonarr needs both season calls');
+  assert.ok(arrCanWatch(hass(null, [], noEps), 'radarr'));
+});
+
+test('the Watching relays (R3): exactly 3 new commands + twins, no series flag, no monitoringOptions', () => {
+  const y = readFileSync('deploy/family_dash_arr.yaml', 'utf8');
+  for (const c of [ARR.sSetSeason, ARR.sSetEpisodes, ARR.mSetMonitored]) { assert.ok(y.includes(`  ${c}:`), c); assert.ok(y.includes(`  ${c}_insecure:`), c); }
+  const block = (c: string) => new RegExp(`^  ${c}:\\n((?:    .*\\n?)*)`, 'm').exec(y)![1];
+  assert.match(block(ARR.sSetSeason), /url: ".*\/api\/v3\/seasonpass"\n    method: post\n/);
+  assert.match(block(ARR.sSetEpisodes), /url: ".*\/api\/v3\/episode\/monitor"\n    method: put\n/);
+  assert.match(block(ARR.mSetMonitored), /url: ".*\/api\/v3\/movie\/editor"\n    method: put\n/);
+  const season = /payload: '(.*)'/.exec(block(ARR.sSetSeason))![1];
+  assert.doesNotMatch(season, /monitoringOptions/i);
+  assert.match(season, /^\{"series": \[\{"id": \{\{ series_id \| int\(0\) \}\}, "seasons": \{\{/, 'the series object has only id and seasons');
+  assert.equal((season.match(/"monitored"/g) ?? []).length, 1, 'one monitored: the season’s');
 });

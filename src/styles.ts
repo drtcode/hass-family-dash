@@ -67,7 +67,7 @@ export const styles = css`
   @media (prefers-reduced-motion: reduce) { .arrrefresh.busy svg.i { animation: none; } }
   .arradd { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
   .arradd svg.i { width: 20px; height: 20px; }
-  .seg button[aria-pressed='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
+  .seg button[aria-pressed='true'], .seg button[aria-checked='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
   .seg.qual button svg.i { width: 16px; height: 16px; }
   .arrdown { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 20px; text-align: center; }
   .arrdown svg.i { width: 36px; height: 36px; color: var(--muted); }
@@ -223,16 +223,38 @@ export const styles = css`
   .arrst.ok { color: var(--ink); font-weight: 600; }
   .arrst.bad { color: var(--alert); font-weight: 600; }
   .cmdbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; -webkit-user-select: all; }
-  .showsheet { display: flex; flex-direction: column; gap: 14px; }
-  .showhead { display: flex; gap: 16px; align-items: flex-start; }
-  .showhead p { margin: 0; }
-  .showtags { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
-  .showtags .tag { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--well); font-size: 13px; font-weight: 600; }
+  /* The show sheet (v0.22): a bare dialog; only the seasons scroll. */
+  .showsheet { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+  .showhead { display: grid; grid-template-columns: 60px minmax(0, 1fr) 56px; gap: 16px; align-items: start; }
+  .showhead .pimg.hd { width: 60px; height: 88px; aspect-ratio: auto; border-radius: 10px; }
+  .showhead .pimg.hd .pmono { font-size: 20px; left: 8px; bottom: 6px; }
+  .showhead h2 { margin: 0; font-family: var(--font-head); font-size: 26px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+  .showhead p { margin: 4px 0 0; font-size: 15px; }
+  .showhead .x { width: 56px; height: 56px; border-radius: 16px; background: var(--well); color: var(--ink); display: grid; place-items: center; }
+  .showhead .x svg.i { width: 24px; height: 24px; }
+  .shchips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .whochip { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px 0 4px; border-radius: 999px; background: var(--well); font-size: 14px; font-weight: 600; }
+  .whochip .av.wav { width: 22px; height: 22px; font-size: 11px; }
+  .whochip .av.wav svg.i { width: 14px; height: 14px; }
+  .itag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--muted); color: var(--muted); font-size: 13px; font-weight: 600; }
+  .qualrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; }
+  .qualrow .qlbl { font-size: 15px; font-weight: 600; color: var(--muted); }
+  .qualrow .seg button { min-height: 48px; }
+  .seasons { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .watchnote { margin: 4px 0 8px; }
+  .watch { flex: none; width: 132px; min-height: 56px; border-radius: 16px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  .watch.on { background: var(--glow); color: var(--glow-ink); }
+  .watch .lampdot { width: 8px; height: 8px; border-radius: 50%; background: var(--lamp); }
+  .watch svg.i { width: 18px; height: 18px; }
+  .watch:disabled { cursor: default; }
+  .watch.busy { opacity: .7; }
+  .srow .mstatus { flex: 1; font-size: 15px; }
   .season { border-top: 1px solid var(--line); padding: 10px 0; }
   .srow { display: flex; align-items: center; gap: 12px; }
   .srow b { width: 96px; flex: none; font-size: 17px; }
   .srow .prog { flex: 1; margin: 0; }
-  .srow > span:last-child { width: 120px; text-align: right; font-size: 14px; }
+  .srow > span:last-child, .srow > span.have { width: 120px; text-align: right; font-size: 14px; }
   .season:last-child .srow > span.num:only-of-type { width: auto; }
   .mep { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 12px; border-radius: 12px; background: var(--well); }
   .mep b { width: 52px; flex: none; font-size: 14px; }

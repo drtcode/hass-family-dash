@@ -100,6 +100,10 @@ const shots = [
   ['tablet-media-add-pop-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'tvAddPopKid'],
   ['tablet-media-tv-az', 1097, 617, `?now=${morning}&sun=up&arr=big&view=media`, 'tvAz'],
   ['phone-media-tv-az', 390, 844, `?now=${morning}&sun=up&arr=big&view=media`, 'tvAz'],
+  // v0.22: the show sheet (Watching per season), kid-safe (🔒), a movie, the phone
+  ['tablet-media-show-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'tvShowQ'],
+  ['tablet-media-movie', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'mvShow'],
+  ['phone-media-show', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShowQ'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
   ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
   ['tablet-settings-arr', 1097, 617, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
@@ -155,6 +159,9 @@ const sheets = {
   setQuality: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { sd: 8, hd: 4, uhd: 7 }, radarr: { hd: 1 } } })); await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .qualtab').scrollIntoViewIfNeeded(); },
   setTags: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { tags: { '1': { name: 'Auto Download', mode: 'always' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: {} } })); await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .tagnames').first().scrollIntoViewIfNeeded(); },
   setFolders: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .foldtab:not(.qualtab)').scrollIntoViewIfNeeded(); },
+  // With the quality table and named tags: the Quality row, the who chip and the tag chips show.
+  tvShowQ: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7, tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: { hd: 1, uhd: 5 } } })); await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(1000); },
+  mvShow: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Sea of Lanterns' }).click(); await page.waitForTimeout(1000); },
   tvShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(1000); },
   settingsArt: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal select.artstyle').selectOption('custom'); await page.waitForTimeout(200); await p.locator('dash-modal select.artfit').scrollIntoViewIfNeeded(); },
   artCover: async (p, page) => {

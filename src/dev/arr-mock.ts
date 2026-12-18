@@ -1,7 +1,11 @@
 // Dev harness: a made-up Sonarr and Radarr behind the dashboard's rest_commands (?arr=1, ?arr=tv, ?arr=mv, ?arr=401,
 // ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down|selfsigned: what Test finds; &arrold=1: a package from
 // before v0.19, without add / quality; &arrold=019: v0.19.0, without the tag list; &arrtwins=0: before v0.18.1, without the _insecure twins;
-// ?arr=big: about 120 more invented titles on each tab, for search and A–Z, some with a Radarr-style sortTitle).
+// ?arr=big: about 120 more invented titles on each tab, for search and A–Z, some with a Radarr-style sortTitle;
+// &arrold=021: v0.21, without the Watching calls).
+// Like Sonarr, a season's flag and its episodes' flags are separate: set_season changes only the season, set_episodes
+// only the episodes, and wanted/missing counts monitored episodes of monitored series. A season-only "unwatch" leaves
+// the missing episodes missing.
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
 
 const DAY = 86_400_000;
@@ -32,15 +36,29 @@ export function arrMock(mode: string, now: Date) {
     ['Lighthouse Kids', 1, 'continuing', 'Bluewater'], ['Snow Day Club', 3, 'ended', 'North'], ['Rooftop Garden', 1, 'continuing', 'Bake TV'],
   ];
   if (mode === 'big') shows.push(...bigTitles(110).map((t, i): [string, number, string, string] => [t, 1 + (i % 4), i % 5 ? 'continuing' : 'ended', 'Bluewater']));
-  const series = shows.map(([title, seasons, status, network], i) => ({
-    id: i + 1, title, ...(mode === 'big' && i % 4 === 1 ? { sortTitle: radarrSort(title) } : {}), status, network, monitored: i !== 8, qualityProfileId: i % 2 ? 4 : 6, images: poster(i),
-    nextAiring: status === 'continuing' ? iso(t0 + (i + 1) * DAY) : undefined,
-    statistics: { seasonCount: seasons, episodeCount: status === 'upcoming' ? 0 : seasons * 6, episodeFileCount: seasons * 6 },
-  }));
-  // Harbor Lights: S2 E5, E6 missing; Planet Patrol: 3 missing; North Ridge: 1.
-  const eps = (sid: number) => {
+  const series = shows.map(([title, seasons, status, network], i) => {
+    const root = i % 3 === 1 ? '/data/tv-kids' : '/data/tv';
+    return {
+      id: i + 1, title, ...(mode === 'big' && i % 4 === 1 ? { sortTitle: radarrSort(title) } : {}), status, network,
+      monitored: i !== 8 && i !== 6, qualityProfileId: i % 2 ? 4 : 6, images: poster(i), // Tiny Inventors and Paper Boats: not watched
+      nextAiring: status === 'continuing' ? iso(t0 + (i + 1) * DAY + 19 * 3_600_000) : undefined,
+      previousAiring: status === 'continuing' && i % 2 === 0 ? iso(t0 + (i + 1) * DAY + 19 * 3_600_000 - 7 * DAY) : undefined, // every other one weekly
+      statistics: { seasonCount: seasons, episodeCount: status === 'upcoming' ? 0 : seasons * 6, episodeFileCount: seasons * 6 },
+      seasons: Array.from({ length: seasons }, (_, k) => ({ seasonNumber: k + 1, monitored: true })),
+      rootFolderPath: root, path: `${root}/${title}`, tags: i % 4 === 0 ? [1, 2] : i % 4 === 3 ? [2] : [],
+    };
+  });
+  // Harbor Lights: S2 E4, E5 missing; Planet Patrol: 3 missing; North Ridge: 1. Built once per show, then kept (the flags change).
+  type Ep = { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title: string; monitored: boolean; airDateUtc: string; hasFile: boolean };
+  const epStore = new Map<number, Ep[]>();
+  const eps = (sid: number): Ep[] => {
+    if (!epStore.has(sid)) epStore.set(sid, makeEps(sid));
+    return epStore.get(sid)!;
+  };
+  const makeEps = (sid: number): Ep[] => {
     const s = series[sid - 1];
-    const out = [];
+    if (!s) return [];
+    const out: Ep[] = [];
     for (let se = 1; se <= s.statistics.seasonCount; se++) for (let e = 1; e <= 6; e++) {
       const last = se === s.statistics.seasonCount;
       const future = last && e === 6 && s.status === 'continuing';
@@ -50,7 +68,8 @@ export function arrMock(mode: string, now: Date) {
     }
     return out;
   };
-  const missing = [1, 4, 8].flatMap((sid) => eps(sid).filter((e) => !e.hasFile && Date.parse(e.airDateUtc) <= t0))
+  // wanted/missing (monitored=true): monitored episodes, aired, no file, of a monitored series. The season flag doesn't count.
+  const missingNow = () => series.filter((s) => s.monitored).flatMap((s) => eps(s.id).filter((e) => e.monitored && !e.hasFile && Date.parse(e.airDateUtc) <= t0))
     .map((e) => ({ id: e.id, seriesId: e.seriesId, seasonNumber: e.seasonNumber, episodeNumber: e.episodeNumber, title: e.title, airDateUtc: e.airDateUtc }));
   const sQueue = [
     { id: 1, seriesId: 2, episodeId: 2049, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 360, timeleft: '00:12:10', series: { title: 'Backyard Rangers' }, episode: { seasonNumber: 4, episodeNumber: 9, title: 'The Big Dig' } },
@@ -63,6 +82,7 @@ export function arrMock(mode: string, now: Date) {
   ];
   if (mode === 'big') films.push(...bigTitles(115, 7).map((t, i): [string, number, boolean, boolean, string] => [t, 2000 + (i % 27), true, true, 'released']));
   const movies = films.map(([title, year, hasFile, isAvailable, status], i) => ({
+    rootFolderPath: i % 3 === 2 ? '/data/movies-kids' : '/data/movies', path: `${i % 3 === 2 ? '/data/movies-kids' : '/data/movies'}/${title} (${year})`, tags: i % 2 ? [1] : [],
     id: i + 1, title, ...(mode === 'big' && i % 3 === 0 ? { sortTitle: radarrSort(title) } : {}), year, hasFile, isAvailable, status, monitored: true, runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
   }));
   const mQueue = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' } }];
@@ -80,6 +100,7 @@ export function arrMock(mode: string, now: Date) {
     ...(tv ? v19.map((n) => `family_dash_sonarr_${n}`) : []),
     ...(mv ? v19.map((n) => `family_dash_radarr_${n}`) : []),
   );
+  if (!old) names.push(...(tv ? ['family_dash_sonarr_set_season', 'family_dash_sonarr_set_episodes'] : []), ...(mv ? ['family_dash_radarr_set_monitored'] : [])); // v0.22
   // Search results: invented titles across the ratings, one already in the library.
   const img = (n: number) => [{ coverType: 'poster', remoteUrl: `https://posters.example/${n}.svg` }];
   const sFound = [
@@ -131,7 +152,7 @@ export function arrMock(mode: string, now: Date) {
       case 'family_dash_sonarr_series': return ok(series);
       case 'family_dash_sonarr_episodes': return ok(eps(Number(data.series_id)));
       case 'family_dash_sonarr_queue': return ok({ page: 1, pageSize: 500, totalRecords: sQueue.length, records: sQueue });
-      case 'family_dash_sonarr_missing': return ok({ page: 1, pageSize: 500, totalRecords: missing.length, records: missing });
+      case 'family_dash_sonarr_missing': { const missing = missingNow(); return ok({ page: 1, pageSize: 500, totalRecords: missing.length, records: missing }); }
       case 'family_dash_sonarr_profiles': return ok([{ id: 4, name: 'HD-1080p' }, { id: 6, name: 'HD - 720p/1080p' }, { id: 7, name: 'Ultra-HD' }, { id: 8, name: 'SD' }]);
       case 'family_dash_radarr_movies': return ok(movies);
       case 'family_dash_radarr_queue': return ok({ page: 1, pageSize: 500, totalRecords: mQueue.length, records: mQueue });
@@ -147,22 +168,38 @@ export function arrMock(mode: string, now: Date) {
         if (!f || series.some((x) => x.title === f.title)) return { response: { status: 400, content: [{ errorMessage: 'This series has already been added' }], headers: {} } };
         const id = series.length + 1;
         series.push({ id, title: f.title, status: 'continuing', network: f.network, monitored: true, qualityProfileId: Number(data.profile_id), images: f.images,
-          nextAiring: undefined, statistics: { seasonCount: 1, episodeCount: 6, episodeFileCount: 0 } });
+          nextAiring: undefined, previousAiring: undefined, statistics: { seasonCount: 1, episodeCount: 6, episodeFileCount: 0 },
+          seasons: [{ seasonNumber: 1, monitored: true }], rootFolderPath: String(data.root), path: `${data.root}/${f.title}`, tags: (data.tags as number[] | undefined) ?? [] });
         return { response: { status: 201, content: { id, title: f.title }, headers: {} } };
       }
       case 'family_dash_radarr_add': {
         const f = mFound.find((x) => x.tmdbId === data.tmdb_id);
         if (!f || movies.some((x) => x.title === f.title)) return { response: { status: 400, content: [{ errorMessage: 'This movie has already been added' }], headers: {} } };
         const id = movies.length + 1;
-        movies.push({ id, title: f.title, year: f.year, hasFile: false, isAvailable: true, status: 'released', monitored: true, runtime: 90, certification: f.certification, qualityProfileId: Number(data.profile_id), images: f.images });
+        movies.push({ rootFolderPath: String(data.root), path: `${data.root}/${f.title}`, tags: (data.tags as number[] | undefined) ?? [], id, title: f.title, year: f.year, hasFile: false, isAvailable: true, status: 'released', monitored: true, runtime: 90, certification: f.certification, qualityProfileId: Number(data.profile_id), images: f.images });
         return { response: { status: 201, content: { id, title: f.title }, headers: {} } };
       }
       case 'family_dash_sonarr_set_profile': { const x = series.find((v) => v.id === data.series_id); if (x) x.qualityProfileId = Number(data.profile_id); return ok([x]); }
       case 'family_dash_radarr_set_profile': { const x = movies.find((v) => v.id === data.movie_id); if (x) x.qualityProfileId = Number(data.profile_id); return ok([x]); }
+      // v0.22 Watching, as Sonarr does it: the season flag alone, or the listed episodes alone; a movie's flag
+      case 'family_dash_sonarr_set_season': {
+        const x = series.find((v) => v.id === data.series_id);
+        const se = x?.seasons.find((v) => v.seasonNumber === data.season);
+        if (!x || !se || typeof data.monitored !== 'boolean') return { response: { status: 400, content: 'bad', headers: {} } };
+        se.monitored = data.monitored;
+        return { response: { status: 202, content: {}, headers: {} } };
+      }
+      case 'family_dash_sonarr_set_episodes': {
+        const ids = new Set(data.episode_ids as number[]);
+        const hit = series.flatMap((v) => eps(v.id)).filter((e) => ids.has(e.id));
+        hit.forEach((e) => { e.monitored = data.monitored === true; });
+        return { response: { status: 202, content: hit, headers: {} } };
+      }
+      case 'family_dash_radarr_set_monitored': { const x = movies.find((v) => v.id === data.movie_id); if (x) x.monitored = data.monitored === true; return ok([x]); }
       case 'family_dash_sonarr_episode_search': {
         // the first missing episode is found and starts downloading
         const id = (data.episode_ids as number[])[0];
-        const e = missing.find((m) => m.id === id);
+        const e = missingNow().find((m) => m.id === id);
         if (e && !sQueue.some((q) => q.episodeId === id)) sQueue.push({ id: 100 + id, seriesId: e.seriesId, episodeId: id, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 990, timeleft: '00:30:00', series: { title: series[e.seriesId - 1].title }, episode: { seasonNumber: e.seasonNumber!, episodeNumber: e.episodeNumber!, title: e.title } });
         return ok({ id: 1, name: 'EpisodeSearch', status: 'queued' });
       }
