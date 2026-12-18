@@ -1,0 +1,34 @@
+# Family dashboard: rules for Claude
+
+Public repo. Never commit house details: house.config.json, fixtures/, deploy/family_dash.yaml,
+real names, addresses, entity ids from the house, tokens. Plans and status live in the private
+hass-dash-ops repo, never here.
+
+## Commands
+- npm test (unit + docs checks), npm run build (450 KB max), npm run test:ui (needs npm run dev
+  and fixtures/), npm run shots
+- fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it.
+- Screenshots show the house. Save them in hass-dash-ops, never here or in a PR.
+- Harness: npm run dev, flags listed in README.md > Development
+
+## How work lands
+- One branch per release: build/vX.Y.Z from main. One PR per release.
+- Follow DEPLOY.md > Release checklist: version bump, CHANGELOG section (Changed / --arr line),
+  README and DEPLOY for every user-visible change.
+- Claude may tag through the GitHub API. Claude never signs. Only the PM signs.
+
+## Chat with the PM
+- Fewest words that keep it accurate. Lead with the point.
+- Bullets, grouped under short category labels.
+- Any question for the PM goes in a card: AskUserQuestion with options, never prose.
+- Chat only. .md files take whatever detail clarity needs.
+
+## Standards
+Read DESIGN.md and ENGINEERING.md in hass-dash-ops before you plan, build or review.
+Done means ENGINEERING.md > Definition of done.
+
+## Writing .md files
+- One term per concept, used the same way in every file (Round Lead, PM call, idea, round).
+- Short sentences, active voice.
+- Full detail where clarity needs it: the next session has only the file.
+- Steps are commands: "Run npm test", not "npm test should be run".
