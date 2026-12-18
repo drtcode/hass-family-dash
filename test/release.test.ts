@@ -121,3 +121,14 @@ test('release: times out after 10 minutes without assets', async () => {
   let t = 0;
   await assert.rejects(release({ ...h.opts, version: 'v0.13.0', yes: true, now: () => t, sleep: async (ms: number) => { t += ms; } }), /10 minutes/);
 });
+
+test('release: the soft docs prompt when code changed but neither README nor DEPLOY did', async () => {
+  // @ts-expect-error plain JS module
+  const { docsWarning } = await import('../scripts/release.mjs');
+  assert.equal(docsWarning(['src/panel.ts', 'CHANGELOG.md'], 'v0.20.0'), 'README.md and DEPLOY.md unchanged since v0.20.0.');
+  assert.ok(docsWarning(['deploy/family_dash_arr.yaml']));
+  assert.equal(docsWarning(['src/panel.ts', 'DEPLOY.md']), null);
+  assert.equal(docsWarning(['src/arr.ts', 'README.md']), null);
+  assert.equal(docsWarning(['CHANGELOG.md', 'package.json', 'test/arr.test.ts']), null);
+  assert.equal(docsWarning([]), null);
+});

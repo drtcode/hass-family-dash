@@ -34,6 +34,18 @@ export function checkFiles(version, pkgText, changelogText) {
   return out;
 }
 
+/** The CHANGELOG's positive "re-run --arr" line (never "No need to run"). */
+export const ARR_AGAIN = /Run the `?--arr`? installer line again|Run `install\.sh --arr` again/i;
+/** A release whose arr package changed must tell people to re-run the installer line; an unchanged one may say anything. */
+export const arrNoteOk = (section, changed) => !changed || ARR_AGAIN.test(section ?? '');
+
+/** The soft docs prompt: code or deploy files changed since the last release, but neither README.md nor DEPLOY.md. */
+export function docsWarning(files, prev = 'the last release') {
+  const code = files.some((f) => /^(src|deploy)\//.test(f));
+  const docs = files.some((f) => f === 'README.md' || f === 'DEPLOY.md');
+  return code && !docs ? `README.md and DEPLOY.md unchanged since ${prev}.` : null;
+}
+
 const cmp = (a, b) => { const x = VERSION_RE.exec(a), y = VERSION_RE.exec(b); for (let i = 1; i <= 3; i++) { const d = Number(x[i]) - Number(y[i]); if (d) return d; } return 0; };
 
 /** The newest tag below `version`, for "what's in this release". */
@@ -116,6 +128,14 @@ export async function release(o) {
   log(`\n${version}  (${tagged ? `already tagged at ${tagged.slice(0, 7)}` : `will tag main ${main.slice(0, 7)}`})\n`);
   log(changelogSection(show('CHANGELOG.md'), version));
   log(`\nCommits since ${prev ?? 'the start'}:\n${commits || '(none)'}\n`);
+  // The docs rule (DEPLOY §4 → Release checklist): a soft prompt; npm test holds the hard checks.
+  let changed = [];
+  if (prev) { try { changed = run('git', ['diff', '--name-only', `${prev}..${commit}`]).split('\n').filter(Boolean); } catch { /* no diff: no prompt */ } }
+  const docs = docsWarning(changed, prev ?? undefined);
+  if (docs) {
+    if (dryRun || yes || !o.confirm) log(`Warning: ${docs}`);
+    else if (!(await o.confirm(`${docs} Docs not needed? (y/N) `))) { log('Stopped. Nothing changed.'); return { stopped: true }; }
+  }
   if (dryRun) { log('Dry run: all checks passed. Nothing tagged, pushed or signed.'); return { dryRun: true, commit, tagged: !!tagged }; }
   if (!yes) {
     if (!o.confirm) throw new Error('Not in a terminal: add --yes to release without the question.');

@@ -1,9 +1,14 @@
 // Writes deploy/family_dash_arr.yaml: the fixed Sonarr/Radarr rest_commands (TV & Movies, DEPLOY.md §3b).
 // One list below; every call also gets an `_insecure` twin (verify_ssl: false) for self-signed HTTPS.
 // `node scripts/arr-package.mjs` rewrites the file; `--check` fails when it's out of date (npm test runs that).
-import { readFileSync, writeFileSync } from 'node:fs';
+// It also keeps deploy/arr.hash: one `vX.Y.Z <hash>` line per package version whose YAML changed (sha256, first 12 hex).
+// test/docs.test.ts reads it: a changed package needs "Run the `--arr` installer line again" in the CHANGELOG.
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const OUT = new URL('../deploy/family_dash_arr.yaml', import.meta.url);
+const HASHES = new URL('../deploy/arr.hash', import.meta.url);
+const PKG = new URL('../package.json', import.meta.url);
 const ADDR = `'^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$'`;
 const url = (app, path) => `"{% set u = states('input_text.family_dash_${app}_url') | trim | regex_replace('/+$', '') %}{{ u if u is match(${ADDR}) else 'invalid:' }}${path}"`;
 
@@ -85,6 +90,18 @@ rest_command:
 `;
 
 const text = HEAD + [...CALLS.map((c) => block(c, false)), ...CALLS.map((c) => block(c, true))].join('\n') + '\n';
+const hash = createHash('sha256').update(text).digest('hex').slice(0, 12);
+const lines = existsSync(HASHES) ? readFileSync(HASHES, 'utf8').split('\n').filter((l) => /^v\d+\.\d+\.\d+ [0-9a-f]{12}$/.test(l)) : [];
+const last = lines.at(-1)?.split(' ');
 if (process.argv.includes('--check')) {
   if (readFileSync(OUT, 'utf8') !== text) { console.error('deploy/family_dash_arr.yaml is out of date: run node scripts/arr-package.mjs'); process.exit(1); }
-} else writeFileSync(OUT, text);
+  if (last?.[1] !== hash) { console.error('deploy/arr.hash is out of date: run node scripts/arr-package.mjs (after bumping package.json)'); process.exit(1); }
+} else {
+  writeFileSync(OUT, text);
+  if (last?.[1] !== hash) {
+    // A new package for this version (replacing this version's earlier line, if it changed twice before release).
+    const v = `v${JSON.parse(readFileSync(PKG, 'utf8')).version}`;
+    const keep = lines.filter((l) => !l.startsWith(`${v} `));
+    writeFileSync(HASHES, [...keep, `${v} ${hash}`].join('\n') + '\n');
+  }
+}
