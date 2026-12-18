@@ -1,8 +1,8 @@
 node_modules/
 dist/
 shots/
-# Real data from the house stays out of git
-fixtures/*.json
+# Real data from the house stays out of git (copied in from the private hass-dash-ops repo)
+fixtures/
 security/out/
 security/*.log
 install/
@@ -19,3 +19,10 @@ security/
 install/
 family-dash-install.zip
 UPDATE_PLAN.md
+# State files of the private hass-dash-ops repo, if a session writes one here by mistake
+STATUS.md
+IDEAS.md
+NEEDS-PM.md
+DECISIONS.md
+rounds/
+research/
