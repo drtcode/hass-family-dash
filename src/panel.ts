@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiPowerSleep, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh, mdiClose,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -33,10 +33,11 @@ import { LiveStream } from './camera-stream';
 import {
   ArrError, isDown, listOf, nextHealth, type ArrHealth,
   folderFor, namedTags, personKey, TAG_CMD, type Tag,
-  ADD_CMDS, addData, appOf, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, MONITORS, profileFor, qualityOf, WHENS,
-  chipTags, defaultTier, preselected, QUALITY_LABEL, tagsToSend, tiersFor, type ArrAppCfg,
-  type FoundVM, type Monitor, type Quality, type RootFolder, type When,
+  ADD_CMDS, addData, addDefaults, addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, MONITORS, profileFor, qualityOf, WHENS,
+  chipTags, defaultTier, QUALITY_LABEL, tagsToSend, tiersFor, type ArrAppCfg,
+  type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
   ARR, ARR_URL, ARR_INSECURE, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
+  AZ, bucket, filterShows, letters, type SortMode,
   type ArrApp, type ArrTab, type Episode, type Missing, type Movie, type Profile, type QueueItem, type Series, type ShowVM,
 } from './arr';
 import { styles } from './styles';
@@ -211,12 +212,18 @@ export class FamilyDashPanel extends LitElement {
   private swipeN = 0;
   private swipes = new SwipeNav(this, {
     blocked: (e) => this.sleeping || this.artOn || !!this.sheet
-      || swipeBlocked(e.composedPath(), (el) => el.matches('nav.rail, dash-modal, .tile.light:not([disabled])')),
+      || swipeBlocked(e.composedPath(), (el) => el.matches('nav.rail, dash-modal, .tile.light:not([disabled]), .azstrip')),
     fire: (dir) => this.swipeSection(dir),
   });
   /** Media's tabs: what's playing, and TV and Movies when Sonarr and Radarr are set up (deploy/family_dash_*arr.yaml). */
   @state() private mediaTab: 'play' | ArrTab = 'play';
   @state() private missOnly = false;
+  /** The library's search and order, per tab, for this session only (v0.21). */
+  @state() private arrQ: Record<ArrTab, string> = { tv: '', mv: '' };
+  @state() private arrSort: Record<ArrTab, SortMode> = { tv: 'todo', mv: 'todo' };
+  /** The A–Z strip under a finger: the letter in the bubble and where the finger is. */
+  @state() private azAt: { letter: string; y: number; x: number } | null = null;
+  private azDrag?: { id: number; moved: boolean; tab: ArrTab };
   @state() private arr: { series?: Series[]; missing?: Missing[]; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string } = {};
   @state() private arrAll: 'idle' | 'searching' = 'idle';
   /** The open show's episodes and its search: searching, found N, or still looking. */
@@ -231,6 +238,8 @@ export class FamilyDashPanel extends LitElement {
   @state() private arrAdded: Record<string, { state: 'adding' | 'added' | 'err'; msg?: string }> = {};
   @state() private arrAddOpt: { monitor: Monitor; when: When; quality: Quality | null; person: string | null; tags: Partial<Record<ArrTab, number[]>> } =
     { monitor: 'firstSeason', when: 'released', quality: null, person: null, tags: {} };
+  /** Add's popover: the result it's for, its picks, and the button it came from (focus goes back there). */
+  @state() private arrPop: { tab: ArrTab; f: FoundVM; opt: AddOpt; btn: HTMLElement } | null = null;
   /** The show sheet's HD/4K change. */
   @state() private arrQual: { key: string; busy: boolean; msg: string } | null = null;
   /** After a grown-up's PIN: carry on with what was tapped (add, find, quality). */
@@ -258,6 +267,8 @@ export class FamilyDashPanel extends LitElement {
     this.ro.observe(this);
     this.addEventListener('pointerdown', this.onActivity, { capture: true });
     this.addEventListener('keydown', this.onActivity, { capture: true });
+    this.addEventListener('keydown', this.onPopKey, { capture: true });
+    window.addEventListener('resize', this.onResize);
     this.addEventListener('pointerup', this.onWakeUp, { capture: true });
     this.addEventListener('pointercancel', this.onWakeCancel, { capture: true });
     this.swipes.attach();
@@ -297,6 +308,7 @@ export class FamilyDashPanel extends LitElement {
   }
 
   disconnectedCallback() {
+    window.removeEventListener('resize', this.onResize);
     super.disconnectedCallback();
     this.ro.disconnect();
     this.colRo.disconnect();
@@ -320,6 +332,7 @@ export class FamilyDashPanel extends LitElement {
   protected updated() {
     // One stream at most, and only while its sheet is open: closing, changing view, night and idle all end it.
     if (this.camStream && this.sheet?.kind !== 'camera') this.stopCam();
+    if (this.arrPop) this.showPop();
     this.fitNow();
     if (this.artOn) this.ensureArt();
   }
@@ -677,6 +690,7 @@ export class FamilyDashPanel extends LitElement {
     const frozen = (window as any).__DASH_NOW__ as string | undefined;
     this.now = frozen ? new Date(frozen) : new Date();
     this.lastTouch = this.now.getTime(); // same clock as `now`
+    if (this.adultBy !== null && !this.adultActive) this.lock(); // idle ended it; the next touch doesn't bring it back
     this.lastReal = Date.now();
     this.sleepNow = false;
     this.artBump = 0;
@@ -1781,7 +1795,7 @@ export class FamilyDashPanel extends LitElement {
         label = r.name; body = this.renderRoom(r, true); break;
       }
     }
-    return html`<dash-modal open ?wide=${s.kind === 'camera'} label=${label} @close=${this.closeSheet}>${body}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => this.closePop(false)}>${body}</dash-modal>`;
   }
 
   // ---------- the ⚙ sheet ----------
@@ -2559,8 +2573,11 @@ export class FamilyDashPanel extends LitElement {
     ]);
   }
 
-  private openArrAdd(tab: ArrTab, e?: Event) {
+  /** The Add sheet. Opened fresh (the Media button) it forgets the last picks; `resume` (back from the PIN pad) keeps them. */
+  private openArrAdd(tab: ArrTab, e?: Event, resume = false) {
     if (this.arrFound?.tab !== tab) { this.arrFound = null; this.arrAddQ = ''; }
+    if (!resume) this.arrAddOpt = { monitor: 'firstSeason', when: 'released', quality: null, person: null, tags: {} };
+    this.arrPop = null;
     this.openSheet({ kind: 'arradd', tab }, e);
     this.loadArrMeta(appOf(tab));
   }
@@ -2568,23 +2585,12 @@ export class FamilyDashPanel extends LitElement {
   private async arrLookup(tab: ArrTab) {
     const term = this.arrAddQ.trim().slice(0, 100);
     if (!term) return;
+    this.closePop(false);
     this.arrFound = { tab, list: this.arrFound?.tab === tab ? this.arrFound.list : null, busy: true, err: '' };
     try {
       const r = await arrCall(this.hass!, ADD_CMDS[appOf(tab)].lookup, { term });
       this.arrFound = { tab, list: foundVMs(tab, records(r)), busy: false, err: '' };
     } catch (e) { this.arrFound = { tab, list: null, busy: false, err: arrMessage(appOf(tab), e) }; }
-  }
-
-  /** SD, HD or 4K for the next add: the sheet's pick if this app offers it, else the house default, else the nearest it offers. */
-  private arrQuality(app: ArrApp): Quality {
-    const cfg = config.arr?.[app];
-    const pick = this.kidSafe ? null : this.arrAddOpt.quality;
-    return pick && tiersFor(cfg).includes(pick) ? pick : defaultTier(config.arr?.quality, cfg);
-  }
-
-  /** The ticked tag chips for this tab: the sheet's picks, else the Pre-selected tags. */
-  private arrTicked(tab: ArrTab): number[] {
-    return this.arrAddOpt.tags[tab] ?? preselected(namedTags(config.arr?.[appOf(tab)], this.arrTags[appOf(tab)]));
   }
 
   /** The app's settings with HD's first-profile fallback filled in (to tell which tier an item is on). */
@@ -2594,7 +2600,7 @@ export class FamilyDashPanel extends LitElement {
     return cfg?.hd || !first ? cfg : { ...cfg, hd: first };
   }
 
-  private async arrAddOne(tab: ArrTab, f: FoundVM) {
+  private async arrAddOne(tab: ArrTab, f: FoundVM, opt: AddOpt) {
     const h = this.hass!;
     const app = appOf(tab);
     this.arrAdded = { ...this.arrAdded, [f.key]: { state: 'adding' } };
@@ -2602,10 +2608,10 @@ export class FamilyDashPanel extends LitElement {
     const cfg = config.arr?.[app];
     try {
       const data = addData(tab, f, {
-        profile: profileFor(this.arrQuality(app), cfg, this.arrProfiles[app]),
-        root: folderFor(cfg, this.arrPerson, this.arrRoots[app]),
-        monitor: this.arrAddOpt.monitor, when: this.arrAddOpt.when,
-        tags: tagsToSend(namedTags(cfg, this.arrTags[app]), this.arrTicked(tab)),
+        profile: profileFor(opt.quality, cfg, this.arrProfiles[app]),
+        root: folderFor(cfg, opt.person, this.arrRoots[app]),
+        monitor: opt.monitor, when: opt.when,
+        tags: tagsToSend(namedTags(cfg, this.arrTags[app]), opt.tags),
       });
       await arrCall(h, ADD_CMDS[app].add, data);
       this.arrAdded = { ...this.arrAdded, [f.key]: { state: 'added' } };
@@ -2632,10 +2638,10 @@ export class FamilyDashPanel extends LitElement {
   }
 
   /** SD | HD | 4K, only the tiers given; one tier is just its label. */
-  private qualSeg(tiers: Quality[], cur: Quality | null, pick: (q: Quality, e: Event) => void, busy = false): TemplateResult {
+  private qualSeg(tiers: Quality[], cur: Quality | null, pick: (q: Quality, e: Event) => void, busy = false, lock: (q: Quality) => boolean = () => this.kidSafe): TemplateResult {
     if (tiers.length < 2) return html`<span class="qone" aria-label="Quality">${QUALITY_LABEL[tiers[0] ?? 'hd']}</span>`;
     return html`<div class="seg qual" role="group" aria-label="Quality">${tiers.map((v) => html`<button class=${`q${v}`}
-      aria-pressed=${cur === v ? 'true' : 'false'} ?disabled=${busy} @click=${(e: Event) => { if (v !== cur) pick(v, e); }}>${this.kidSafe ? icon(mdiLockOutline) : nothing}${QUALITY_LABEL[v]}</button>`)}</div>`;
+      aria-pressed=${cur === v ? 'true' : 'false'} ?disabled=${busy} @click=${(e: Event) => { if (v !== cur) pick(v, e); }}>${lock(v) ? icon(mdiLockOutline) : nothing}${QUALITY_LABEL[v]}</button>`)}</div>`;
   }
 
   /** Family (the shared folder, key '') and then each person on Now: the rows of the Folders table and the Add sheet's person bar. */
@@ -2648,49 +2654,24 @@ export class FamilyDashPanel extends LitElement {
     return html`<span class="av wav" aria-hidden="true" style="background-color:${w.color};${w.picture ? `background-image:url('${w.picture}')` : ''}">${w.key ? (w.picture ? '' : w.initial) : icon(mdiHomeOutline)}</span>`;
   }
 
-  /** Who the next add is for: the pick on the sheet, else the default from Settings, else Family (''). Only a person on the list. */
-  private get arrPerson(): string {
-    const keys = people(this.hass!).map(personKey);
-    const want = this.arrAddOpt.person ?? config.arr?.person ?? '';
-    return keys.includes(want) ? want : '';
+  /** Who an add is for when nothing was picked yet: the default from Settings if on the list, else Family (''). */
+  private arrDefaultPerson(): string {
+    const want = config.arr?.person ?? '';
+    return people(this.hass!).map(personKey).includes(want) ? want : '';
   }
 
   private sheetArrAdd(tab: ArrTab): TemplateResult {
-    const app = appOf(tab);
     const f = this.arrFound?.tab === tab ? this.arrFound : null;
-    const opt = this.arrAddOpt;
-    const relock = (then: () => void) => (pinned: boolean) => { if (pinned) this.openArrAdd(tab); then(); };
     return html`<div class="addsheet">
       <form class="addsearch" role="search" @submit=${(e: Event) => { e.preventDefault(); this.arrLookup(tab); }}>
         <input class="arrq" type="search" enterkeyhint="search" maxlength="100" aria-label=${tab === 'tv' ? 'Find a show' : 'Find a movie'}
           placeholder=${tab === 'tv' ? 'Find a show' : 'Find a movie'} .value=${this.arrAddQ} @input=${(e: Event) => { this.arrAddQ = (e.target as HTMLInputElement).value; }}>
         <button class="sbtn" type="submit" ?disabled=${!!f?.busy || !this.arrAddQ.trim()}>${icon(mdiMagnify)}Search</button>
       </form>
-      <div class="addopts">
-        <div class="addrow">
-        ${tab === 'tv'
-          ? html`<div class="seg" role="group" aria-label="Which episodes">${MONITORS.map(([v, l]) => html`<button aria-pressed=${opt.monitor === v ? 'true' : 'false'} @click=${() => { this.arrAddOpt = { ...opt, monitor: v }; }}>${l}</button>`)}</div>`
-          : html`<div class="seg" role="group" aria-label="When">${WHENS.map(([v, l]) => html`<button aria-pressed=${opt.when === v ? 'true' : 'false'} @click=${() => { this.arrAddOpt = { ...opt, when: v }; }}>${l}</button>`)}</div>`}
-        ${this.qualSeg(tiersFor(config.arr?.[app]), this.arrQuality(app), (q, e) => this.gate(true, relock(() => { this.arrAddOpt = { ...this.arrAddOpt, quality: q }; }), e))}
-        </div>
-        <div class="addrow">
-        ${(() => {
-          const who = this.whoList();
-          return who.length > 1 ? html`<div class="who" role="group" aria-labelledby="wholbl"><span id="wholbl" class="wholbl">For</span>${who.map((w) => html`<button class=${w.key ? 'wbtn' : 'wbtn fam'} aria-label=${w.key ? w.name : 'Family (shared)'} title=${w.name}
-            aria-pressed=${this.arrPerson === w.key ? 'true' : 'false'} @click=${() => { this.arrAddOpt = { ...this.arrAddOpt, person: w.key }; }}>${this.whoAv(w)}${w.key ? nothing : w.name}</button>`)}</div>` : nothing;
-        })()}
-        ${(() => {
-          const named = chipTags(namedTags(config.arr?.[app], this.arrTags[app]));
-          const on = new Set(this.arrTicked(tab));
-          return named.length ? html`<div class="tagchips" role="group" aria-label="Tags">${named.map((t) => html`<button class="tagchip" aria-pressed=${on.has(t.id) ? 'true' : 'false'}
-            @click=${() => { const next = new Set(on); if (next.has(t.id)) next.delete(t.id); else next.add(t.id); this.arrAddOpt = { ...this.arrAddOpt, tags: { ...this.arrAddOpt.tags, [tab]: [...next] } }; }}>
-            ${on.has(t.id) ? icon(mdiCheck) : nothing}${t.name}</button>`)}</div>` : nothing;
-        })()}
-        </div>
-      </div>
       ${f?.err ? html`<p class="note" role="status">${f.err}</p>` : nothing}
       ${f?.busy && !f.list ? html`<p class="muted">Searching…</p>` : f?.list && !f.list.length ? html`<p class="muted">Nothing found. Try fewer words.</p>` : nothing}
       <div class="found">${(f?.list ?? []).map((x) => this.foundRow(tab, x))}</div>
+      ${this.arrPop?.tab === tab ? this.addPop(this.arrPop) : nothing}
     </div>`;
   }
 
@@ -2699,8 +2680,8 @@ export class FamilyDashPanel extends LitElement {
     const locked = this.kidSafe && !kidsMayAdd(x.cert, config.kids);
     const act = x.inLib ? html`<span class="tag">In library</span>`
       : a?.state === 'added' ? html`<span class="tag added">Added ✓</span>`
-      : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding'}
-          @click=${(e: Event) => this.gate(locked, (pinned) => { if (pinned) this.openArrAdd(tab); this.arrAddOne(tab, x); }, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>`;
+      : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding'} aria-haspopup="dialog"
+          @click=${(e: Event) => this.openArrPop(tab, x, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>`;
     return html`<div class="frow">
       <span class="pimg tiny">${this.posterImg(x)}</span>
       <div class="ftxt"><b>${x.title}</b><small class="muted">${[x.year, x.sub].filter(Boolean).join(' · ')}</small>
@@ -2708,6 +2689,110 @@ export class FamilyDashPanel extends LitElement {
       <span class="rating ${x.cert ? '' : 'nr'}">${x.cert || 'Unrated'}</span>
       ${act}
     </div>`;
+  }
+
+  // ---------- Add's popover (v0.21): the choices for one result, anchored to its Add ----------
+
+  /** Esc closes only Add's popover (the sheet stays): handled before the dialog sees it. */
+  private onPopKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !this.arrPop) return;
+    e.preventDefault(); e.stopPropagation();
+    this.closePop(true);
+  };
+  private onResize = () => this.closePop(false);
+
+  private openArrPop(tab: ArrTab, f: FoundVM, e: Event) {
+    const app = appOf(tab);
+    const cfg = config.arr?.[app];
+    const m = this.arrAddOpt;
+    const opt = addDefaults(cfg, namedTags(cfg, this.arrTags[app]), { person: this.arrDefaultPerson(), quality: config.arr?.quality },
+      people(this.hass!).map(personKey), { person: m.person, monitor: m.monitor, when: m.when, quality: m.quality, tags: m.tags[tab] });
+    this.arrPop = { tab, f, opt, btn: e.currentTarget as HTMLElement };
+  }
+
+  /** Close the popover (Cancel, a tap outside, Esc, a scroll). Cancel never changes what's remembered. */
+  private closePop(refocus = true) {
+    const pop = this.arrPop;
+    if (!pop) return;
+    for (const el of this.renderRoot.querySelectorAll<HTMLElement>('.addpop, .popcatch')) if (el.matches(':popover-open')) el.hidePopover();
+    this.arrPop = null;
+    const modal = this.renderRoot.querySelector('dash-modal');
+    if (modal) modal.holdCancel = false;
+    if (refocus && pop.btn.isConnected) requestAnimationFrame(() => pop.btn.focus());
+  }
+
+  /** Into the top layer (above the sheet): the catcher first (it takes the tap outside), then the popover, placed by its button. */
+  private showPop() {
+    const pop = this.renderRoot.querySelector<HTMLElement>('#addpop');
+    const catcher = this.renderRoot.querySelector<HTMLElement>('.popcatch');
+    if (!pop || !catcher || pop.matches(':popover-open')) return;
+    catcher.showPopover();
+    pop.showPopover();
+    const modal = this.renderRoot.querySelector('dash-modal');
+    if (modal) modal.holdCancel = true;
+    this.placePop();
+    pop.querySelector<HTMLElement>('button')?.focus();
+  }
+
+  /** Tablet: below its button, right edges lined up; above it when there's no room; beside it when neither fits; 8 px from every edge. The phone: a bottom sheet (CSS). */
+  private placePop() {
+    const pop = this.renderRoot.querySelector<HTMLElement>('#addpop');
+    const btn = this.arrPop?.btn;
+    if (!pop || !btn) return;
+    if (matchMedia('(max-width: 760px)').matches) { pop.style.top = pop.style.left = ''; return; }
+    const r = btn.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    const clampX = (x: number) => Math.max(8, Math.min(innerWidth - 8 - w, x));
+    const clampY = (y: number) => Math.max(8, Math.min(innerHeight - 8 - h, y));
+    let top: number, left: number;
+    if (r.bottom + 8 + h <= innerHeight - 8) { top = r.bottom + 8; left = clampX(r.right - w); }
+    else if (r.top - 8 - h >= 8) { top = r.top - 8 - h; left = clampX(r.right - w); }
+    else { // no room above or below (a short screen): beside it, so the button stays in sight
+      top = clampY(r.top + r.height / 2 - h / 2);
+      left = r.left - 8 - w >= 8 ? r.left - 8 - w : clampX(r.right + 8);
+    }
+    pop.style.top = `${top}px`;
+    pop.style.left = `${left}px`;
+  }
+
+  /** Add in the popover: the lock is worked out now (adult mode may have ended), the picks are remembered, the popover goes, then the gate. */
+  private popAdd(e: Event) {
+    const pop = this.arrPop;
+    if (!pop) return;
+    const { tab, f, opt } = pop;
+    const cfg = config.arr?.[appOf(tab)];
+    const locked = addNeedsPin({ kidSafe: this.kidSafe, cert: f.cert, kids: config.kids, quality: opt.quality, dflt: defaultTier(config.arr?.quality, cfg) });
+    this.arrAddOpt = { monitor: opt.monitor, when: opt.when, quality: opt.quality, person: opt.person, tags: { ...this.arrAddOpt.tags, [tab]: opt.tags } };
+    this.closePop(false);
+    this.gate(locked, (pinned) => { if (pinned) this.openArrAdd(tab, undefined, true); this.arrAddOne(tab, f, opt); }, e);
+  }
+
+  private addPop(pop: NonNullable<FamilyDashPanel['arrPop']>): TemplateResult {
+    const { tab, f, opt } = pop;
+    const app = appOf(tab);
+    const cfg = config.arr?.[app];
+    const dflt = defaultTier(config.arr?.quality, cfg);
+    const set = (o: Partial<AddOpt>) => { if (this.arrPop) this.arrPop = { ...this.arrPop, opt: { ...this.arrPop.opt, ...o } }; };
+    const locked = addNeedsPin({ kidSafe: this.kidSafe, cert: f.cert, kids: config.kids, quality: opt.quality, dflt });
+    const who = this.whoList();
+    const named = chipTags(namedTags(cfg, this.arrTags[app]));
+    const on = new Set(opt.tags);
+    return html`<div class="popcatch" popover="manual" aria-hidden="true" @click=${() => this.closePop(true)}></div>
+      <div id="addpop" class="addpop" popover="manual" role="dialog" aria-label=${`Add ${f.title}`}>
+        <div class="pophead"><b>${f.title}</b><small class="muted">${[f.year, f.cert || 'Unrated'].filter(Boolean).join(' · ')}</small></div>
+        ${who.length > 1 ? html`<div class="who" role="group" aria-labelledby="wholbl"><span id="wholbl" class="wholbl">For</span>${who.map((w) => html`<button class=${w.key ? 'wbtn' : 'wbtn fam'} aria-label=${w.key ? w.name : 'Family (shared)'} title=${w.name}
+          aria-pressed=${opt.person === w.key ? 'true' : 'false'} @click=${() => set({ person: w.key })}>${this.whoAv(w)}${w.key ? nothing : w.name}</button>`)}</div>` : nothing}
+        ${tab === 'tv'
+          ? html`<div class="seg" role="group" aria-label="Which episodes">${MONITORS.map(([v, l]) => html`<button aria-pressed=${opt.monitor === v ? 'true' : 'false'} @click=${() => set({ monitor: v })}>${l}</button>`)}</div>`
+          : html`<div class="seg" role="group" aria-label="When">${WHENS.map(([v, l]) => html`<button aria-pressed=${opt.when === v ? 'true' : 'false'} @click=${() => set({ when: v })}>${l}</button>`)}</div>`}
+        ${this.qualSeg(tiersFor(cfg), opt.quality, (q) => set({ quality: q }), false, (q) => this.kidSafe && q !== dflt)}
+        ${named.length ? html`<div class="tagchips" role="group" aria-label="Tags">${named.map((t) => html`<button class="tagchip" aria-pressed=${on.has(t.id) ? 'true' : 'false'}
+          @click=${() => set({ tags: on.has(t.id) ? opt.tags.filter((x) => x !== t.id) : [...opt.tags, t.id] })}>${on.has(t.id) ? icon(mdiCheck) : nothing}${t.name}</button>`)}</div>` : nothing}
+        <div class="popfoot">
+          <button class="popcancel" @click=${() => this.closePop(true)}>Cancel</button>
+          <button class="popadd ${locked ? 'locked' : ''}" @click=${(e: Event) => this.popAdd(e)}>${locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>
+        </div>
+      </div>`;
   }
 
   private posterImg(vm: { mono: string; poster: string }): TemplateResult {
@@ -2729,21 +2814,47 @@ export class FamilyDashPanel extends LitElement {
       return html`<div class="card empty arrdown arrerr" role="status">${icon(mdiTelevisionOff)}<b>${hl.msg}</b>
         <span>We’ll keep trying while Media is open.${isDown(hl) ? ` Since ${atTime(hl.since, this.hass!.config.time_zone)}.` : ''}</span>${retry}</div>`;
     }
-    const list = sortShows(this.arrVMs(tab), this.missOnly);
+    const all = this.arrVMs(tab);
+    const mode = this.arrSort[tab];
+    const term = this.arrQ[tab];
+    const list = filterShows(sortShows(all, this.missOnly, mode), term);
+    const strip = all.length >= 20;
     const q = queueVMs(a.sQueue ?? [], a.mQueue ?? []);
     const waiting = q.filter((x) => x.waiting).length;
     const miss = this.arrMissing;
+    const seen = new Set<string>();
+    const empty = term.trim()
+      ? html`<div class="empty"><b>${this.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing matches “${term.trim()}”`}</b>
+          <button class="sbtn libclear" @click=${() => this.libClear(tab)}>Clear</button></div>`
+      : html`<div class="empty"><b>${this.missOnly ? 'Nothing missing' : 'Nothing here yet'}</b><span>${this.missOnly ? 'Everything is here.' : ''}</span></div>`;
     return html`${isDown(hl) ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span><b>${hl!.msg}.</b> Showing what was here at ${atTime(hl!.okAt, this.hass!.config.time_zone)}.</span>${retry}</div>` : nothing}
-      <div class="lib">
+      <div class="lib ${strip ? 'az' : ''}">
+        <div class="libbar">
+          <div class="libfind">${icon(mdiMagnify)}
+            <input class="libq" type="search" enterkeyhint="search" maxlength="100" placeholder=${tab === 'tv' ? 'Find in TV' : 'Find in Movies'}
+              aria-label=${tab === 'tv' ? 'Find in TV' : 'Find in Movies'} .value=${term}
+              @input=${(e: Event) => { this.arrQ = { ...this.arrQ, [tab]: (e.target as HTMLInputElement).value }; }}
+              @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}>
+            ${term ? html`<button class="libx" aria-label="Clear" @click=${() => this.libClear(tab)}>${icon(mdiClose)}</button>` : nothing}
+          </div>
+          <div class="seg libsort" role="group" aria-label="Order">
+            ${([['todo', 'To do first'], ['az', 'A–Z']] as Array<[SortMode, string]>).map(([m, l]) => html`<button aria-pressed=${mode === m ? 'true' : 'false'}
+              @click=${() => { this.arrSort = { ...this.arrSort, [tab]: m }; }}>${l}</button>`)}
+          </div>
+          <button class="missonly" aria-pressed=${this.missOnly ? 'true' : 'false'} @click=${() => { this.missOnly = !this.missOnly; }}>Missing only</button>
+        </div>
         <section class="posters" aria-label="Library">
-          ${!loaded ? html`<p class="muted">Loading…</p>` : !list.length ? html`<div class="empty"><b>${this.missOnly ? 'Nothing missing' : 'Nothing here yet'}</b><span>${this.missOnly ? 'Everything is here.' : ''}</span></div>` : nothing}
+          ${!loaded ? html`<p class="muted">Loading…</p>` : !list.length ? empty : nothing}
           ${list.map((vm) => {
             const c = chipOf(vm, this.arrAll === 'searching' || (this.arrShow?.key === `${vm.kind}${vm.id}` && this.arrShow.state === 'searching'));
-            return html`<button class="poster" aria-label=${`${vm.title}: ${c.label}`} @click=${(e: Event) => this.openShow(vm, e)}>
+            const b = bucket(vm.key);
+            const first = mode === 'az' && !seen.has(b) && !!seen.add(b);
+            return html`<button class="poster" data-az=${first ? b : nothing} aria-label=${`${vm.title}: ${c.label}`} @click=${(e: Event) => this.openShow(vm, e)}>
               <span class="pimg">${this.posterImg(vm)}<span class="pchip ${c.kind}"><i aria-hidden="true"></i>${c.label}</span></span>
               <b>${vm.title}</b><small>${vm.sub}</small></button>`;
           })}
         </section>
+        ${strip ? this.azStrip(tab, letters(list)) : nothing}
         <aside class="libside">
           <section class="card dlq" aria-labelledby="dlq">
             <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${q.length ? `${q.length - waiting} active${waiting ? ` · ${waiting} waiting` : ''}` : ''}</span></div>
@@ -2759,6 +2870,79 @@ export class FamilyDashPanel extends LitElement {
           </section>
         </aside>
       </div>`;
+  }
+
+  private libClear(tab: ArrTab) {
+    this.arrQ = { ...this.arrQ, [tab]: '' };
+    this.updateComplete.then(() => (this.renderRoot.querySelector('.libq') as HTMLInputElement | null)?.focus());
+  }
+
+  /**
+   * The A–Z strip beside the posters (a library of 20 or more). Buttons for the keyboard and screen readers; a finger
+   * anywhere on the column picks by height: a big bubble shows the letter, a drag jumps as it changes, a tap on lift.
+   */
+  private azStrip(tab: ArrTab, have: string[]): TemplateResult {
+    const on = new Set(have);
+    const at = this.azAt;
+    return html`<nav class="azstrip" aria-label="Jump to letter"
+        @pointerdown=${(e: PointerEvent) => this.azDown(tab, e)} @pointermove=${(e: PointerEvent) => this.azMove(e)}
+        @pointerup=${(e: PointerEvent) => this.azUp(e)} @pointercancel=${() => { this.azDrag = undefined; this.azAt = null; }}>
+        ${AZ.map((l) => html`<button aria-label=${`Jump to ${l === '#' ? 'numbers' : l.toUpperCase()}`} aria-disabled=${on.has(l) ? 'false' : 'true'} tabindex="0"
+          @click=${(e: MouseEvent) => { if (!e.detail) this.azJump(tab, l); }}>${l === '#' ? '#' : l.toUpperCase()}</button>`)}
+      </nav>
+      ${at ? html`<div class="azbubble" aria-hidden="true" style=${`top:${at.y}px;left:${at.x}px`}>${at.letter === '#' ? '#' : at.letter.toUpperCase()}</div>` : nothing}`;
+  }
+
+  /** The letter under a finger at `y` on the strip: that one if it has titles, else the next one that has, else the one before. */
+  private azPick(nav: HTMLElement, y: number): string | null {
+    const r = nav.getBoundingClientRect();
+    const i = Math.max(0, Math.min(AZ.length - 1, Math.floor(((y - r.top) / Math.max(1, r.height)) * AZ.length)));
+    const btns = [...nav.querySelectorAll('button')];
+    const ok = (k: number) => btns[k]?.getAttribute('aria-disabled') !== 'true';
+    for (let k = i; k < AZ.length; k++) if (ok(k)) return AZ[k];
+    for (let k = i - 1; k >= 0; k--) if (ok(k)) return AZ[k];
+    return null;
+  }
+
+  private azBubble(nav: HTMLElement, letter: string, y: number) {
+    const r = nav.getBoundingClientRect();
+    this.azAt = { letter, y: Math.max(8, Math.min(innerHeight - 104, y - 48)), x: Math.max(8, r.left - 112) };
+  }
+
+  private azDown(tab: ArrTab, e: PointerEvent) {
+    const nav = e.currentTarget as HTMLElement;
+    e.preventDefault();
+    nav.setPointerCapture?.(e.pointerId);
+    const l = this.azPick(nav, e.clientY);
+    this.azDrag = { id: e.pointerId, moved: false, tab };
+    if (l) this.azBubble(nav, l, e.clientY);
+  }
+
+  private azMove(e: PointerEvent) {
+    const d = this.azDrag;
+    if (!d || d.id !== e.pointerId) return;
+    const nav = e.currentTarget as HTMLElement;
+    const l = this.azPick(nav, e.clientY);
+    if (!l) return;
+    const changed = l !== this.azAt?.letter;
+    this.azBubble(nav, l, e.clientY);
+    if (changed) { d.moved = true; this.azJump(d.tab, l); }
+  }
+
+  private azUp(e: PointerEvent) {
+    const d = this.azDrag;
+    if (!d || d.id !== e.pointerId) return;
+    const l = this.azAt?.letter;
+    this.azDrag = undefined;
+    this.azAt = null;
+    if (!d.moved && l) this.azJump(d.tab, l);
+  }
+
+  /** Switch to A–Z if needed, then put the first title under `letter` at the top. */
+  private async azJump(tab: ArrTab, letter: string) {
+    if (this.arrSort[tab] !== 'az') { this.arrSort = { ...this.arrSort, [tab]: 'az' }; await this.updateComplete; }
+    const el = this.renderRoot.querySelector(`.poster[data-az="${letter}"]`) as HTMLElement | null;
+    el?.scrollIntoView({ block: 'start', behavior: 'instant' as ScrollBehavior });
   }
 
   private sheetShow(vm: ShowVM): TemplateResult {
@@ -2825,7 +3009,6 @@ export class FamilyDashPanel extends LitElement {
     return html`<div class="page-h mediah"><h1>Media</h1>
         <div class="seg" role="tablist" aria-label="Media">${tabs.map(([k, label, n]) => html`<button role="tab" aria-selected=${tab === k ? 'true' : 'false'}
           @click=${() => { this.mediaTab = k; }}>${label}${n != null ? html` <span class="num cnt">${n}</span>` : nothing}</button>`)}</div>
-        ${tab !== 'play' ? html`<button class="missonly" aria-pressed=${this.missOnly ? 'true' : 'false'} @click=${() => { this.missOnly = !this.missOnly; }}>Missing only</button>` : nothing}
         ${tab !== 'play' ? html`<button class=${`arrrefresh ${this.arrRefreshing ? 'busy' : ''}`} aria-label=${tab === 'tv' ? 'Refresh TV' : 'Refresh movies'} title="Refresh"
           ?disabled=${this.arrRefreshing} @click=${() => this.arrRefresh()}>${icon(mdiRefresh)}</button>` : nothing}
         ${tab !== 'play' && arrCanAdd(this.hass!, appOf(tab)) && arrSetup(this.hass!)[appOf(tab)] === 'ready'

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -291,4 +291,70 @@ test('quality tiers: SD | HD | 4K, HD always (first profile), SD/4K only when ma
   const shared = { sd: 4, hd: 4, uhd: 7 };
   assert.equal(qualityOf(4, shared), 'hd'); assert.equal(qualityOf(4, shared, 'sd'), 'sd'); assert.equal(qualityOf(4, shared, '4k'), 'hd');
   assert.equal(qualityOf(8, { sd: 8, hd: 4 }), 'sd'); assert.equal(qualityOf(9, shared), null);
+});
+
+// ---------- v0.21: search and A–Z ----------
+const vmOf = (title: string, sortTitle?: string, missing = 0): ShowVM => movieVMs([{ id: 1, title, sortTitle, monitored: !!missing, hasFile: !missing, isAvailable: true }], [])[0];
+
+test('A–Z: sortKey drops a leading article and accents; bucket files digits under #', () => {
+  assert.equal(fold('  Émile’s  GARDEN! '), 'emile s garden');
+  assert.equal(fold('Straße · Œuvre Ærø Łódź Đak'), 'strasse oeuvre aero lodz dak');
+  assert.equal(sortKey('The Quiet Valley'), 'quiet valley');
+  assert.equal(sortKey('A Long Way'), 'long way');
+  assert.equal(sortKey('An Owl'), 'owl');
+  assert.equal(sortKey('The'), 'the');
+  assert.equal(sortKey('Theory Club'), 'theory club');
+  assert.equal(sortKey('Émile'), 'emile');
+  assert.equal(vmOf('The Quiet Valley', 'quietvalley').key, 'quiet valley', 'Radarr-style sortTitle is not the order');
+  assert.equal(bucket(sortKey('9 Lives')), '#');
+  assert.equal(bucket(sortKey('Élan')), 'e');
+  assert.equal(bucket(''), '#');
+});
+
+test('search: accents, case, every word, the sortTitle haystack; empty keeps all', () => {
+  const list = [vmOf('Émile’s Garden'), vmOf('The Quiet Valley'), vmOf('Quiet Harbor', 'harborquiet'), vmOf('Sea of Lanterns', 'lanternssea')];
+  const t = (q: string) => filterShows(list, q).map((v) => v.title);
+  assert.deepEqual(t('emile'), ['Émile’s Garden']);
+  assert.deepEqual(t('QUIET'), ['The Quiet Valley', 'Quiet Harbor']);
+  assert.deepEqual(t('quiet valley'), ['The Quiet Valley']);
+  assert.deepEqual(t('valley quiet'), ['The Quiet Valley']);
+  assert.deepEqual(t('lanternssea'), ['Sea of Lanterns']);
+  assert.deepEqual(t('nothing'), []);
+  assert.equal(filterShows(list, '  ').length, 4);
+});
+
+test('sort A–Z: # first, then by key (numeric, accents ignored); letters present', () => {
+  const list = [vmOf('Zebra Days'), vmOf('The Apple Tree'), vmOf('10 Things'), vmOf('9 Lives'), vmOf('Émile'), vmOf('Echo', undefined, 1), vmOf('An Owl')];
+  assert.deepEqual(sortShows(list, false, 'az').map((v) => v.title), ['9 Lives', '10 Things', 'The Apple Tree', 'Echo', 'Émile', 'An Owl', 'Zebra Days']);
+  assert.deepEqual(sortShows(list, true, 'az').map((v) => v.title), ['Echo']);
+  assert.deepEqual(sortShows(list).map((v) => v.title)[0], 'Echo', 'To do first is unchanged');
+  assert.deepEqual(letters(list), ['#', 'a', 'e', 'o', 'z']);
+});
+
+// ---------- v0.21: Add's popover ----------
+test('addDefaults: the house values when nothing is remembered; remembered ones win while still valid', () => {
+  const cfg = { sd: 8, hd: 4, uhd: 7, tags: { '1': { name: 'Auto', mode: 'optional' as const }, '2': { name: 'Kids', mode: 'preselect' as const }, '5': { name: 'Up', mode: 'always' as const } } };
+  const named = namedTags(cfg, [{ id: 1, label: 'a' }, { id: 2, label: 'k' }, { id: 5, label: 'u' }]);
+  const keys = ['person.alex', 'person.kim'];
+  const house = { person: 'person.kim', quality: 'hd' as const };
+  assert.deepEqual(addDefaults(cfg, named, house, keys), { person: 'person.kim', quality: 'hd', tags: [2], monitor: 'firstSeason', when: 'released' });
+  assert.deepEqual(addDefaults(cfg, named, { person: 'person.gone' }, keys).person, '', 'a default person no longer on the list → Family');
+  const m = { person: 'person.alex', quality: '4k' as const, tags: [1], monitor: 'all' as const, when: 'now' as const };
+  assert.deepEqual(addDefaults(cfg, named, house, keys, m), { person: 'person.alex', quality: '4k', tags: [1], monitor: 'all', when: 'now' });
+  assert.equal(addDefaults(cfg, named, house, keys, { person: '' }).person, '', 'Family remembered');
+  assert.equal(addDefaults(cfg, named, house, keys, { person: null }).person, 'person.kim', 'nothing remembered');
+  assert.equal(addDefaults(cfg, named, house, keys, { person: 'person.gone' }).person, 'person.kim');
+  assert.equal(addDefaults({ hd: 4 }, named, house, keys, { quality: '4k' }).quality, 'hd', '4K no longer offered');
+  assert.deepEqual(addDefaults(cfg, named, house, keys, { tags: [1, 5, 9] }).tags, [1], 'only chips still named (Always and gone ones dropped)');
+  assert.deepEqual(addDefaults(cfg, named, house, keys, { tags: [] }).tags, [], 'all unticked stays unticked');
+  assert.equal(addDefaults({ sd: 8, hd: 4 }, [], { quality: 'sd' }, keys).quality, 'sd');
+});
+
+test('addNeedsPin: kid-safe and (over the limit or not the default tier); never for grown-ups', () => {
+  const kids = { limit: 2, find: true, unrated: false };
+  assert.equal(addNeedsPin({ kidSafe: true, cert: 'TV-Y', kids, quality: '4k', dflt: 'hd' }), true, 'a remembered non-default tier');
+  assert.equal(addNeedsPin({ kidSafe: true, cert: 'TV-Y', kids, quality: 'hd', dflt: 'hd' }), false);
+  assert.equal(addNeedsPin({ kidSafe: true, cert: 'TV-14', kids, quality: 'hd', dflt: 'hd' }), true);
+  assert.equal(addNeedsPin({ kidSafe: true, cert: '', kids, quality: 'hd', dflt: 'hd' }), true, 'unrated');
+  assert.equal(addNeedsPin({ kidSafe: false, cert: 'TV-MA', kids, quality: '4k', dflt: 'hd' }), false);
 });

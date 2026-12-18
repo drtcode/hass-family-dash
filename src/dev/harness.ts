@@ -15,6 +15,7 @@
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins)
 //   ?arr=1            TV & Movies: a made-up Sonarr and Radarr (?arr=tv or mv: one only; ?arr=401: wrong key); &arrfast=1 shortens the waits
+//                     ?arr=big: about 120 titles per tab (search, A–Z); more flags at the top of src/dev/arr-mock.ts
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view

@@ -146,13 +146,13 @@ export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<st
 
 interface Img { coverType?: string; remoteUrl?: string }
 export interface Series {
-  id: number; title: string; year?: number; status?: string; network?: string; monitored?: boolean; nextAiring?: string;
+  id: number; title: string; sortTitle?: string; year?: number; status?: string; network?: string; monitored?: boolean; nextAiring?: string;
   qualityProfileId?: number; images?: Img[]; statistics?: { seasonCount?: number; episodeCount?: number; episodeFileCount?: number };
 }
 export interface Episode { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title?: string; airDateUtc?: string; hasFile?: boolean; monitored?: boolean }
 export interface Missing { id: number; seriesId: number; seasonNumber?: number; episodeNumber?: number; title?: string; airDateUtc?: string }
 export interface Movie {
-  id: number; title: string; year?: number; monitored?: boolean; hasFile?: boolean; isAvailable?: boolean; status?: string;
+  id: number; title: string; sortTitle?: string; year?: number; monitored?: boolean; hasFile?: boolean; isAvailable?: boolean; status?: string;
   runtime?: number; certification?: string; qualityProfileId?: number; images?: Img[];
 }
 export interface QueueItem {
@@ -177,7 +177,39 @@ export const records = <T>(x: unknown): T[] => (Array.isArray(x) ? x : Array.isA
 export interface ShowVM {
   kind: ArrTab; id: number; title: string; sub: string; poster: string; mono: string;
   missing: number; downloading: boolean; soon: boolean;
+  /** A–Z: the sort key (sortKey(title)); search: the folded title and the app's own sortTitle. */
+  key: string; fold: string; alt: string;
 }
+
+// ---------- finding a title: search and A–Z (v0.21) ----------
+
+const LIGATURES: Record<string, string> = { 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ø': 'o', 'ł': 'l', 'đ': 'd' };
+/** For matching and sorting: no accents, lower case, ß → ss (and the like), punctuation as spaces. */
+export function fold(s: string | undefined | null): string {
+  return String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[ßæœøłđ]/g, (c) => LIGATURES[c])
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+/** The A–Z key: the folded title without a leading "the", "a" or "an" (kept when nothing else would be left). */
+export function sortKey(title: string): string {
+  const f = fold(title);
+  const rest = f.replace(/^(the|a|an) /, '');
+  return rest || f;
+}
+/** The letter a key files under; anything else (a digit, another script) is '#'. */
+export const bucket = (key: string): string => (/^[a-z]/.test(key) ? key[0] : '#');
+/** Every word typed is in the title (or the app's sortTitle), ignoring accents and case. Empty: everything. */
+export function filterShows(list: ShowVM[], q: string): ShowVM[] {
+  const words = fold(q).split(' ').filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((s) => words.every((w) => s.fold.includes(w) || s.alt.includes(w)));
+}
+/** The letters with at least one title, '#' first. */
+export function letters(list: ShowVM[]): string[] {
+  const have = new Set(list.map((s) => bucket(s.key)));
+  return AZ.filter((l) => have.has(l));
+}
+export const AZ = ['#', ...'abcdefghijklmnopqrstuvwxyz'];
+const vmText = (title: string, sortTitle?: string) => ({ key: sortKey(title), fold: fold(title), alt: fold(sortTitle) });
 
 /** The poster's address. TMDB "original" files are huge, so ask for a poster-sized copy. Empty: none. */
 export function posterOf(images: Img[] | undefined): string {
@@ -200,7 +232,7 @@ export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem
     const ended = s.status === 'ended';
     const sub = [seasons ? `Season ${seasons}` : '', ended ? 'ended' : s.nextAiring ? shortDay(s.nextAiring, tz) : s.network ?? ''].filter(Boolean).join(' · ');
     return {
-      kind: 'tv' as const, id: s.id, title: s.title, sub, poster: posterOf(s.images), mono: mono(s.title),
+      kind: 'tv' as const, id: s.id, title: s.title, sub, poster: posterOf(s.images), mono: mono(s.title), ...vmText(s.title, s.sortTitle),
       missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended),
     };
   });
@@ -214,14 +246,20 @@ export function movieVMs(movies: Movie[], queue: QueueItem[]): ShowVM[] {
     const soon = !m.hasFile && !m.isAvailable;
     const rt = m.runtime ? `${Math.floor(m.runtime / 60) ? `${Math.floor(m.runtime / 60)} h ` : ''}${String(m.runtime % 60).padStart(2, '0')}` : '';
     const sub = [m.year ? String(m.year) : '', soon ? (m.status === 'inCinemas' ? 'in cinemas' : 'not out yet') : rt].filter(Boolean).join(' · ');
-    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon };
+    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon };
   });
 }
 
-/** Downloading first, then the most missing, then the rest by title. "Missing only" keeps those with something missing. */
-export function sortShows(list: ShowVM[], missingOnly = false): ShowVM[] {
+export type SortMode = 'todo' | 'az';
+const byKey = (a: ShowVM, b: ShowVM) => Number(bucket(b.key) === '#') - Number(bucket(a.key) === '#')
+  || a.key.localeCompare(b.key, 'en', { sensitivity: 'base', numeric: true }) || a.title.localeCompare(b.title);
+/**
+ * To do first: downloading, then the most missing, then the rest by title. A–Z: by sortKey, '#' first.
+ * "Missing only" keeps those with something missing.
+ */
+export function sortShows(list: ShowVM[], missingOnly = false, mode: SortMode = 'todo'): ShowVM[] {
   return list.filter((s) => !missingOnly || s.missing > 0)
-    .sort((a, b) => Number(b.downloading) - Number(a.downloading) || b.missing - a.missing || a.title.localeCompare(b.title));
+    .sort(mode === 'az' ? byKey : (a, b) => Number(b.downloading) - Number(a.downloading) || b.missing - a.missing || a.title.localeCompare(b.title));
 }
 
 export type ChipKind = 'dl' | 'search' | 'miss' | 'soon' | 'ok';
@@ -396,6 +434,32 @@ export function qualityOf(profileId: number | undefined, cfg: ArrAppCfg | undefi
   const hits = TIER_ORDER.filter((q) => (q === 'sd' ? cfg?.sd : q === 'hd' ? cfg?.hd : cfg?.uhd) === profileId);
   return [house, 'hd', 'sd', '4k'].find((q): q is Quality => !!q && hits.includes(q as Quality)) ?? null;
 }
+/** One add's choices (the popover on a result). */
+export interface AddOpt { person: string; monitor: Monitor; when: When; quality: Quality; tags: number[] }
+/** What the Add sheet remembers from the last add while it stays open (null/absent: nothing yet). */
+export interface AddMemory { person?: string | null; monitor?: Monitor; when?: When; quality?: Quality | null; tags?: number[] }
+/**
+ * The popover's starting picks: what was picked at the last add (while each is still valid), else the house's.
+ * person: remembered if still on the list (or '' Family), else the house default if on the list, else Family.
+ * quality: remembered if this app offers it, else the house default (or the nearest). tags: remembered ∩ the chips, else the Pre-selected.
+ */
+export function addDefaults(cfg: ArrAppCfg | undefined, named: ReturnType<typeof namedTags>, house: { person?: string; quality?: Quality },
+  peopleKeys: string[], m: AddMemory = {}): AddOpt {
+  const okPerson = (p: string | null | undefined): p is string => p === '' || (!!p && peopleKeys.includes(p));
+  const chips = new Set(chipTags(named).map((t) => t.id));
+  return {
+    person: okPerson(m.person) ? m.person : okPerson(house.person) && house.person ? house.person : '',
+    quality: m.quality && tiersFor(cfg).includes(m.quality) ? m.quality : defaultTier(house.quality, cfg),
+    tags: m.tags ? m.tags.filter((id) => chips.has(id)) : preselected(named),
+    monitor: MONITORS.some(([v]) => v === m.monitor) ? m.monitor! : 'firstSeason',
+    when: m.when === 'now' ? 'now' : 'released',
+  };
+}
+/** Does this add need a grown-up's PIN? Kid-safe and either above the kids' limit or not the default quality. Asked at the tap, every time. */
+export function addNeedsPin(o: { kidSafe: boolean; cert: string | undefined; kids: Kids; quality: Quality; dflt: Quality }): boolean {
+  return o.kidSafe && (!kidsMayAdd(o.cert, o.kids) || o.quality !== o.dflt);
+}
+
 /** The add sheet's and Settings' check: the package has the v0.19 commands. */
 export function arrCanAdd(h: Hass, app: ArrApp): boolean {
   const rc = h.services?.rest_command ?? {};

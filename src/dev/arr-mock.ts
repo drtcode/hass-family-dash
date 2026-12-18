@@ -1,10 +1,26 @@
 // Dev harness: a made-up Sonarr and Radarr behind the dashboard's rest_commands (?arr=1, ?arr=tv, ?arr=mv, ?arr=401,
 // ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down|selfsigned: what Test finds; &arrold=1: a package from
-// before v0.19, without add / quality; &arrold=019: v0.19.0, without the tag list; &arrtwins=0: before v0.18.1, without the _insecure twins).
+// before v0.19, without add / quality; &arrold=019: v0.19.0, without the tag list; &arrtwins=0: before v0.18.1, without the _insecure twins;
+// ?arr=big: about 120 more invented titles on each tab, for search and A–Z, some with a Radarr-style sortTitle).
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
 
 const DAY = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString();
+
+const ADJ = ['Quiet', 'Golden', 'Little', 'Brave', 'Hidden', 'Silver', 'Windy', 'Lucky', 'Velvet', 'Paper', 'Copper', 'Sunny', 'Misty', 'Hollow', 'Jolly', 'Rusty', 'Yellow', 'Zippy', 'Upside', 'Xtra'];
+const NOUN = ['Harbor', 'Meadow', 'Rocket', 'Lantern', 'Orchard', 'Island', 'Kettle', 'Canyon', 'Garden', 'Forest', 'Bridge', 'Comet', 'Village', 'Engine', 'Teapot', 'Wagon', 'Puzzle', 'Night', 'Ocean', 'Detectives'];
+/** Invented titles for ?arr=big: articles, digits, accents and ligatures included. */
+function bigTitles(n: number, seed = 0): string[] {
+  const fixed = ['The Quiet Valley Returns', 'A Rocket for Two', 'An Orchard Year', '9 Lives', '10 Little Lanterns', 'Émile’s Garden', 'Œuvre Club', 'Ægir Bay', 'Straße der Kinder', 'The'];
+  const out = [...fixed];
+  for (let i = 0; out.length < n; i++) {
+    const t = `${ADJ[(i + seed) % ADJ.length]} ${NOUN[(i + Math.floor(i / ADJ.length) * 3) % NOUN.length]}`;
+    out.push(i % 9 === 0 ? `The ${t}` : i % 13 === 0 ? `A ${t}` : t);
+  }
+  return [...new Set(out)];
+}
+/** Radarr's own sortTitle: lower case, no leading article, no spaces or punctuation (search only; never the order). */
+const radarrSort = (t: string) => t.toLowerCase().replace(/^(the|a|an) /, '').replace(/[^a-z0-9]/g, '');
 
 export function arrMock(mode: string, now: Date) {
   const t0 = now.getTime();
@@ -15,8 +31,9 @@ export function arrMock(mode: string, now: Date) {
     ['Paper Boats', 1, 'upcoming', 'Bluewater'], ['North Ridge', 2, 'continuing', 'North'], ['Tiny Inventors', 2, 'ended', 'Kids One'],
     ['Lighthouse Kids', 1, 'continuing', 'Bluewater'], ['Snow Day Club', 3, 'ended', 'North'], ['Rooftop Garden', 1, 'continuing', 'Bake TV'],
   ];
+  if (mode === 'big') shows.push(...bigTitles(110).map((t, i): [string, number, string, string] => [t, 1 + (i % 4), i % 5 ? 'continuing' : 'ended', 'Bluewater']));
   const series = shows.map(([title, seasons, status, network], i) => ({
-    id: i + 1, title, status, network, monitored: i !== 8, qualityProfileId: i % 2 ? 4 : 6, images: poster(i),
+    id: i + 1, title, ...(mode === 'big' && i % 4 === 1 ? { sortTitle: radarrSort(title) } : {}), status, network, monitored: i !== 8, qualityProfileId: i % 2 ? 4 : 6, images: poster(i),
     nextAiring: status === 'continuing' ? iso(t0 + (i + 1) * DAY) : undefined,
     statistics: { seasonCount: seasons, episodeCount: status === 'upcoming' ? 0 : seasons * 6, episodeFileCount: seasons * 6 },
   }));
@@ -44,8 +61,9 @@ export function arrMock(mode: string, now: Date) {
     ['Little Big Storm', 2027, false, false, 'inCinemas'], ['Under the Old Oak', 2024, true, true, 'released'], ['Comet Summer', 2025, true, true, 'released'],
     ['The Paper Kite', 2023, true, true, 'released'], ['Ice Road Puppies', 2026, true, true, 'released'],
   ];
+  if (mode === 'big') films.push(...bigTitles(115, 7).map((t, i): [string, number, boolean, boolean, string] => [t, 2000 + (i % 27), true, true, 'released']));
   const movies = films.map(([title, year, hasFile, isAvailable, status], i) => ({
-    id: i + 1, title, year, hasFile, isAvailable, status, monitored: true, runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
+    id: i + 1, title, ...(mode === 'big' && i % 3 === 0 ? { sortTitle: radarrSort(title) } : {}), year, hasFile, isAvailable, status, monitored: true, runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
   }));
   const mQueue = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' } }];
   const st = { calls: [] as Array<[string, Record<string, unknown>]>, down: '' as string };

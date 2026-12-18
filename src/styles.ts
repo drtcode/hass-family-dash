@@ -129,13 +129,53 @@ export const styles = css`
   .addbtn svg.i { width: 18px; height: 18px; }
   .frow .tag { padding: 6px 12px; border-radius: 999px; background: var(--well); font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
   .frow .tag.added { color: var(--ink); }
-  .addopts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .addrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; width: 100%; }
-  .addrow .seg.qual, .addrow .tagchips { margin-left: auto; justify-content: flex-end; }
+  /* Add's popover (v0.21): in the top layer, above the sheet; a transparent catcher under it takes the tap outside. */
+  .popcatch { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; }
+  .popcatch::backdrop, .addpop::backdrop { background: transparent; }
+  .addpop { position: fixed; inset: auto; top: 8px; left: 8px; margin: 0; width: min(420px, 100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain;
+    padding: 16px; border: 0; border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: 0 16px 48px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--line);
+    display: none; flex-direction: column; gap: 12px; font: inherit; }
+  .addpop:popover-open { display: flex; animation: popfade .12s ease both; }
+  @keyframes popfade { from { opacity: 0; } }
+  .addpop .pophead { display: flex; flex-direction: column; gap: 2px; }
+  .addpop .pophead b { font-size: 17px; }
+  .addpop .seg { align-self: stretch; }
+  .addpop .seg button, .addpop .tagchip, .addpop .wbtn { min-height: var(--tap); }
+  .addpop .seg button { flex: 1 0 auto; justify-content: center; padding: 0 12px; }
+  .addpop .qone { align-self: flex-start; margin: 0; }
+  .addpop .popfoot { display: flex; gap: 10px; margin-top: 4px; }
+  .addpop .popfoot button { flex: 1; min-height: var(--tap); border-radius: var(--r-ctl); font: inherit; font-weight: 600; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .popcancel { background: var(--well); color: var(--ink); }
+  .popadd { background: var(--ink); color: var(--bg); }
+  .popadd.locked { background: var(--well); color: var(--ink); }
+  .popadd svg.i { width: 18px; height: 18px; }
+  @media (max-width: 760px) {
+    .addpop { inset: auto 0 0 0; top: auto; left: 0; width: 100vw; max-width: 100vw; border-radius: 24px 24px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .popcatch { background: rgba(10, 10, 12, .35); }
+  }
+  @media (prefers-reduced-motion: reduce) { .addpop:popover-open { animation: none; } }
   .showqual { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   .setsheet h4.sub { font-size: 14px; font-weight: 600; margin: 12px 0 6px; color: var(--ink); }
   .playing { margin: -6px 0 0; }
-  .lib { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  .lib { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: 'bar side' 'list side'; gap: 16px; align-items: start; }
+  .lib.az { grid-template-columns: minmax(0, 1fr) 56px 300px; grid-template-areas: 'bar bar side' 'list az side'; }
+  .lib .libbar { grid-area: bar; } .lib .posters { grid-area: list; } .lib .libside { grid-area: side; } .lib .azstrip { grid-area: az; }
+  .libbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .libfind { flex: 1 1 220px; min-width: 0; position: relative; display: flex; align-items: center; }
+  .libfind > svg.i { position: absolute; left: 14px; width: 22px; height: 22px; color: var(--muted); pointer-events: none; }
+  .libq { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 calc(var(--tap) + 4px) 0 46px; border-radius: 16px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; }
+  .libq::-webkit-search-cancel-button { display: none; }
+  .libx { position: absolute; right: 0; width: var(--tap); height: var(--tap); border-radius: 16px; display: grid; place-items: center; color: var(--muted); background: none; }
+  .libx svg.i { width: 22px; height: 22px; }
+  .libsort button { min-height: 46px; }
+  .posters .empty .libclear { margin-top: 10px; }
+  .poster { scroll-margin-top: 12px; }
+  .azstrip { position: sticky; top: 12px; align-self: start; height: calc(100dvh - 24px); display: flex; flex-direction: column; justify-content: space-between;
+    border-radius: 16px; background: var(--well); padding: 6px 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .azstrip button { flex: 1; min-height: 0; width: 100%; padding: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; line-height: 1; display: grid; place-items: center; }
+  .azstrip button[aria-disabled='true'] { color: var(--muted); opacity: .45; }
+  .azbubble { position: fixed; z-index: 20; width: 96px; height: 96px; border-radius: 24px; display: grid; place-items: center; background: var(--ink); color: var(--bg);
+    font-family: var(--font-head); font-size: 48px; font-weight: 600; box-shadow: 0 8px 32px rgba(0, 0, 0, .3); pointer-events: none; }
   .posters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 12px; align-content: start; }
   .posters .empty, .posters > p { grid-column: 1 / -1; }
   .poster { display: flex; flex-direction: column; gap: 6px; padding: 0; background: none; text-align: left; min-width: 0; font: inherit; color: inherit; }
@@ -667,7 +707,10 @@ export const styles = css`
 
   /* Phone */
   @container (max-width: 760px) {
-    .lib { grid-template-columns: minmax(0, 1fr); }
+    .lib { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'bar' 'list' 'side'; }
+    .lib.az { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: 'bar bar' 'list az' 'side side'; }
+    .azstrip { height: calc(100dvh - 24px - 76px - env(safe-area-inset-bottom)); }
+    .libsort { order: 3; }
     .posters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .libside { position: static; }
     .srow b { width: 80px; } .srow > span:last-child { width: auto; }

@@ -6,7 +6,7 @@ import { mdiClose } from '@mdi/js';
  * One sheet for every detail view (batteries, forecast, camera, event, device,
  * room). A native <dialog> opened with showModal(): the browser traps focus
  * and Esc closes it. The backdrop and a 56px close button close it too.
- * Full screen on a phone, centred on the tablet. Fires `close`.
+ * Full screen on a phone, centred on the tablet. Fires `close`, and `bodyscroll` when its content scrolls.
  */
 @customElement('dash-modal')
 export class DashModal extends LitElement {
@@ -14,6 +14,8 @@ export class DashModal extends LitElement {
   @property({ type: Boolean }) open = false;
   /** Nearly full screen on black, title and close over the picture (cameras). */
   @property({ type: Boolean, reflect: true }) wide = false;
+  /** Set while something on top of the sheet (Add's popover) takes Esc: the sheet stays open. */
+  holdCancel = false;
   @query('dialog') private dialog!: HTMLDialogElement;
 
   static styles = css`
@@ -54,7 +56,7 @@ export class DashModal extends LitElement {
       <header><h2>${this.label}</h2>
         <button class="x" aria-label="Close" @click=${this.done}><svg viewBox="0 0 24 24" aria-hidden="true"><path d=${mdiClose}></path></svg></button>
       </header>
-      <div class="body"><slot></slot></div>
+      <div class="body" @scroll=${this.onScroll}><slot></slot></div>
     </dialog>`;
   }
 
@@ -65,7 +67,9 @@ export class DashModal extends LitElement {
   }
 
   private done = () => this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
-  private onCancel = (e: Event) => { e.preventDefault(); this.done(); };
+  private onCancel = (e: Event) => { e.preventDefault(); if (!this.holdCancel) this.done(); };
+  /** The sheet's content scrolled: anything anchored to it (Add's popover) closes. */
+  private onScroll = () => this.dispatchEvent(new CustomEvent('bodyscroll', { bubbles: true, composed: true }));
   /** A click on the dialog box itself (not its content) is the backdrop. */
   private onBackdrop = (e: MouseEvent) => {
     if (e.target !== this.dialog) return;
