@@ -133,7 +133,7 @@ Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
-npm run test:ui    # about 500 interaction checks in Chromium (needs `npm run dev` running, a build, and fixtures/)
+npm run test:ui    # about 665 interaction checks in Chromium, four blocks at a time (needs `npm run dev` running and a build; fixtures/ is optional)
 npm run shots      # screenshots to shots/ (needs `npm run dev`)
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
@@ -145,14 +145,26 @@ npm run sign -- v0.3.0   # sign a release with your passphrase (DEPLOY.md → Pu
 ```
 
 The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `registry.json`, calendars and
-forecasts). It's never committed, so the harness and UI checks need your own snapshot. For the same reason this
-README has no screenshots: the harness uses your own private snapshot (fixtures/), so screenshots aren't committed.
+forecasts). It's never committed. Without one, the harness and `npm run test:ui` use `fixtures.sample/`, a small
+made-up house that is committed. The dev server picks one set of files, never a mix, and prints which at start.
+`DASH_FIXTURES=sample npm run dev` serves the made-up house even when `fixtures/` is there; `DASH_FIXTURES=house`
+needs `fixtures/` and stops with a message when it is missing. For the same reason this README has no screenshots:
+the harness can show your own private snapshot, so screenshots aren't committed.
 
 `npm run test:ui` runs every numbered block even when one crashes, then prints the FAIL lines and one summary
-line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). It runs on the sample
+line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). A line before it says
+which fixtures it ran on, how many workers and how long it took. It runs on the sample
 house (`?house=sample`) with a frozen daytime clock, so it works on any snapshot and needs no `house.config.json`.
+It runs four blocks at a time, each in its own browser context, and prints in block order. A check waits for what it
+reads, not for a fixed time. A full run takes about 2 minutes. Needs `npm run dev` and a build (`npm run build`) first;
+no `fixtures/` needed.
 Options: `-- --only 44` (one block by number) or `-- --only preview` (blocks whose title has the word),
-`-- --list` (print the block titles), `-- --verbose` (print the PASS lines too).
+`-- --list` (print the block titles, no browser), `-- --verbose` (print the PASS lines too),
+`-- --workers N` (blocks at a time; `--workers 1` runs them one by one).
+
+Every pull request into `main` runs the PR check (`.github/workflows/checks.yml`, job **test, build, test:ui**): `npm ci`,
+`npm test`, `npm run build`, then `npm run test:ui` on `fixtures.sample/`. Read its result on the pull request instead of
+running test:ui by hand.
 
 Before each release, follow the [release checklist](DEPLOY.md#release-checklist): it includes updating this README
 and DEPLOY.md for every user-visible change. `npm test` checks the version and the `--arr` note.

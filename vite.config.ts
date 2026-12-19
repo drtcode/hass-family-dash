@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { transform } from 'esbuild';
 import { minifyTemplateLiterals } from 'rollup-plugin-minify-template-literals';
@@ -29,9 +30,48 @@ function minifyChunk(): Plugin {
   };
 }
 
+/**
+ * Dev server only (apply: 'serve', so the build never sees it): answers /fixtures/* for src/dev/harness.ts and
+ * test:ui. The set is chosen per directory, never per file: fixtures/ (the house snapshot, git-ignored) when it has
+ * states.json, else fixtures.sample/ (a made-up house, committed). DASH_FIXTURES=house|sample forces one. A file the
+ * chosen set lacks is a 404, so a house snapshot never mixes with the sample. Every answer says which set it came
+ * from in `x-dash-fixtures`, and scripts/interact.mjs reads that once.
+ * It registers its middleware directly in configureServer (not in a returned function), so it runs before Vite
+ * serves the project root's files; otherwise fixtures/ would always win.
+ */
+function fixtureSet(): Plugin {
+  const choose = (): 'house' | 'sample' => {
+    const want = process.env.DASH_FIXTURES;
+    if (want && want !== 'house' && want !== 'sample') throw new Error(`DASH_FIXTURES must be "house" or "sample", not "${want}"`);
+    const haveHouse = existsSync(join('fixtures', 'states.json'));
+    if (want === 'house' && !haveHouse) throw new Error('DASH_FIXTURES=house needs fixtures/states.json: copy the house snapshot into fixtures/ (see CLAUDE.md), or leave DASH_FIXTURES unset');
+    return want ?? (haveHouse ? 'house' : 'sample');
+  };
+  return {
+    name: 'family-dash-fixtures',
+    apply: 'serve',
+    configureServer(server) {
+      const first = choose(); // a bad DASH_FIXTURES stops the dev server here, with the message above
+      server.httpServer?.once('listening', () => console.log(`  fixtures: ${first === 'house' ? 'fixtures/ (house snapshot)' : 'fixtures.sample/ (made-up house)'}`));
+      server.middlewares.use('/fixtures/', (req, res) => {
+        const set = choose();
+        const name = basename((req.url ?? '').split('?')[0]);
+        const file = join(set === 'house' ? 'fixtures' : 'fixtures.sample', name);
+        res.setHeader('x-dash-fixtures', set);
+        res.setHeader('cache-control', 'no-store');
+        // The 404 has an empty body on purpose: harness.ts's json() never reads the body of a failed answer, and Chromium then keeps
+        // the request open, so a page that asks for a missing cal_<id>.json would never reach network idle.
+        if (!name.endsWith('.json') || !existsSync(file)) { res.statusCode = 404; res.setHeader('content-length', '0'); res.end(); return; }
+        res.setHeader('content-type', 'application/json');
+        res.end(readFileSync(file));
+      });
+    },
+  };
+}
+
 // Library build: one ES module, fonts inlined, deployed to /config/www/family-dash/dash.js
 export default defineConfig({
-  plugins: [minifyTemplateLiterals(), minifyChunk()],
+  plugins: [minifyTemplateLiterals(), minifyChunk(), fixtureSet()],
   define: { __DASH_VERSION__: JSON.stringify(version), __DASH_REPO__: JSON.stringify(upd.repo ?? ''), __DASH_PUBKEY__: JSON.stringify(upd.pubkey ?? '') },
   build: {
     lib: { entry: 'src/main.ts', formats: ['es'], fileName: () => 'dash.js' },

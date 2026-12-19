@@ -1,0 +1,361 @@
+{
+  "floors": [
+    {
+      "floor_id": "ground_floor",
+      "name": "Ground floor",
+      "areas": [
+        "lounge",
+        "kitchen",
+        "hallway",
+        "study"
+      ]
+    },
+    {
+      "floor_id": "top_floor",
+      "name": "Top floor",
+      "areas": [
+        "bedroom",
+        "bathroom",
+        "attic"
+      ]
+    }
+  ],
+  "areas": [
+    {
+      "area_id": "lounge",
+      "name": "Lounge"
+    },
+    {
+      "area_id": "kitchen",
+      "name": "Kitchen"
+    },
+    {
+      "area_id": "hallway",
+      "name": "Hallway"
+    },
+    {
+      "area_id": "study",
+      "name": "Study"
+    },
+    {
+      "area_id": "bedroom",
+      "name": "Bedroom"
+    },
+    {
+      "area_id": "bathroom",
+      "name": "Bathroom"
+    },
+    {
+      "area_id": "attic",
+      "name": "Attic"
+    }
+  ],
+  "entities": {
+    "person.robin_example": [
+      null,
+      null
+    ],
+    "person.sam_example": [
+      null,
+      null
+    ],
+    "person.kiosk_example": [
+      null,
+      null
+    ],
+    "zone.home_example": [
+      null,
+      null
+    ],
+    "sun.sun": [
+      null,
+      null
+    ],
+    "light.kitchen_example": [
+      "kitchen",
+      "device_005_example"
+    ],
+    "light.lounge_lamp_example": [
+      "lounge",
+      "device_006_example"
+    ],
+    "light.hallway_example": [
+      "hallway",
+      "device_007_example"
+    ],
+    "light.study_example": [
+      "study",
+      "device_008_example"
+    ],
+    "light.bedroom_example": [
+      "bedroom",
+      "device_009_example"
+    ],
+    "light.porch_example": [
+      "hallway",
+      "device_010_example"
+    ],
+    "light.bathroom_example": [
+      "bathroom",
+      "device_011_example"
+    ],
+    "light.landing_example": [
+      "hallway",
+      "device_012_example"
+    ],
+    "light.shed_example": [
+      "attic",
+      "device_013_example"
+    ],
+    "switch.garden_pump_example": [
+      "kitchen",
+      "device_014_example"
+    ],
+    "fan.attic_example": [
+      "attic",
+      "device_015_example"
+    ],
+    "scene.movie_night_example": [
+      null,
+      null
+    ],
+    "scene.bright_example": [
+      null,
+      null
+    ],
+    "scene.goodnight_example": [
+      null,
+      null
+    ],
+    "scene.reading_example": [
+      null,
+      null
+    ],
+    "scene.away_example": [
+      null,
+      null
+    ],
+    "lock.front_door_example": [
+      "hallway",
+      "device_021_example"
+    ],
+    "binary_sensor.front_door_contact_example": [
+      "hallway",
+      "device_022_example"
+    ],
+    "climate.lounge_example": [
+      "lounge",
+      "device_023_example"
+    ],
+    "climate.bedroom_example": [
+      "bedroom",
+      "device_024_example"
+    ],
+    "media_player.lounge_tv_example": [
+      "lounge",
+      "device_025_example"
+    ],
+    "media_player.kitchen_speaker_example": [
+      "kitchen",
+      "device_026_example"
+    ],
+    "media_player.study_speaker_example": [
+      "study",
+      "device_027_example"
+    ],
+    "media_player.party_speakers_example": [
+      null,
+      null
+    ],
+    "camera.front_example": [
+      "hallway",
+      "device_029_example"
+    ],
+    "camera.garden_example": [
+      "kitchen",
+      "device_030_example"
+    ],
+    "sensor.hall_remote_battery_example": [
+      null,
+      "device_031_example"
+    ],
+    "sensor.kitchen_sink_leak_battery_example": [
+      "kitchen",
+      "device_035_example"
+    ],
+    "sensor.front_door_contact_battery_example": [
+      null,
+      "device_033_example"
+    ],
+    "sensor.study_button_battery_example": [
+      null,
+      "device_034_example"
+    ],
+    "binary_sensor.kitchen_sink_leak_example": [
+      "kitchen",
+      "device_035_example"
+    ],
+    "binary_sensor.bathroom_floor_leak_example": [
+      "bathroom",
+      "device_036_example"
+    ],
+    "binary_sensor.hallway_motion_example": [
+      "hallway",
+      "device_037_example"
+    ],
+    "sensor.lounge_temperature_example": [
+      "lounge",
+      "device_038_example"
+    ],
+    "sensor.kitchen_humidity_example": [
+      "kitchen",
+      "device_039_example"
+    ],
+    "weather.home_example": [
+      null,
+      "device_040_example"
+    ],
+    "sensor.family_dash_latest": [
+      null,
+      "device_041_example"
+    ],
+    "update.core_example": [
+      null,
+      "device_042_example"
+    ],
+    "calendar.family_events_example": [
+      null,
+      null
+    ],
+    "calendar.bin_days_example": [
+      null,
+      null
+    ]
+  },
+  "devices": {
+    "device_005_example": {
+      "name": "Kitchen ceiling",
+      "area_id": "kitchen"
+    },
+    "device_006_example": {
+      "name": "Lounge lamp",
+      "area_id": "lounge"
+    },
+    "device_007_example": {
+      "name": "Hallway light",
+      "area_id": "hallway"
+    },
+    "device_008_example": {
+      "name": "Study desk",
+      "area_id": "study"
+    },
+    "device_009_example": {
+      "name": "Bedroom light",
+      "area_id": "bedroom"
+    },
+    "device_010_example": {
+      "name": "Porch light",
+      "area_id": "hallway"
+    },
+    "device_011_example": {
+      "name": "Bathroom mirror",
+      "area_id": "bathroom"
+    },
+    "device_012_example": {
+      "name": "Landing light",
+      "area_id": "hallway"
+    },
+    "device_013_example": {
+      "name": "Shed light",
+      "area_id": "attic"
+    },
+    "device_014_example": {
+      "name": "Garden pump",
+      "area_id": "kitchen"
+    },
+    "device_015_example": {
+      "name": "Attic fan",
+      "area_id": "attic"
+    },
+    "device_021_example": {
+      "name": "Front door",
+      "area_id": "hallway"
+    },
+    "device_022_example": {
+      "name": "Front door contact",
+      "area_id": "hallway"
+    },
+    "device_023_example": {
+      "name": "Lounge heating",
+      "area_id": "lounge"
+    },
+    "device_024_example": {
+      "name": "Bedroom heating",
+      "area_id": "bedroom"
+    },
+    "device_025_example": {
+      "name": "Lounge TV",
+      "area_id": "lounge"
+    },
+    "device_026_example": {
+      "name": "Kitchen speaker",
+      "area_id": "kitchen"
+    },
+    "device_027_example": {
+      "name": "Study speaker",
+      "area_id": "study"
+    },
+    "device_029_example": {
+      "name": "Front camera",
+      "area_id": "hallway"
+    },
+    "device_030_example": {
+      "name": "Garden camera",
+      "area_id": "kitchen"
+    },
+    "device_031_example": {
+      "name": "Hall remote battery",
+      "area_id": null
+    },
+    "device_033_example": {
+      "name": "Front door contact battery",
+      "area_id": null
+    },
+    "device_034_example": {
+      "name": "Study button battery",
+      "area_id": null
+    },
+    "device_035_example": {
+      "name": "Kitchen sink leak",
+      "area_id": "kitchen"
+    },
+    "device_036_example": {
+      "name": "Bathroom floor leak",
+      "area_id": "bathroom"
+    },
+    "device_037_example": {
+      "name": "Hallway motion",
+      "area_id": "hallway"
+    },
+    "device_038_example": {
+      "name": "Lounge temperature",
+      "area_id": "lounge"
+    },
+    "device_039_example": {
+      "name": "Kitchen humidity",
+      "area_id": "kitchen"
+    },
+    "device_040_example": {
+      "name": "Home weather",
+      "area_id": null
+    },
+    "device_041_example": {
+      "name": "Family Dash latest",
+      "area_id": null
+    },
+    "device_042_example": {
+      "name": "Core update",
+      "area_id": null
+    }
+  }
+}

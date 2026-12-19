@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.25.0
+- **Docs and tests:** the interaction checks run four at a time and wait for what they check, not a fixed time; without a house snapshot they use a made-up house; every pull request runs the tests, the build and the interaction checks.
+- **No need to run `--arr` again.**
+
 ## v0.24.0
 - **Delete on a show or movie.** At the bottom of its page, under Find missing, **Delete** asks once ("It leaves the dashboard now. A grown-up removes it for good later."), then you hold **Hold to delete**. The title tags itself **delete** in Sonarr or Radarr and disappears from the dashboard: the lists, the counts, search, Downloading, the missing total and Add's results. Nothing is ever deleted; a grown-up removes it for good in Sonarr or Radarr, and anything tagged **delete** there hides too. On the kid-safe tablet Delete shows a 🔒 and asks for a grown-up's PIN first. Delete is off while Sonarr or Radarr can't be reached.
 - **Docs and tests:** the test house uses made-up names; test:ui runs on any snapshot and ends with a pass/fail count.

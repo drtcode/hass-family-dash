@@ -1,5 +1,5 @@
 // Local development only (never in dash.js): a mock `hass` built from a
-// read-only snapshot of the house (fixtures/, kept out of git).
+// read-only snapshot of the house (fixtures/, kept out of git, or fixtures.sample/ when it is absent).
 // URL options:
 //   ?tz=Etc/GMT        the house time zone (default GMT)
 //   ?user=kiosk        kid-safe profile (default: an adult)

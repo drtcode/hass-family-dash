@@ -1,0 +1,62 @@
+[
+  {
+    "start": {
+      "dateTime": "2026-12-11T16:00:00+00:00"
+    },
+    "end": {
+      "dateTime": "2026-12-11T17:00:00+00:00"
+    },
+    "summary": "Swim club",
+    "description": null,
+    "location": null,
+    "uid": "fam-1",
+    "recurrence_id": null,
+    "rrule": null,
+    "status": null
+  },
+  {
+    "start": {
+      "dateTime": "2026-12-12T15:00:00+00:00"
+    },
+    "end": {
+      "dateTime": "2026-12-12T16:00:00+00:00"
+    },
+    "summary": "School concert",
+    "description": null,
+    "location": null,
+    "uid": "fam-2",
+    "recurrence_id": null,
+    "rrule": null,
+    "status": null
+  },
+  {
+    "start": {
+      "date": "2026-12-13"
+    },
+    "end": {
+      "date": "2026-12-14"
+    },
+    "summary": "Cousins visit",
+    "description": null,
+    "location": null,
+    "uid": "fam-3",
+    "recurrence_id": null,
+    "rrule": null,
+    "status": null
+  },
+  {
+    "start": {
+      "dateTime": "2026-12-15T09:00:00+00:00"
+    },
+    "end": {
+      "dateTime": "2026-12-15T10:00:00+00:00"
+    },
+    "summary": "Dentist",
+    "description": null,
+    "location": null,
+    "uid": "fam-4",
+    "recurrence_id": null,
+    "rrule": null,
+    "status": null
+  }
+]
