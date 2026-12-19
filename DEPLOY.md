@@ -378,4 +378,4 @@ local-network-only login are what keep that out of reach.
 Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
 above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and
-Watching / Not watching (it changes Sonarr's episode flags). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube.
+Watching / Not watching (it changes Sonarr's episode flags). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.

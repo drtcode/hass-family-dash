@@ -3058,7 +3058,7 @@ export class FamilyDashPanel extends LitElement {
     })();
     // Preview: movies only, and only while the house hasn't turned it off. No frame exists until a person taps.
     const pv = tv || config.arr?.preview === false ? null : (() => {
-      const p = previewOf({ trailerId: movie?.youTubeTrailerId, online: this.online, down: isDown(this.arrHealth[app]), origin: location.origin, base: window.__DASH_PREVIEW_BASE__ });
+      const p = previewOf({ trailerId: movie?.youTubeTrailerId, online: this.online, down: isDown(this.arrHealth[app]), origin: location.origin, base: import.meta.env.DEV ? window.__DASH_PREVIEW_BASE__ : undefined });
       const locked = p.state === 'ready' && previewNeedsPin({ kidSafe: this.kidSafe, cert: movie?.certification, kids: config.kids });
       const ic = p.state === 'ready' ? (locked ? mdiLockOutline : mdiPlay) : p.state === 'offline' ? mdiVideoOffOutline : null;
       const tap = (e: Event) => {

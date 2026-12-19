@@ -4,7 +4,7 @@ declare const __DASH_PUBKEY__: string;
 
 /** Dev-harness hooks (src/dev/harness.ts). All undefined in dash.js. */
 interface Window {
-  /** Where the preview frame points instead of youtube-nocookie.com (the local stub). */
+  /** Where the preview frame points instead of youtube-nocookie.com (the local stub). Read only under `npm run dev`: dash.js ignores it. */
   __DASH_PREVIEW_BASE__?: string;
   /** Pretend the browser is offline (Preview shows "Preview offline"). */
   __DASH_OFFLINE__?: boolean;

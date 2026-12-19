@@ -2501,9 +2501,9 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     check('Preview: a movie with a trailer shows an enabled "Preview"', await btn(page).count() === 1 && /^Preview$/.test((await btn(page).textContent()).trim()) && await btn(page).isEnabled());
     check('Preview: before a tap there is no frame (nothing plays by itself)', await p.locator('dash-preview').count() === 0 && !stub(page));
     await btn(page).click(); await page.waitForTimeout(800);
-    const fr = await p.locator('dash-preview iframe').evaluate((f) => ({ src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox'), rp: f.getAttribute('referrerpolicy'), title: f.title }));
+    const fr = await p.locator('dash-preview iframe').evaluate((f) => ({ src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox'), allow: f.getAttribute('allow'), rp: f.getAttribute('referrerpolicy'), title: f.title }));
     check('Preview: a second dialog opens with the frame on the stub', await modals(page) === 2 && fr.src.startsWith('/src/dev/preview-stub.html?mode=ok#aaaaaaaaaa1?autoplay=1'), JSON.stringify(fr));
-    check('Preview: sandbox has no popups and no top navigation; referrer policy set; frame titled', !/allow-popups|allow-top-navigation/.test(fr.sandbox) && /allow-scripts/.test(fr.sandbox) && fr.rp === 'strict-origin-when-cross-origin' && fr.title === 'Preview: Sea of Lanterns', JSON.stringify(fr));
+    check('Preview: sandbox has no popups, no top navigation, no Cast (presentation); no picture-in-picture; referrer policy set; frame titled', !/allow-popups|allow-top-navigation|allow-presentation/.test(fr.sandbox) && !/picture-in-picture/.test(fr.allow) && /allow-scripts/.test(fr.sandbox) && fr.rp === 'strict-origin-when-cross-origin' && fr.title === 'Preview: Sea of Lanterns', JSON.stringify(fr));
     check('Preview: "Loading preview…" goes once the player answers', await p.locator('dash-preview .line').count() === 0);
     await page.keyboard.press('Escape'); await page.waitForTimeout(500);
     check('Preview: Esc closes only the preview; the sheet stays; focus is on Preview', await p.locator('dash-preview').count() === 0 && await modals(page) === 1 && await p.locator('dash-modal .showhead').count() === 1 && /previewbtn/.test(await focused(page)), await focused(page));

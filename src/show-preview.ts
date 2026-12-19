@@ -42,8 +42,8 @@ export class DashPreview extends LitElement {
     return html`<dash-modal wide ?open=${this.open} label=${this.label} @close=${this.onClose}>
       <div class="stage">
         ${failed ? nothing : html`<iframe src=${this.src} title=${`Preview: ${this.label}`}
-          sandbox="allow-scripts allow-same-origin allow-presentation"
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin"
+          allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"
           @load=${this.onLoad}></iframe>`}
         ${failed ? html`<p class="line" role="status">The preview didn’t load. Try again later.</p>`
           : this.phase === 'loading' || this.phase === 'loaded' ? html`<p class="line" role="status">Loading preview…</p>` : nothing}
