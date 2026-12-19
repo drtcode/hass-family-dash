@@ -634,9 +634,9 @@ await block('19. Add and delete events (grown-ups only)', async () => {
     check('New event shows on the calendar', (await p.locator('.calbody').textContent()).includes('Test picnic'));
     await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
     await page.waitForTimeout(300);
-    await hold(page, p.locator('dash-modal hold-button.delhold button'), 500);
+    await hold(page, p.locator('dash-modal hold-button.del button'), 500);
     check('Delete: a short hold does nothing', ws.length === 0);
-    await hold(page, p.locator('dash-modal hold-button.delhold button'), 1600);
+    await hold(page, p.locator('dash-modal hold-button.del button'), 1600);
     await page.waitForTimeout(500);
     check('Delete calls calendar/event/delete with the uid', ws.some((w) => w.includes('calendar/event/delete') && w.includes('sample-swim')), ws.join(' | '));
     check('Deleted event is gone', !(await p.locator('.calbody').textContent()).includes('Swim lessons'));
@@ -648,7 +648,7 @@ await block('19. Add and delete events (grown-ups only)', async () => {
     check('kid-safe: no Add event', !(await p.getByRole('button', { name: 'Add event' }).count()));
     await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
     await page.waitForTimeout(300);
-    check('kid-safe: no Delete', !(await p.locator('dash-modal hold-button.delhold').count()));
+    check('kid-safe: no Delete', !(await p.locator('dash-modal hold-button.del').count()));
     await page.keyboard.press('Escape');
     await grownUp(page);
     check('grown-up: Add event appears', await p.getByRole('button', { name: 'Add event' }).count() === 1);
@@ -1002,7 +1002,7 @@ await block('24. Calendar: notes, edit, last calendar', async () => {
     const p = panel(page);
     await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
     await page.waitForTimeout(300);
-    check('Edit: hidden when the calendar can delete but not edit', !(await p.locator('dash-modal button.editbtn').count()) && (await p.locator('dash-modal hold-button.delhold').count()) === 1);
+    check('Edit: hidden when the calendar can delete but not edit', !(await p.locator('dash-modal button.editbtn').count()) && (await p.locator('dash-modal hold-button.del').count()) === 1);
     await page.close();
     const k = await open('?sun=up&sample=1&view=calendar&calfeat=7&user=kiosk');
     await panel(k.page).locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
