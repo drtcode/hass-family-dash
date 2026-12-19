@@ -19,10 +19,12 @@ export class DashPreview extends LitElement {
   @property() src = '';
   @property() label = '';
   @property({ type: Boolean }) open = false;
-  @state() private phase: 'loading' | 'ready' | 'failed' = 'loading';
-  @state() private slow = false; // the frame loaded but the player never said ready: stop saying "Loading"
+  /**
+   * loading: the frame has not loaded. loaded: it has, the player has not said ready. stalled: loaded, still no
+   * ready when the timer ran out (a slow player looks the same as a changed protocol, so the frame stays).
+   */
+  @state() private phase: 'loading' | 'loaded' | 'stalled' | 'ready' | 'failed' = 'loading';
   @query('iframe') private frame?: HTMLIFrameElement;
-  private loaded = false;
   private poll = 0;
   private timer = 0;
   private pollEnd = 0;
@@ -44,7 +46,7 @@ export class DashPreview extends LitElement {
           allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"
           @load=${this.onLoad}></iframe>`}
         ${failed ? html`<p class="line" role="status">The preview didn’t load. Try again later.</p>`
-          : this.phase === 'loading' && !this.slow ? html`<p class="line" role="status">Loading preview…</p>` : nothing}
+          : this.phase === 'loading' || this.phase === 'loaded' ? html`<p class="line" role="status">Loading preview…</p>` : nothing}
       </div>
     </dash-modal>`;
   }
@@ -68,13 +70,10 @@ export class DashPreview extends LitElement {
   /** Reset and start the "didn't load" timer. */
   private begin() {
     this.stop();
-    this.loaded = false;
     this.phase = 'loading';
-    this.slow = false;
     this.timer = window.setTimeout(() => {
-      if (this.phase !== 'loading') return;
-      if (!this.loaded) this.phase = 'failed'; // nothing at all: the frame goes
-      else this.slow = true; // loaded, no ready: keep the frame, a slow player looks the same as a changed protocol
+      if (this.phase === 'loading') this.phase = 'failed'; // nothing at all: the frame goes
+      else if (this.phase === 'loaded') this.phase = 'stalled'; // loaded, no ready: keep the frame and stop saying "Loading"
     }, window.__DASH_PREVIEW_LOAD_MS__ ?? PREVIEW_LOAD_MS);
   }
 
@@ -93,7 +92,7 @@ export class DashPreview extends LitElement {
 
   /** YouTube's player may not be listening when `load` fires, so ask every 250 ms until it answers. */
   private onLoad = () => {
-    this.loaded = true;
+    if (this.phase === 'loading') this.phase = 'loaded'; // a ready that beat the load event stays ready
     clearInterval(this.poll);
     this.pollEnd = Date.now() + POLL_MAX_MS;
     const ask = () => {

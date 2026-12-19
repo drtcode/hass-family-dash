@@ -115,7 +115,7 @@ package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
 - **Preview (movies):** a movie's page has a **Preview** button under its title. It plays the movie's trailer in a big window over the page;
   close it, or let the trailer end, to get back. **No preview** means Radarr has no trailer for it; **Preview offline**, no connection or Radarr not answering.
   Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
-  dashboard's address, and YouTube sets no tracking cookies until the video plays. Links inside the video can't take the tablet out of the dashboard.
+  dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
 - **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
   other than the default, Watching, and Find missing (if turned off) ask for a grown-up's PIN.

@@ -17,6 +17,19 @@ async function open(qs, viewport = { width: 1280, height: 800 }) {
   return { page, calls };
 }
 const panel = (page) => page.locator('family-dash-panel');
+/**
+ * The first light tile that is on offer and off, found by state and not by name, so the checks run on any house or fixture.
+ * An offline or unavailable light renders as a plain div, not a `button.tile.light`, so the selector already skips it.
+ * A disabled `button.tile.light` is a switch or fan that the kid-safe login locks, so `:not([disabled])` skips those.
+ * "Off" is needed because a check that turns a light on can't use one that is already on. Returns the tile's position,
+ * not a filtered locator: a filter would move to the next off light as soon as this one turns on.
+ */
+async function firstOffLight(scope) {
+  const tiles = scope.locator('button.tile.light');
+  const states = await tiles.evaluateAll((els) => els.map((el) => (el.disabled ? 'disabled' : el.getAttribute('aria-pressed'))));
+  const i = states.indexOf('false');
+  return i < 0 ? null : tiles.nth(i);
+}
 /** Adult mode as if the first adult typed their PIN (the harness helper; the pad itself is tested in 23–27). */
 async function grownUp(page) { await page.evaluate(() => window.dash.adult()); await page.waitForTimeout(300); }
 async function hold(page, locator, ms) {
@@ -31,7 +44,8 @@ async function hold(page, locator, ms) {
 // 1. Light toggle is optimistic and calls HA
 {
   const { page, calls } = await open('?sun=up');
-  const tile = panel(page).locator('button.tile.light', { hasText: 'Laundry cabinets' });
+  const tile = await firstOffLight(panel(page));
+  check('a light that is off is found', tile !== null);
   await tile.click();
   check('light turns on at once', (await tile.getAttribute('aria-pressed')) === 'true');
   await page.waitForTimeout(500);
@@ -116,11 +130,17 @@ async function hold(page, locator, ms) {
   await p.getByRole('tab', { name: /Outside/ }).click();
   const sw = p.locator('section.room').locator('button.tile', { hasText: 'Outdoor' });
   check('kid-safe: switch disabled in Rooms', await sw.isDisabled());
-  await p.getByRole('tab', { name: /Upstairs/ }).click();
-  const light = p.locator('section.room', { hasText: 'Laundry room' }).locator('button.tile.light');
+  // Try each tab in turn until one holds a light that is off (the tabs are the house's, so no names here)
+  let light = null;
+  for (let i = 0; i < (await p.getByRole('tab').count()) && !light; i++) {
+    await p.getByRole('tab').nth(i).click();
+    await page.waitForTimeout(200);
+    light = await firstOffLight(p.locator('section.room'));
+  }
+  check('kid-safe: a room has a light that is off', light !== null);
   await light.click();
   await page.waitForTimeout(500);
-  check('kid-safe: room light still toggles', calls.some((c) => c.includes('light turn_on') && c.includes('laundry_room_cabinets')), calls.at(-1));
+  check('kid-safe: room light still toggles', calls.some((c) => c.includes('light turn_on')), calls.at(-1));
   await page.close();
 }
 
