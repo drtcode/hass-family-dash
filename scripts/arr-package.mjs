@@ -36,6 +36,11 @@ const CALLS = [
     '{"series": [{"id": {{ series_id | int(0) }}, "seasons": {{ [{"seasonNumber": season | int(0), "monitored": monitored is sameas true}] | selectattr("seasonNumber", ">", 0) | list | to_json }}}]}'],
   ['sonarr', 'set_episodes', 'put', '/api/v3/episode/monitor',
     '{"episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}, "monitored": {{ (monitored is sameas true) | to_json }}}'],
+  // v0.24: Delete = mark for delete. Make the "delete" tag (the label is fixed here), then add it to one show.
+  // applyTags is always "add": no tag is ever removed or replaced. Nothing is ever deleted.
+  ['sonarr', 'make_delete_tag', 'post', '/api/v3/tag', '{"label": "delete"}'],
+  ['sonarr', 'mark_delete', 'put', '/api/v3/series/editor',
+    '{"seriesIds": [{{ series_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'],
 
   ['radarr', 'status', 'get', '/api/v3/system/status'],
   ['radarr', 'movies', 'get', '/api/v3/movie', '', 20],
@@ -51,6 +56,10 @@ const CALLS = [
   ['radarr', 'set_profile', 'put', '/api/v3/movie/editor', '{"movieIds": [{{ movie_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'],
   // v0.22: Watching a movie = its flag.
   ['radarr', 'set_monitored', 'put', '/api/v3/movie/editor', '{"movieIds": [{{ movie_id | int(0) }}], "monitored": {{ (monitored is sameas true) | to_json }}}'],
+  // v0.24: Delete = mark for delete (as for Sonarr above).
+  ['radarr', 'make_delete_tag', 'post', '/api/v3/tag', '{"label": "delete"}'],
+  ['radarr', 'mark_delete', 'put', '/api/v3/movie/editor',
+    '{"movieIds": [{{ movie_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'],
 ];
 
 const block = ([app, name, method, path, payload = '', timeout], twin) => [
@@ -73,8 +82,9 @@ const HEAD = `# Family dashboard: TV & Movies (Sonarr, Radarr). Optional; instal
 # - Self-signed HTTPS: each call also has an _insecure twin (verify_ssl: false). The dashboard uses it only while
 #   the app's "Accept self-signed certificate" switch (input_boolean below, Settings → Movies & TV) is on.
 # - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
-#   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes). The dashboard sends a
-#   command name and these values. No delete. Any signed-in HA user can call these;
+#   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes), mark a show or movie
+#   for delete. The dashboard sends a command name and these values.
+#   Mark for delete: make the "delete" tag, add it to one show or movie. Nothing is ever deleted. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
 input_text:
   family_dash_sonarr_url:

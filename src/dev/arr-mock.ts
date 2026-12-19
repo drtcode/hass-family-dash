@@ -2,7 +2,10 @@
 // ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down|selfsigned: what Test finds; &arrold=1: a package from
 // before v0.19, without add / quality; &arrold=019: v0.19.0, without the tag list; &arrtwins=0: before v0.18.1, without the _insecure twins;
 // ?arr=big: about 120 more invented titles on each tab, for search and A–Z, some with a Radarr-style sortTitle;
-// &arrold=021: v0.21, without the Watching calls).
+// &arrold=021: v0.21, without the Watching calls; &arrold=023: v0.23, without the Delete calls).
+// &arrdel=1: Delete (v0.24) has run before: a show (Backyard Rangers, with a missing episode and a queue item) and a movie
+// (Clockwork Fox, with a queue item) already carry the "delete" tag (id 9), which exists in both apps; &arrdel=fail: both
+// Delete calls answer 500. Without a flag, make_delete_tag adds {id: 9, label: 'delete'} and mark_delete adds the tag to the item.
 // Like Sonarr, a season's flag and its episodes' flags are separate: set_season changes only the season, set_episodes
 // only the episodes, and wanted/missing counts monitored episodes of monitored series. A season-only "unwatch" leaves
 // the missing episodes missing.
@@ -57,6 +60,7 @@ export function arrMock(mode: string, now: Date) {
   });
   // Harbor Lights: S2 E4, E5 missing; Planet Patrol: 3 missing; North Ridge: 1. Built once per show, then kept (the flags change).
   type Ep = { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title: string; monitored: boolean; airDateUtc: string; hasFile: boolean };
+  const delFlag = new URLSearchParams(location.search).get('arrdel');
   const epStore = new Map<number, Ep[]>();
   const eps = (sid: number): Ep[] => {
     if (!epStore.has(sid)) epStore.set(sid, makeEps(sid));
@@ -69,7 +73,7 @@ export function arrMock(mode: string, now: Date) {
     for (let se = 1; se <= s.statistics.seasonCount; se++) for (let e = 1; e <= 6; e++) {
       const last = se === s.statistics.seasonCount;
       const future = last && e === 6 && s.status === 'continuing';
-      const missing = (sid === 1 && last && (e === 4 || e === 5)) || (sid === 4 && last && e >= 3 && e <= 5) || (sid === 8 && last && e === 2);
+      const missing = (sid === 1 && last && (e === 4 || e === 5)) || (sid === 4 && last && e >= 3 && e <= 5) || (sid === 8 && last && e === 2) || (delFlag === '1' && sid === 2 && last && e === 2);
       out.push({ id: sid * 1000 + se * 10 + e, seriesId: sid, seasonNumber: se, episodeNumber: e, title: `Episode ${e}`, monitored: true,
         airDateUtc: iso(future ? t0 + 3 * DAY : t0 - ((s.statistics.seasonCount - se) * 60 + (7 - e) * 7) * DAY), hasFile: !missing && !future });
     }
@@ -95,6 +99,14 @@ export function arrMock(mode: string, now: Date) {
     ...(title === 'Under the Old Oak' ? { certification: 'PG-13' } : {}), // above the kids' default limit: the kid-safe lock on Preview
   }));
   const mQueue = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' } }];
+  // Tag lists per app, so make_delete_tag can add to them. &arrdel=1: the "delete" tag exists and Backyard Rangers and Clockwork Fox carry it.
+  const sTags: Array<{ id: number; label: string }> = [{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'upgrade-4k' }];
+  const mTags: Array<{ id: number; label: string }> = [{ id: 1, label: 'autostart' }, { id: 3, label: 'kids' }];
+  if (delFlag === '1') {
+    sTags.push({ id: 9, label: 'delete' }); mTags.push({ id: 9, label: 'delete' });
+    series.find((x) => x.title === 'Backyard Rangers')!.tags.push(9);
+    movies.find((x) => x.title === 'Clockwork Fox')!.tags.push(9);
+  }
   const st = { calls: [] as Array<[string, Record<string, unknown>]>, down: '' as string };
   (window as any).__ARR__ = st;
 
@@ -109,7 +121,8 @@ export function arrMock(mode: string, now: Date) {
     ...(tv ? v19.map((n) => `family_dash_sonarr_${n}`) : []),
     ...(mv ? v19.map((n) => `family_dash_radarr_${n}`) : []),
   );
-  if (!old) names.push(...(tv ? ['family_dash_sonarr_set_season', 'family_dash_sonarr_set_episodes'] : []), ...(mv ? ['family_dash_radarr_set_monitored'] : [])); // v0.22
+  if (!old || old === '023') names.push(...(tv ? ['family_dash_sonarr_set_season', 'family_dash_sonarr_set_episodes'] : []), ...(mv ? ['family_dash_radarr_set_monitored'] : [])); // v0.22
+  if (!old) names.push(...(tv ? ['family_dash_sonarr_make_delete_tag', 'family_dash_sonarr_mark_delete'] : []), ...(mv ? ['family_dash_radarr_make_delete_tag', 'family_dash_radarr_mark_delete'] : [])); // v0.24
   // Search results: invented titles across the ratings, one already in the library.
   const img = (n: number) => [{ coverType: 'poster', remoteUrl: `https://posters.example/${n}.svg` }];
   const sFound = [
@@ -128,6 +141,10 @@ export function arrMock(mode: string, now: Date) {
     { tmdbId: 7005, title: 'Backyard Film Club', year: 2025, certification: '', studio: 'Indie', images: [] },
     { id: 1, tmdbId: 6001, title: 'The Long Way Home', year: 2025, certification: 'G', studio: 'Paper Moon', images: poster(1) },
   ];
+  if (delFlag === '1') { // the hidden titles also turn up in a search of the library (inLib), for the check that Add's results drop them
+    sFound.push({ id: 2, tvdbId: 8002, title: 'Backyard Rangers', year: 2020, certification: 'TV-Y', network: 'Kids One', images: poster(1) });
+    mFound.push({ id: 2, tmdbId: 6002, title: 'Clockwork Fox', year: 2026, certification: 'G', studio: 'Paper Moon', images: poster(2) });
+  }
   const match = (list: Array<{ title: string }>, term: unknown) => {
     const t = String(term ?? '').toLowerCase().trim();
     return list.filter((x) => t === '*' || x.title.toLowerCase().includes(t));
@@ -170,8 +187,25 @@ export function arrMock(mode: string, now: Date) {
       case 'family_dash_radarr_lookup': return ok(match(mFound, data.term));
       case 'family_dash_sonarr_rootfolders': return ok([{ id: 1, path: '/data/tv', accessible: true }, { id: 2, path: '/data/tv-kids', accessible: true }, { id: 3, path: '/data/tv-grownups', accessible: true }]);
       case 'family_dash_radarr_rootfolders': return ok([{ id: 1, path: '/data/movies', accessible: true }, { id: 2, path: '/data/movies-kids', accessible: true }]);
-      case 'family_dash_sonarr_tags': return ok([{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'upgrade-4k' }]);
-      case 'family_dash_radarr_tags': return ok([{ id: 1, label: 'autostart' }, { id: 3, label: 'kids' }]);
+      case 'family_dash_sonarr_tags': return ok(sTags);
+      case 'family_dash_radarr_tags': return ok(mTags);
+      // v0.24 Delete, as Sonarr and Radarr do it: POST /tag returns the tag that has the label, or makes it; the editor adds a tag to one item
+      case 'family_dash_sonarr_make_delete_tag': case 'family_dash_radarr_make_delete_tag': {
+        if (delFlag === 'fail') return { response: { status: 500, content: 'error', headers: {} } };
+        const list = service.includes('sonarr') ? sTags : mTags;
+        const have = list.find((x) => x.label === 'delete');
+        if (have) return ok(have);
+        const made = { id: 9, label: 'delete' };
+        list.push(made);
+        return { response: { status: 201, content: made, headers: {} } };
+      }
+      case 'family_dash_sonarr_mark_delete': case 'family_dash_radarr_mark_delete': {
+        if (delFlag === 'fail') return { response: { status: 500, content: 'error', headers: {} } };
+        const x = service.includes('sonarr') ? series.find((v) => v.id === data.series_id) : movies.find((v) => v.id === data.movie_id);
+        if (!x || !(data.tag_id as number > 0)) return { response: { status: 400, content: 'bad', headers: {} } };
+        if (!x.tags.includes(data.tag_id as number)) x.tags.push(data.tag_id as number);
+        return ok([x]);
+      }
       case 'family_dash_sonarr_add': {
         const f = sFound.find((x) => x.tvdbId === data.tvdb_id);
         if (!f || series.some((x) => x.title === f.title)) return { response: { status: 400, content: [{ errorMessage: 'This series has already been added' }], headers: {} } };

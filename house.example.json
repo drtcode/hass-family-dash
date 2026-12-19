@@ -12,7 +12,7 @@
     "Kiosk"
   ],
   "names": {
-    "climate.main_thermostat": "Main floor"
+    "climate.hall_thermostat": "Hall"
   },
   "hide": [
     "media_player.*_group"

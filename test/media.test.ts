@@ -8,9 +8,9 @@ import type { Hass } from '../src/types.ts';
 const TV = 24381;
 
 function tv(state: string, features: number): Hass {
-  const id = 'media_player.living_room_tv';
+  const id = 'media_player.tv_example';
   return {
-    states: { [id]: { entity_id: id, state, attributes: { friendly_name: 'Living room TV', device_class: 'tv', supported_features: features }, last_changed: '', last_updated: '' } },
+    states: { [id]: { entity_id: id, state, attributes: { friendly_name: 'Sample TV', device_class: 'tv', supported_features: features }, last_changed: '', last_updated: '' } },
     config: { time_zone: 'Etc/GMT', unit_system: { temperature: '°C' } },
   } as unknown as Hass;
 }

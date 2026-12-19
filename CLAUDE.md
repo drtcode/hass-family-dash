@@ -11,7 +11,9 @@ hass-dash-ops repo, never here.
 - Screenshots show the house. Save them in hass-dash-ops, never here or in a PR.
 - Harness: npm run dev, flags listed in README.md > Development
 - Throwaway scripts and copies go in /tmp, never in this repo.
-- Trim test output to failures: npm run test:ui 2>&1 | grep -E '^FAIL' | head -20
+- test:ui prints the FAIL lines and one summary line (`test:ui: <n> pass, <m> fail, <k> blocks crashed`), so
+  run `npm run test:ui 2>&1 | tail -30`. For a quick loop run one block: `npm run test:ui -- --only 44`
+  (`-- --list` shows the blocks). A full run takes about 10 minutes: run it in the background.
 
 ## How work lands
 - One branch per release: build/vX.Y.Z from main. One PR per release.

@@ -212,14 +212,23 @@ function ago(iso: string | undefined, now: Date): string | undefined {
   return m < 1 ? 'Just now' : `${duration(m)} ago`;
 }
 
-/** "Laundry Room Leak Sensor Battery" -> "Laundry room leak sensor" */
+/** "Sample Leak Sensor Battery" -> "Sample leak sensor" */
 function shortName(n: string): string {
   const s = String(n ?? '').replace(/\s*battery(\s+level)?$/i, '');
   return s.charAt(0) + s.slice(1).toLowerCase();
 }
 
+/**
+ * A chore calendar lists what goes out as one text: "Compost cart, trash cart, and recycling". On a small card that
+ * reads better as "Compost, trash and recycling". Only a list with a "cart" or "bin" after an item changes; anything else
+ * (one item, a list without those words) comes back as it was.
+ */
 export function tidySummary(s: string): string {
-  return s.replace(/organics cart, garbage cart, and recycling/i, 'Organics, garbage and recycling');
+  const items = s.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i);
+  if (items.length < 2 || !items.some((i) => /\s(cart|bin)s?$/i.test(i))) return s;
+  const names = items.map((i) => i.replace(/\s+(cart|bin)s?$/i, '').trim()).filter(Boolean);
+  const text = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? s;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 // ---------- climate ----------
