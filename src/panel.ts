@@ -37,6 +37,7 @@ import {
   chipTags, defaultTier, QUALITY_LABEL, tagsToSend, tiersFor, type ArrAppCfg,
   type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
   ARR, ARR_URL, ARR_INSECURE, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
+  airMeta, arrCanWatch, chunks, itemTags, movieMeta, ownerOf,
   AZ, bucket, filterShows, letters, type SortMode,
   type ArrApp, type ArrTab, type Episode, type Missing, type Movie, type Profile, type QueueItem, type Series, type ShowVM,
 } from './arr';
@@ -240,6 +241,8 @@ export class FamilyDashPanel extends LitElement {
     { monitor: 'firstSeason', when: 'released', quality: null, person: null, tags: {} };
   /** Add's popover: the result it's for, its picks, and the button it came from (focus goes back there). */
   @state() private arrPop: { tab: ArrTab; f: FoundVM; opt: AddOpt; btn: HTMLElement } | null = null;
+  /** A Watching toggle while its calls run: which show, which season (0: the movie). */
+  @state() private arrWatchBusy: { key: string; n: number } | null = null;
   /** The show sheet's HD/4K change. */
   @state() private arrQual: { key: string; busy: boolean; msg: string } | null = null;
   /** After a grown-up's PIN: carry on with what was tapped (add, find, quality). */
@@ -1795,7 +1798,7 @@ export class FamilyDashPanel extends LitElement {
         label = r.name; body = this.renderRoom(r, true); break;
       }
     }
-    return html`<dash-modal open ?wide=${s.kind === 'camera'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => this.closePop(false)}>${body}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => this.closePop(false)}>${body}</dash-modal>`;
   }
 
   // ---------- the ⚙ sheet ----------
@@ -1864,11 +1867,11 @@ export class FamilyDashPanel extends LitElement {
           : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}
       </div>`;
     };
-    const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && !arrCanAdd(h, a));
+    const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a)));
     return html`<h3 class="sh">Movies &amp; TV</h3>
       ${row('sonarr')}${row('radarr')}
       <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>
-      ${old ? html`<p class="muted small arrnew">To add shows and movies from here, run the installer line again:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}`;
+      ${old ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}`;
   }
 
   /** The one-time (and after-a-change) TV & Movies installer line, for this release. */
@@ -2522,9 +2525,7 @@ export class FamilyDashPanel extends LitElement {
     this.arrShow = { key, state: 'idle' };
     const h = this.hass!;
     const app: ArrApp = vm.kind === 'tv' ? 'sonarr' : 'radarr';
-    if (!this.arrProfiles[app]) {
-      arrCall<Profile[]>(h, vm.kind === 'tv' ? ARR.sProfiles : ARR.mProfiles).then((p) => { this.arrProfiles = { ...this.arrProfiles, [app]: records<Profile>(p) }; }).catch(() => {});
-    }
+    this.loadArrMeta(app); // profiles (quality), folders (whose it is), tags
     if (vm.kind === 'tv') {
       arrCall<Episode[]>(h, ARR.episodes, { series_id: vm.id })
         .then((eps) => { if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, eps: records<Episode>(eps) }; })
@@ -2638,10 +2639,10 @@ export class FamilyDashPanel extends LitElement {
   }
 
   /** SD | HD | 4K, only the tiers given; one tier is just its label. */
-  private qualSeg(tiers: Quality[], cur: Quality | null, pick: (q: Quality, e: Event) => void, busy = false, lock: (q: Quality) => boolean = () => this.kidSafe): TemplateResult {
+  private qualSeg(tiers: Quality[], cur: Quality | null, pick: (q: Quality, e: Event) => void, busy = false, lock: (q: Quality) => boolean = () => this.kidSafe, radio = false): TemplateResult {
     if (tiers.length < 2) return html`<span class="qone" aria-label="Quality">${QUALITY_LABEL[tiers[0] ?? 'hd']}</span>`;
-    return html`<div class="seg qual" role="group" aria-label="Quality">${tiers.map((v) => html`<button class=${`q${v}`}
-      aria-pressed=${cur === v ? 'true' : 'false'} ?disabled=${busy} @click=${(e: Event) => { if (v !== cur) pick(v, e); }}>${lock(v) ? icon(mdiLockOutline) : nothing}${QUALITY_LABEL[v]}</button>`)}</div>`;
+    return html`<div class="seg qual" role=${radio ? 'radiogroup' : 'group'} aria-label="Quality">${tiers.map((v) => html`<button class=${`q${v}`}
+      role=${radio ? 'radio' : nothing} aria-checked=${radio ? (cur === v ? 'true' : 'false') : nothing} aria-pressed=${radio ? nothing : cur === v ? 'true' : 'false'} ?disabled=${busy} @click=${(e: Event) => { if (v !== cur) pick(v, e); }}>${lock(v) ? icon(mdiLockOutline) : nothing}${QUALITY_LABEL[v]}</button>`)}</div>`;
   }
 
   /** Family (the shared folder, key '') and then each person on Now: the rows of the Folders table and the Add sheet's person bar. */
@@ -2945,16 +2946,54 @@ export class FamilyDashPanel extends LitElement {
     el?.scrollIntoView({ block: 'start', behavior: 'instant' as ScrollBehavior });
   }
 
+  /** Watching a season: its flag (future episodes) and its existing episodes, as Sonarr's own season toggle does. Then read Sonarr again. */
+  private async arrSetSeason(vm: ShowVM, n: number, on: boolean) {
+    const h = this.hass!;
+    const key = `tv${vm.id}`;
+    const ids = (this.arrShow?.key === key ? this.arrShow.eps ?? [] : []).filter((e) => e.seasonNumber === n).map((e) => e.id);
+    this.arrWatchBusy = { key, n };
+    let err = '';
+    try {
+      await arrCall(h, ARR.sSetSeason, { series_id: vm.id, season: n, monitored: on });
+      for (const part of chunks(ids)) await arrCall(h, ARR.sSetEpisodes, { episode_ids: part, monitored: on });
+    } catch (e) { err = arrMessage('sonarr', e); }
+    await this.loadArr(true); // the truth comes from Sonarr, after an error too
+    try {
+      const eps = records<Episode>(await arrCall(h, ARR.episodes, { series_id: vm.id }));
+      if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, eps, err };
+    } catch (e) { if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, err: err || arrMessage('sonarr', e) }; }
+    this.arrWatchBusy = null;
+  }
+
+  /** Watching a movie: its flag in Radarr. */
+  private async arrSetMovie(vm: ShowVM, on: boolean) {
+    const key = `mv${vm.id}`;
+    this.arrWatchBusy = { key, n: 0 };
+    let err = '';
+    try { await arrCall(this.hass!, ARR.mSetMonitored, { movie_id: vm.id, monitored: on }); } catch (e) { err = arrMessage('radarr', e); }
+    await this.loadArr(true);
+    if (this.arrShow?.key === key) this.arrShow = { ...this.arrShow, err };
+    this.arrWatchBusy = null;
+  }
+
+  /** A Watching toggle: on (glow, a lamp dot) or off; busy while saving; 🔒 on the kid-safe tablet (a grown-up either way). */
+  private watchBtn(label: string, on: boolean, busy: boolean, act: (e: Event) => void): TemplateResult {
+    return html`<button class="watch ${on ? 'on' : ''} ${busy ? 'busy' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${busy || !!this.arrWatchBusy}
+      aria-label=${`${label}: ${on ? 'watching' : 'not watching'}`} @click=${act}>${busy ? 'Saving…' : html`${this.kidSafe ? icon(mdiLockOutline) : on ? html`<i class="lampdot" aria-hidden="true"></i>` : nothing}${on ? 'Watching' : 'Not watching'}`}</button>`;
+  }
+
   private sheetShow(vm: ShowVM): TemplateResult {
     const h = this.hass!;
     const tz = h.config.time_zone;
-    const st = this.arrShow?.key === `${vm.kind}${vm.id}` ? this.arrShow : null;
+    const key = `${vm.kind}${vm.id}`;
+    const st = this.arrShow?.key === key ? this.arrShow : null;
     const tv = vm.kind === 'tv';
+    const app = appOf(vm.kind);
+    const cfg = config.arr?.[app];
     const series = tv ? this.arr.series?.find((x) => x.id === vm.id) : undefined;
     const movie = tv ? undefined : this.arr.movies?.find((x) => x.id === vm.id);
-    const prof = this.arrProfiles[tv ? 'sonarr' : 'radarr']?.find((p) => p.id === (series ?? movie)?.qualityProfileId)?.name;
-    const watching = (series ?? movie)?.monitored;
-    const sv = tv && st?.eps ? seasonsVM(st.eps, this.now, tz) : null;
+    const item = series ?? movie;
+    const sv = tv && st?.eps ? seasonsVM(st.eps, this.now, tz, series?.seasons) : null;
     const dlEps = new Set((this.arr.sQueue ?? []).filter((q) => q.seriesId === vm.id).map((q) => q.episodeId));
     const n = tv ? sv?.missingIds.length ?? vm.missing : vm.missing;
     const state = st?.state ?? 'idle';
@@ -2962,38 +3001,65 @@ export class FamilyDashPanel extends LitElement {
       : state === 'found' ? { cls: 'found', ic: mdiCheck, label: `Found ${st!.found} · it’s in Downloading` }
       : state === 'still' ? { cls: 'still', ic: mdiClockOutline, label: 'Still looking. It will download when found.' }
       : { cls: '', ic: mdiMagnify, label: tv ? `Find the ${n} missing episode${n === 1 ? '' : 's'}` : 'Find this movie' };
-    const meta = tv ? [series?.network, series?.statistics?.seasonCount ? `${series.statistics.seasonCount} season${series.statistics.seasonCount === 1 ? '' : 's'}` : '', series?.status === 'ended' ? 'ended' : series?.nextAiring ? `next ${new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric' }).format(new Date(series.nextAiring))}` : ''].filter(Boolean).join(' · ') : [vm.sub, movie?.certification].filter(Boolean).join(' · ');
+    const meta = tv ? (series ? airMeta(series, this.now, tz) : vm.sub) : movie ? movieMeta(movie) : vm.sub;
+    const who = this.whoList();
+    const owner = item ? ownerOf(item, cfg, this.arrRoots[app], who.slice(1).map((w) => w.key)) : null;
+    const w = owner === null ? null : who.find((x) => x.key === owner);
+    const tags = itemTags(item?.tags, namedTags(cfg, this.arrTags[app]));
+    const canWatch = arrCanWatch(h, app);
+    const busy = this.arrWatchBusy?.key === key ? this.arrWatchBusy : null;
+    const reopen = (pinned: boolean) => { if (pinned) this.openSheet({ kind: 'show', tab: vm.kind, id: vm.id }); };
+    const watchNote = !canWatch ? html`<p class="muted small watchnote">To change Watching, run the installer line again (Settings → Movies &amp; TV).</p>` : nothing;
+    const quality = (() => {
+      const tiers = tiersFor(cfg);
+      if (!arrCanAdd(h, app) || tiers.length < 2) return nothing;
+      const qs = this.arrQual?.key === key ? this.arrQual : null;
+      const cur = qualityOf(item?.qualityProfileId, this.arrCfgEff(app), config.arr?.quality);
+      return html`<div class="qualrow showqual"><span class="qlbl">Quality</span>${this.qualSeg(tiers, cur, (q, e) => this.gate(true, (pinned) => {
+        reopen(pinned);
+        this.arrSetQuality(vm, q);
+      }, e), !!qs?.busy, (q) => this.kidSafe && q !== cur, true)}${qs?.msg ? html`<small class="muted" role="status">${qs.msg}</small>` : nothing}</div>`;
+    })();
+    const pills = (m: { id: number; ep: string; name: string; aired: string }) => {
+      const s = dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : state === 'still' ? 'Still looking' : `Missing · aired ${m.aired}`;
+      return html`<div class="mep"><b class="num">${m.ep}</b><span>${m.name}</span><small class=${s === `Missing · aired ${m.aired}` ? '' : 'busy'}>${s}</small></div>`;
+    };
     return html`<div class="showsheet">
       <div class="showhead">
-        <span class="pimg small">${this.posterImg(vm)}</span>
-        <div><p class="muted">${meta}</p>
-          <div class="showtags"><span class="tag">${watching ? (tv ? 'Watching for new episodes' : 'Watching for it') : 'Not watching'}</span>${prof ? html`<span class="muted small">Quality: ${prof}</span>` : nothing}</div>
-          ${(() => {
-            const app = appOf(vm.kind);
-            const cfg = config.arr?.[app];
-            const tiers = tiersFor(cfg);
-            if (!arrCanAdd(h, app) || tiers.length < 2) return nothing;
-            if (!this.arrProfiles[app]) this.loadArrMeta(app);
-            const qs = this.arrQual?.key === `${vm.kind}${vm.id}` ? this.arrQual : null;
-            return html`<div class="showqual">${this.qualSeg(tiers, qualityOf((series ?? movie)?.qualityProfileId, this.arrCfgEff(app), config.arr?.quality), (q, e) => this.gate(true, (pinned) => {
-              if (pinned) this.openSheet({ kind: 'show', tab: vm.kind, id: vm.id });
-              this.arrSetQuality(vm, q);
-            }, e), !!qs?.busy)}${qs?.msg ? html`<small class="muted" role="status">${qs.msg}</small>` : nothing}</div>`;
-          })()}</div>
+        <span class="pimg hd">${this.posterImg(vm)}</span>
+        <div class="shtxt">
+          <h2>${vm.title}</h2>
+          ${meta ? html`<p class="muted">${meta}</p>` : nothing}
+          ${w || tags.length ? html`<div class="shchips">
+            ${w ? html`<span class="whochip">${this.whoAv(w)}${w.key ? `In ${w.name}’s folder` : 'In the family folder'}</span>` : nothing}
+            ${tags.map((t) => html`<span class="itag">${t}</span>`)}
+          </div>` : nothing}
+        </div>
+        <button class="x" aria-label="Close" @click=${() => this.closeSheet()}>${icon(mdiClose)}</button>
       </div>
+      ${quality}
       ${st?.err ? html`<p class="note" role="status">${st.err}</p>` : nothing}
       ${tv ? (!sv ? html`<p class="muted">Loading episodes…</p>` : html`<div class="seasons">
+        ${series?.monitored === false ? html`<p class="muted small watchnote">Not watching this show. Turn it on in Sonarr first.</p>` : watchNote}
         ${sv.next ? html`<div class="season"><div class="srow"><b>Coming up</b><span class="muted num">${sv.next}</span></div></div>` : nothing}
         ${sv.seasons.map((se) => html`<div class="season">
-          <div class="srow"><b>${se.name}</b><span class="prog"><i style="width:${Math.min(100, se.pct)}%" class="done"></i></span><span class="muted num">${se.have}</span></div>
-          ${se.missing.map((m) => html`<div class="mep"><b class="num">${m.ep}</b><span>${m.name}</span>
-            <small class=${dlEps.has(m.id) || state === 'searching' ? 'busy' : ''}>${dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : `Missing · aired ${m.aired}`}</small></div>`)}
+          <div class="srow"><b>${se.name}</b><span class="prog"><i style="width:${Math.min(100, se.pct)}%" class="done"></i></span><span class="muted num have">${se.have}</span>
+            ${series?.monitored !== false && canWatch ? this.watchBtn(se.name, se.watching, busy?.n === se.n, (e) => this.gate(this.kidSafe, (pinned) => {
+              reopen(pinned);
+              this.arrSetSeason(vm, se.n, !se.watching);
+            }, e)) : nothing}</div>
+          ${se.missing.map(pills)}
         </div>`)}
       </div>`)
-      : html`<dl class="facts"><div><dt>Status</dt><dd>${vm.downloading ? 'Downloading' : movie?.hasFile ? 'Here' : vm.soon ? 'Not out yet' : vm.missing ? 'Missing' : 'Not watching'}</dd></div></dl>`}
+      : html`<div class="seasons">${watchNote}<div class="season"><div class="srow"><b>This movie</b>
+          <span class="muted mstatus">${vm.downloading ? 'Downloading' : movie?.hasFile ? 'Here' : vm.soon ? 'Not out yet' : vm.missing ? 'Missing' : movie?.monitored ? 'Watching for it' : 'Not watching'}</span>
+          ${canWatch && movie ? this.watchBtn('This movie', !!movie.monitored, !!busy, (e) => this.gate(this.kidSafe, (pinned) => {
+            reopen(pinned);
+            this.arrSetMovie(vm, !movie.monitored);
+          }, e)) : nothing}</div></div></div>`}
       ${n > 0 || state !== 'idle' ? html`<button class="findshow ${btn.cls}" ?disabled=${state === 'searching' || (tv && !sv)}
         @click=${(e: Event) => (state === 'idle' || state === 'still' ? this.gate(!config.kids.find, (pinned) => {
-          if (pinned) this.openSheet({ kind: 'show', tab: vm.kind, id: vm.id });
+          reopen(pinned);
           this.arrSearchShow(vm, sv?.missingIds ?? []);
         }, e) : undefined)}>${icon(this.kidSafe && !config.kids.find && state === 'idle' ? mdiLockOutline : btn.ic)}${btn.label}</button>` : nothing}
     </div>`;

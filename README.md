@@ -109,10 +109,11 @@ package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
   sits beside them. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
 - **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
   episodes (or when, for a movie), SD | HD | 4K and tags. The sheet remembers your picks until it closes.
-- **A show's page:** its seasons (newest first, what's coming up on top), the missing episodes, **Find missing**,
-  and the quality switch.
+- **A show's page:** when it airs, whose folder it's in and its tags; the quality switch; its seasons (newest
+  first, what's coming up on top) with the missing episodes and **Find missing**. Each season (and each movie) has a
+  **Watching** switch: off, Sonarr stops looking for that season, as with Sonarr's own season switch.
 - **Kids' limits:** on the kid-safe tablet, a rating above the limit, unrated titles (unless allowed), a quality
-  other than the default, and Find missing (if turned off) ask for a grown-up's PIN.
+  other than the default, Watching, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
 ## Development
@@ -154,7 +155,7 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
-`&arrold=1|019` (a package from before v0.19, or v0.19.0 without the tag list), `&arrtwins=0` (no `_insecure` twins),
+`&arrold=1|019|021` (a package from before v0.19, v0.19.0 without the tag list, or v0.21 without the Watching calls), `&arrtwins=0` (no `_insecure` twins),
 `&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits).
 
 ## Where things live

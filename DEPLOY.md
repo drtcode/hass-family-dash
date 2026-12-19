@@ -107,8 +107,9 @@ from before v0.10.0 need the new `loader.js` once: re-run the installer, or copy
 Media gets **TV** and **Movies** tabs when Home Assistant can talk to Sonarr and/or Radarr. They show posters, what's
 missing, what's downloading, and **Find missing**. Set up either one, or both.
 
-**How it works.** One small package, `packages/family_dash_arr.yaml`, holds fixed `rest_command`s. They only read and
-start searches: there is no delete and no free-form path, and ids are whole numbers. The addresses live in two
+**How it works.** One small package, `packages/family_dash_arr.yaml`, holds fixed `rest_command`s. They read, search,
+add, change a quality profile and turn Watching on or off (v0.22): there is no delete and no free-form path, and ids
+are whole numbers. The addresses live in two
 helpers (`input_text.family_dash_sonarr_url`, `…_radarr_url`) that you set from the dashboard; HA checks each one is a
 plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's `secrets.yaml`: the dashboard has no
 key field, and the browser never sees them.
@@ -178,6 +179,21 @@ more titles an **A–Z strip** runs beside the posters: tap a letter (it switche
 a big letter shows where you are. "The", "A" and "An" at the start are skipped; titles starting with a digit are under #.
 Search and order are for this visit only.
 
+**A show's page (v0.22+).** Tap a poster: the poster, title and when it airs ("Sundays at 7 pm", "Next: Sun 7 pm",
+"Back Mar 4", "Ended"), whose folder it's in ("In Mia's folder" / "In the family folder") and its named tags; then
+**Quality** (SD | HD | 4K), the seasons (newest first, what's coming up on top) with what's missing, and **Find the N
+missing episodes**. Each season has a **Watching / Not watching** switch, and a movie has one for itself:
+- **Watching a season** means what Sonarr's own season switch does: the season's flag (for episodes still to come)
+  **and every episode in it**, those already downloaded included. Turning it off stops Sonarr looking for that season's
+  missing episodes, so they leave the missing count. A movie's switch is its Radarr flag.
+- A show that's off in Sonarr itself shows "Not watching this show. Turn it on in Sonarr first." and no switches (the
+  dashboard never changes the whole show).
+- On the kid-safe tablet the switches ask for a grown-up's PIN both ways.
+- New calls: `family_dash_sonarr_set_season` (`POST /api/v3/seasonpass`), `family_dash_sonarr_set_episodes`
+  (`PUT /api/v3/episode/monitor`) and `family_dash_radarr_set_monitored` (`PUT /api/v3/movie/editor`), each with its
+  `_insecure` twin. **Run the `--arr` installer line again (v0.22)** to get them; until then the page says so and has
+  no switches.
+
 **Outages.** If Sonarr or Radarr stops answering (two misses in a row), Media says so, keeps what it last had, and Now
 shows a notice until it's back. Away from Media, the dashboard checks each app's status every 5 minutes (2 while one is down).
 
@@ -187,7 +203,9 @@ HA's developer tools (or its API) as the tablet user could add a show above the 
 things on the tablet, are a choice the dashboard makes, not something HA enforces. Gated in the dashboard only:
 - adding a title above the kids' limit (or unrated, unless allowed);
 - a quality other than the default, on Add and on a show's page;
-- **Find missing** / **Find all missing** when *Kids can find missing* is off.
+- **Find missing** / **Find all missing** when *Kids can find missing* is off;
+- **Watching / Not watching** (v0.22). Unwatching changes the episode flags in Sonarr, and the tablet user can call it
+  through HA's API like any other action here.
 
 Nothing here can delete.
 
@@ -358,4 +376,5 @@ local-network-only login are what keep that out of reach.
 
 Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
-above the kids' limit, a quality other than the default (on Add and on a show), and Find missing when kids can't.
+above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and
+Watching / Not watching (it changes Sonarr's episode flags).

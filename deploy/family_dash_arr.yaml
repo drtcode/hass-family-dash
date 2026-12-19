@@ -7,8 +7,9 @@
 # - API keys: only in secrets.yaml (sonarr_api_key, radarr_api_key). Never in the dashboard, never in the browser.
 # - Self-signed HTTPS: each call also has an _insecure twin (verify_ssl: false). The dashboard uses it only while
 #   the app's "Accept self-signed certificate" switch (input_boolean below, Settings → Movies & TV) is on.
-# - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder) and change a quality
-#   profile. The dashboard sends a command name and these values. No delete. Any signed-in HA user can call these;
+# - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
+#   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes). The dashboard sends a
+#   command name and these values. No delete. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
 input_text:
   family_dash_sonarr_url:
@@ -101,6 +102,18 @@ rest_command:
     headers: { X-Api-Key: !secret sonarr_api_key }
     content_type: application/json
     payload: '{"seriesIds": [{{ series_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'
+  family_dash_sonarr_set_season:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/seasonpass"
+    method: post
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"series": [{"id": {{ series_id | int(0) }}, "seasons": {{ [{"seasonNumber": season | int(0), "monitored": monitored is sameas true}] | selectattr("seasonNumber", ">", 0) | list | to_json }}}]}'
+  family_dash_sonarr_set_episodes:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/episode/monitor"
+    method: put
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}, "monitored": {{ (monitored is sameas true) | to_json }}}'
   family_dash_radarr_status:
     url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/system/status"
     method: get
@@ -157,6 +170,12 @@ rest_command:
     headers: { X-Api-Key: !secret radarr_api_key }
     content_type: application/json
     payload: '{"movieIds": [{{ movie_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'
+  family_dash_radarr_set_monitored:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/movie/editor"
+    method: put
+    headers: { X-Api-Key: !secret radarr_api_key }
+    content_type: application/json
+    payload: '{"movieIds": [{{ movie_id | int(0) }}], "monitored": {{ (monitored is sameas true) | to_json }}}'
   family_dash_sonarr_status_insecure:
     url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/system/status"
     method: get
@@ -243,6 +262,20 @@ rest_command:
     content_type: application/json
     payload: '{"seriesIds": [{{ series_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'
     verify_ssl: false
+  family_dash_sonarr_set_season_insecure:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/seasonpass"
+    method: post
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"series": [{"id": {{ series_id | int(0) }}, "seasons": {{ [{"seasonNumber": season | int(0), "monitored": monitored is sameas true}] | selectattr("seasonNumber", ">", 0) | list | to_json }}}]}'
+    verify_ssl: false
+  family_dash_sonarr_set_episodes_insecure:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/episode/monitor"
+    method: put
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}, "monitored": {{ (monitored is sameas true) | to_json }}}'
+    verify_ssl: false
   family_dash_radarr_status_insecure:
     url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/system/status"
     method: get
@@ -309,4 +342,11 @@ rest_command:
     headers: { X-Api-Key: !secret radarr_api_key }
     content_type: application/json
     payload: '{"movieIds": [{{ movie_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'
+    verify_ssl: false
+  family_dash_radarr_set_monitored_insecure:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/movie/editor"
+    method: put
+    headers: { X-Api-Key: !secret radarr_api_key }
+    content_type: application/json
+    payload: '{"movieIds": [{{ movie_id | int(0) }}], "monitored": {{ (monitored is sameas true) | to_json }}}'
     verify_ssl: false

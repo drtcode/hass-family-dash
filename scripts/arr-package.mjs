@@ -31,6 +31,11 @@ const CALLS = [
     '{"tvdbId": {{ tvdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "seasonFolder": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "addOptions": { "monitor": {{ (monitor if monitor in ["firstSeason", "future", "all"] else "firstSeason") | to_json }}, "searchForMissingEpisodes": {{ (monitor != "future") | to_json }} } }', 30],
   ['sonarr', 'tags', 'get', '/api/v3/tag'],
   ['sonarr', 'set_profile', 'put', '/api/v3/series/editor', '{"seriesIds": [{{ series_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'],
+  // v0.22: Watching. A season = its flag (future episodes) + its existing episodes; never the series flag.
+  ['sonarr', 'set_season', 'post', '/api/v3/seasonpass',
+    '{"series": [{"id": {{ series_id | int(0) }}, "seasons": {{ [{"seasonNumber": season | int(0), "monitored": monitored is sameas true}] | selectattr("seasonNumber", ">", 0) | list | to_json }}}]}'],
+  ['sonarr', 'set_episodes', 'put', '/api/v3/episode/monitor',
+    '{"episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}, "monitored": {{ (monitored is sameas true) | to_json }}}'],
 
   ['radarr', 'status', 'get', '/api/v3/system/status'],
   ['radarr', 'movies', 'get', '/api/v3/movie', '', 20],
@@ -44,6 +49,8 @@ const CALLS = [
     '{"tmdbId": {{ tmdb_id | int(0) }}, "title": {{ (title | string)[:200] | to_json }}, "qualityProfileId": {{ profile_id | int(0) }}, "rootFolderPath": {{ (root | string)[:255] | to_json }}, "monitored": true, "tags": {{ (tags if tags is iterable and tags is not string else []) | map("int") | select(">", 0) | list | to_json }}, "minimumAvailability": {{ ("announced" if when == "now" else "released") | to_json }}, "addOptions": { "searchForMovie": true } }', 30],
   ['radarr', 'tags', 'get', '/api/v3/tag'],
   ['radarr', 'set_profile', 'put', '/api/v3/movie/editor', '{"movieIds": [{{ movie_id | int(0) }}], "qualityProfileId": {{ profile_id | int(0) }}}'],
+  // v0.22: Watching a movie = its flag.
+  ['radarr', 'set_monitored', 'put', '/api/v3/movie/editor', '{"movieIds": [{{ movie_id | int(0) }}], "monitored": {{ (monitored is sameas true) | to_json }}}'],
 ];
 
 const block = ([app, name, method, path, payload = '', timeout], twin) => [
@@ -65,8 +72,9 @@ const HEAD = `# Family dashboard: TV & Movies (Sonarr, Radarr). Optional; instal
 # - API keys: only in secrets.yaml (sonarr_api_key, radarr_api_key). Never in the dashboard, never in the browser.
 # - Self-signed HTTPS: each call also has an _insecure twin (verify_ssl: false). The dashboard uses it only while
 #   the app's "Accept self-signed certificate" switch (input_boolean below, Settings → Movies & TV) is on.
-# - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder) and change a quality
-#   profile. The dashboard sends a command name and these values. No delete. Any signed-in HA user can call these;
+# - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
+#   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes). The dashboard sends a
+#   command name and these values. No delete. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
 input_text:
   family_dash_sonarr_url:

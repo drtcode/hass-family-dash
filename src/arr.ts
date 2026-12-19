@@ -35,6 +35,10 @@ export const ARR = {
   mAdd: 'family_dash_radarr_add',
   mSetProfile: 'family_dash_radarr_set_profile',
   mTags: 'family_dash_radarr_tags',
+  // v0.22: Watching (re-run `install.sh --arr`): a season's flag + its episodes; a movie's flag
+  sSetSeason: 'family_dash_sonarr_set_season',
+  sSetEpisodes: 'family_dash_sonarr_set_episodes',
+  mSetMonitored: 'family_dash_radarr_set_monitored',
 } as const;
 
 /** Tags to pick from on Add (v0.19.1 package): only those an admin gave a display name. */
@@ -94,7 +98,7 @@ export async function arrStatus(h: Hass, app: ArrApp): Promise<string> {
 }
 
 /** Ids these commands take; every one must be a whole number above 0. */
-const ID_KEYS = ['series_id', 'movie_id', 'tvdb_id', 'tmdb_id', 'profile_id'] as const;
+const ID_KEYS = ['series_id', 'movie_id', 'tvdb_id', 'tmdb_id', 'profile_id', 'season'] as const;
 
 export class ArrError extends Error {}
 
@@ -133,6 +137,7 @@ export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<st
     if (!Array.isArray(ids) || !ids.length || !ids.every((n) => Number.isInteger(n) && n > 0)) throw new ArrError('bad id');
   }
   if ('tags' in data && !(Array.isArray(data.tags) && data.tags.every((n) => Number.isInteger(n) && n > 0))) throw new ArrError('bad id');
+  if ('monitored' in data && typeof data.monitored !== 'boolean') throw new ArrError('bad value');
   if ('term' in data && !(typeof data.term === 'string' && data.term.trim() && data.term.length <= 100)) throw new ArrError('bad search');
   const r = await h.callService('rest_command', arrCmdName(h, cmd), data, undefined, false, true);
   const res = (r?.response ?? r) as { status?: number; content?: unknown } | undefined;
@@ -147,13 +152,14 @@ export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<st
 interface Img { coverType?: string; remoteUrl?: string }
 export interface Series {
   id: number; title: string; sortTitle?: string; year?: number; status?: string; network?: string; monitored?: boolean; nextAiring?: string;
-  qualityProfileId?: number; images?: Img[]; statistics?: { seasonCount?: number; episodeCount?: number; episodeFileCount?: number };
+  previousAiring?: string; qualityProfileId?: number; images?: Img[]; statistics?: { seasonCount?: number; episodeCount?: number; episodeFileCount?: number };
+  seasons?: Array<{ seasonNumber: number; monitored?: boolean }>; rootFolderPath?: string; path?: string; tags?: number[];
 }
 export interface Episode { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title?: string; airDateUtc?: string; hasFile?: boolean; monitored?: boolean }
 export interface Missing { id: number; seriesId: number; seasonNumber?: number; episodeNumber?: number; title?: string; airDateUtc?: string }
 export interface Movie {
   id: number; title: string; sortTitle?: string; year?: number; monitored?: boolean; hasFile?: boolean; isAvailable?: boolean; status?: string;
-  runtime?: number; certification?: string; qualityProfileId?: number; images?: Img[];
+  runtime?: number; certification?: string; qualityProfileId?: number; images?: Img[]; rootFolderPath?: string; path?: string; tags?: number[];
 }
 export interface QueueItem {
   id: number; seriesId?: number; episodeId?: number; movieId?: number; title?: string; status?: string; trackedDownloadState?: string;
@@ -302,9 +308,13 @@ export function queueVMs(tv: QueueItem[], mv: QueueItem[]): QueueVM[] {
 
 // ---------- a show's seasons (its sheet) ----------
 
-export interface SeasonVM { name: string; have: string; pct: number; missing: Array<{ id: number; ep: string; name: string; aired: string }>; next?: string }
+export interface SeasonVM {
+  n: number; name: string; have: string; pct: number; missing: Array<{ id: number; ep: string; name: string; aired: string }>; next?: string;
+  /** Watching: Sonarr's season flag; without one, whether any of its episodes is monitored. */
+  watching: boolean;
+}
 
-export function seasonsVM(eps: Episode[], now: Date, tz: string): { seasons: SeasonVM[]; missingIds: number[]; next: string } {
+export function seasonsVM(eps: Episode[], now: Date, tz: string, flags?: Series['seasons']): { seasons: SeasonVM[]; missingIds: number[]; next: string } {
   const by = new Map<number, Episode[]>();
   for (const e of eps) if (e.seasonNumber > 0) (by.get(e.seasonNumber) ?? by.set(e.seasonNumber, []).get(e.seasonNumber)!).push(e);
   const aired = (e: Episode) => !!e.airDateUtc && Date.parse(e.airDateUtc) <= now.getTime();
@@ -317,7 +327,8 @@ export function seasonsVM(eps: Episode[], now: Date, tz: string): { seasons: Sea
     const missing = list.filter((e) => e.monitored && !e.hasFile && aired(e))
       .map((e) => ({ id: e.id, ep: `E${e.episodeNumber}`, name: e.title ?? '', aired: shortDay(e.airDateUtc!, tz) }));
     missingIds.push(...missing.map((m) => m.id));
-    return { name: `Season ${n}`, have: out < list.length ? `${have} of ${out} aired` : `${have} of ${list.length}`, pct: list.length ? Math.round((have / Math.max(1, out || list.length)) * 100) : 0, missing };
+    const flag = flags?.find((f) => f.seasonNumber === n)?.monitored;
+    return { n, watching: flag ?? list.some((e) => e.monitored), name: `Season ${n}`, have: out < list.length ? `${have} of ${out} aired` : `${have} of ${list.length}`, pct: list.length ? Math.round((have / Math.max(1, out || list.length)) * 100) : 0, missing };
   });
   const up = eps.filter((e) => e.seasonNumber > 0 && e.airDateUtc && !aired(e)).sort((a, b) => Date.parse(a.airDateUtc!) - Date.parse(b.airDateUtc!))[0];
   return { seasons, missingIds, next: up ? `${shortDay(up.airDateUtc!, tz)} · S${up.seasonNumber} E${up.episodeNumber}` : '' };
@@ -458,6 +469,73 @@ export function addDefaults(cfg: ArrAppCfg | undefined, named: ReturnType<typeof
 /** Does this add need a grown-up's PIN? Kid-safe and either above the kids' limit or not the default quality. Asked at the tap, every time. */
 export function addNeedsPin(o: { kidSafe: boolean; cert: string | undefined; kids: Kids; quality: Quality; dflt: Quality }): boolean {
   return o.kidSafe && (!kidsMayAdd(o.cert, o.kids) || o.quality !== o.dflt);
+}
+
+/** The show sheet's Watching toggles: the package has the v0.22 commands (Sonarr needs both season calls). */
+export function arrCanWatch(h: Hass, app: ArrApp): boolean {
+  const rc = h.services?.rest_command ?? {};
+  return (app === 'sonarr' ? [ARR.sSetSeason, ARR.sSetEpisodes] : [ARR.mSetMonitored]).every((c) => c in rc);
+}
+
+/** At most this many episode ids per set_episodes call (a long daily show is sent in parts). */
+export const EPISODE_CHUNK = 250;
+export const chunks = <T>(list: T[], n = EPISODE_CHUNK): T[][] => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
+
+// ---------- the show sheet (v0.22) ----------
+
+const fmt = (iso: string | number, tz: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: tz, ...o }).format(new Date(iso));
+/** "7 pm", "7:30 pm" (minutes only when not :00). */
+function hourOf(iso: string, tz: string): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.hour}${p.minute !== '00' ? `:${p.minute}` : ''} ${String(p.dayPeriod).toLowerCase()}`;
+}
+/**
+ * A show's line under its title: "Sundays at 7 pm" (weekly: the last episode was 7 days before the next, ± 1 h),
+ * "Next: Sun 7 pm" (within 8 days), "Back Mar 4" (later), "Ended", "Not out yet"; then "· N seasons". House time zone.
+ */
+export function airMeta(s: Series, now: Date, tz: string): string {
+  const n = s.statistics?.seasonCount ?? 0;
+  const seasons = n ? `${n} season${n === 1 ? '' : 's'}` : '';
+  let when = '';
+  if (s.status === 'ended') when = 'Ended';
+  else if (s.nextAiring) {
+    const next = Date.parse(s.nextAiring);
+    const prev = s.previousAiring ? Date.parse(s.previousAiring) : NaN;
+    if (Math.abs(next - prev - 7 * 86_400_000) <= 3_600_000) when = `${fmt(s.nextAiring, tz, { weekday: 'long' })}s at ${hourOf(s.nextAiring, tz)}`;
+    else if (next - now.getTime() <= 8 * 86_400_000) when = `Next: ${fmt(s.nextAiring, tz, { weekday: 'short' })} ${hourOf(s.nextAiring, tz)}`;
+    else when = `Back ${fmt(s.nextAiring, tz, { month: 'short', day: 'numeric' })}`;
+  } else if (s.status === 'upcoming') when = 'Not out yet';
+  return [when, seasons].filter(Boolean).join(' · ');
+}
+/** A movie's line: "2026 · 1 h 38 · PG". */
+export function movieMeta(m: Movie): string {
+  const rt = m.runtime ? `${Math.floor(m.runtime / 60) ? `${Math.floor(m.runtime / 60)} h ` : ''}${String(m.runtime % 60).padStart(2, '0')}` : '';
+  return [m.year ? String(m.year) : '', rt, m.certification ?? ''].filter(Boolean).join(' · ');
+}
+
+/** A folder path for comparing: no trailing slash; Windows-style paths ignore case. */
+const normPath = (p: string): string => { const t = p.replace(/[\\/]+$/, ''); return /^[A-Za-z]:|^\\\\/.test(t) ? t.toLowerCase() : t; };
+/**
+ * Whose folder an item is in: its rootFolderPath, else the longest library folder its path is inside (whole path
+ * segments: /data/tv-kids/x is not in /data/tv). A person's folder → that person (the first listed); Family's (unset:
+ * the app's first folder, as on Add) → ''; anything else → null (no chip, never a raw path).
+ */
+export function ownerOf(item: { rootFolderPath?: string; path?: string }, cfg: ArrAppCfg | undefined, roots: RootFolder[] | undefined, peopleKeys: string[]): string | null {
+  let folder = item.rootFolderPath ? normPath(item.rootFolderPath) : '';
+  if (!folder && item.path) {
+    const p = normPath(item.path);
+    folder = (roots ?? []).map((r) => normPath(r.path)).filter((r) => p === r || p.startsWith(`${r}/`) || p.startsWith(`${r}\\`)).sort((a, b) => b.length - a.length)[0] ?? '';
+  }
+  if (!folder) return null;
+  const person = peopleKeys.find((k) => cfg?.folders?.[k] && normPath(cfg.folders[k]) === folder);
+  if (person) return person;
+  const family = cfg?.root ?? (roots ?? []).find((r) => r.accessible !== false)?.path; // unset: the app's first folder (as on Add)
+  return family && normPath(family) === folder ? '' : null;
+}
+/** An item's tags as their display names, in Settings' order; unnamed tags never show. */
+export function itemTags(ids: number[] | undefined, named: ReturnType<typeof namedTags>): string[] {
+  const have = new Set(ids ?? []);
+  return named.filter((t) => have.has(t.id)).map((t) => t.name);
 }
 
 /** The add sheet's and Settings' check: the package has the v0.19 commands. */

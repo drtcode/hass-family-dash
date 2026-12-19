@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.22.0
+- **A show's page, redone.** The poster, the title, when it airs (**Sundays at 7 pm**, **Next: Sun 7 pm**, **Back Mar 4**, **Ended**), whose folder it's in (**In Mia's folder** / **In the family folder**) and its tags. Then **Quality**, the seasons with what's missing, and **Find missing**. Only the seasons scroll; the page has its own close.
+- **Watching:** a **Watching / Not watching** switch on each season, and on each movie. A season's switch works like Sonarr's own: the season and every episode in it, so turning it off takes its missing episodes off the list (and **Find missing** stops looking for them). A show that's off in Sonarr says so and has no switches. On the kid-safe tablet the switch asks for a grown-up's PIN.
+- **Changed:** on a show's page the 🔒 shows only on the quality tiers other than the current one.
+- **Changed:** Settings → Movies & TV's installer reminder now reads "To get the latest TV & Movies features, run the installer line again".
+- **Run the `--arr` installer line again** (new calls: a season's flag, its episodes, a movie's flag). Until then the page works without the switches.
+
 ## v0.21.0
 - **Find a title fast** (TV and Movies): a **Find in TV / Find in Movies** box above the posters filters as you type (every word; accents and case don't matter). **To do first · A–Z** sorts, and with 20 or more titles an **A–Z strip** runs down the side: tap a letter, or drag along it (a big letter shows where you are).
 - **Changed: Add's choices are per result.** The Add sheet is now just the search and its results; **Add** on a result opens its choices beside it (a bottom sheet on a phone): **For**, the episodes (or when, for a movie), **SD | HD | 4K**, tags, then **Cancel** / **Add**.

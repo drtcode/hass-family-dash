@@ -14,6 +14,8 @@ export class DashModal extends LitElement {
   @property({ type: Boolean }) open = false;
   /** Nearly full screen on black, title and close over the picture (cameras). */
   @property({ type: Boolean, reflect: true }) wide = false;
+  /** No header: the content brings its own title and 56px close (the show sheet); a fixed height, the content scrolls inside. */
+  @property({ type: Boolean, reflect: true }) bare = false;
   /** Set while something on top of the sheet (Add's popover) takes Esc: the sheet stays open. */
   holdCancel = false;
   @query('dialog') private dialog!: HTMLDialogElement;
@@ -37,6 +39,9 @@ export class DashModal extends LitElement {
     :host([wide]) h2 { text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
     :host([wide]) .x { background: rgba(255, 255, 255, .16); color: #F2EFE9; }
     :host([wide]) .body { padding: 0; flex: 1; display: flex; overflow: hidden; }
+    :host([bare]) dialog { width: min(720px, 94vw); height: calc(100vh - 48px); max-height: calc(100vh - 48px); }
+    :host([bare]) header { display: none; }
+    :host([bare]) .body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 20px 20px 20px 24px; overflow: hidden; }
     @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
     @media (max-width: 760px) {
       dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
@@ -47,6 +52,8 @@ export class DashModal extends LitElement {
       :host([wide]) dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; }
       :host([wide]) header { padding-top: calc(10px + env(safe-area-inset-top)); }
       :host([wide]) .body { padding: 0; }
+      :host([bare]) dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+      :host([bare]) .body { padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
     }
     @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
   `;
