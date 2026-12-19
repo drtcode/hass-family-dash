@@ -160,6 +160,8 @@ export interface Missing { id: number; seriesId: number; seasonNumber?: number; 
 export interface Movie {
   id: number; title: string; sortTitle?: string; year?: number; monitored?: boolean; hasFile?: boolean; isAvailable?: boolean; status?: string;
   runtime?: number; certification?: string; qualityProfileId?: number; images?: Img[]; rootFolderPath?: string; path?: string; tags?: number[];
+  /** An 11-character YouTube video id, or empty. */
+  youTubeTrailerId?: string;
 }
 export interface QueueItem {
   id: number; seriesId?: number; episodeId?: number; movieId?: number; title?: string; status?: string; trackedDownloadState?: string;

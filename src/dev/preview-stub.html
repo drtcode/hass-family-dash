@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Dev harness only (never in dash.js): stands in for the youtube-nocookie.com player behind a movie's Preview.
+     Address: /src/dev/preview-stub.html?mode=ok|error|slow#<id>?<the embed's own query, with origin=...>
+     It speaks the player messages the dashboard expects (see src/preview.ts):
+       mode=ok     answers "listening" with {"event":"onReady"}
+       mode=error  answers "listening" with {"event":"onError","info":150}
+       mode=slow   never answers
+     The "End" button posts {"event":"onStateChange","info":0}, as a finished trailer does.
+     Nothing here comes from the house. -->
+<meta charset="utf-8">
+<title>Preview stub</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 16px system-ui, sans-serif; }
+  main { height: 100%; display: grid; place-items: center; align-content: center; gap: 12px; text-align: center; }
+  svg { width: 72px; height: 72px; fill: #ddd; }
+  button { font: inherit; font-weight: 600; padding: 12px 20px; border-radius: 12px; border: 0; background: #333; color: #fff; }
+</style>
+<main>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+  <div id="id"></div>
+  <button id="end" type="button">End</button>
+</main>
+<script>
+  const mode = new URLSearchParams(location.search).get('mode') || 'ok';
+  const hash = location.hash.slice(1);
+  const q = hash.indexOf('?');
+  document.getElementById('id').textContent = (q < 0 ? hash : hash.slice(0, q)) + ' · ' + mode;
+  const parentOrigin = new URLSearchParams(q < 0 ? '' : hash.slice(q + 1)).get('origin') || location.origin;
+  const send = (o) => parent.postMessage(JSON.stringify(o), parentOrigin);
+  let answered = false;
+  addEventListener('message', (e) => {
+    if (e.source !== parent) return;
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.event !== 'listening' || answered || mode === 'slow') return;
+    answered = true;
+    send(mode === 'error' ? { event: 'onError', info: 150 } : { event: 'onReady' });
+  });
+  document.getElementById('end').addEventListener('click', () => send({ event: 'onStateChange', info: 0 }));
+</script>

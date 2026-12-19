@@ -112,7 +112,12 @@ package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
 - **A show's page:** when it airs, whose folder it's in and its tags; the quality switch; its seasons (newest
   first, what's coming up on top) with the missing episodes and **Find missing**. Each season (and each movie) has a
   **Watching** switch: off, Sonarr stops looking for that season, as with Sonarr's own season switch.
-- **Kids' limits:** on the kid-safe tablet, a rating above the limit, unrated titles (unless allowed), a quality
+- **Preview (movies):** a movie's page has a **Preview** button under its title. It plays the movie's trailer in a big window over the page;
+  close it, or let the trailer end, to get back. **No preview** means Radarr has no trailer for it; **Preview offline**, no connection or Radarr not answering.
+  Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
+  dashboard's address, and YouTube sets no tracking cookies until the video plays. Links inside the video can't take the tablet out of the dashboard.
+  Turn it off in Settings → Movies & TV → **Movie previews**.
+- **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
   other than the default, Watching, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
@@ -156,7 +161,8 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
 `&arrold=1|019|021` (a package from before v0.19, v0.19.0 without the tag list, or v0.21 without the Watching calls), `&arrtwins=0` (no `_insecure` twins),
-`&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits).
+`&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits),
+`&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 
 ## Where things live
 
@@ -169,6 +175,7 @@ installed with no addresses; about 120 titles per tab for search and A–Z), `&a
   (files under `/local/` are public).
 - `src/arr.ts`: TV & Movies (Sonarr and Radarr through fixed rest_commands): the calls, the library, search and A–Z,
   adding. `scripts/arr-package.mjs` writes `deploy/family_dash_arr.yaml` (and `deploy/arr.hash`).
+- `src/preview.ts`, `src/show-preview.ts`: a movie's Preview (the trailer's URL, the button's state, the PIN rule, the player's messages; and the window).
 - `src/settings.ts`: the settings saved from the ⚙ sheet (house and tablet layers), checked field by field.
 - `src/dev/`: the dev harness (`harness.ts`, a mock Home Assistant) and `arr-mock.ts` (a made-up Sonarr and Radarr).
 - `install.sh`, `deploy/update.py`, `deploy/family_dash_updater.yaml`: the installer and signed updates.
@@ -206,8 +213,8 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 
 List entries can be plain ids or `{ "entity": "…", "name": "…" }`.
 
-`arr` (TV & Movies: the quality profiles and default, folders, the default person, tag names and modes) is
-**house-only**: admins set it in ⚙ Settings → Movies & TV. It's never read from the YAML or the tablet layer.
+`arr` (TV & Movies: the quality profiles and default, folders, the default person, tag names and modes, and `preview`: Movie previews, on
+unless set to false) is **house-only**: admins set it in ⚙ Settings → Movies & TV. It's never read from the YAML or the tablet layer.
 
 ## Design rules
 

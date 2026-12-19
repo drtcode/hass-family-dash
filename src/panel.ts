@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiPowerSleep, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh, mdiClose,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh, mdiClose, mdiVideoOffOutline,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -15,6 +15,8 @@ import { arm as armExit } from './kiosk-guard';
 import { injectFonts } from './fonts';
 import './hold-button';
 import './modal';
+import './show-preview';
+import { activeAt, previewNeedsPin, previewOf, PREVIEW_LABEL } from './preview';
 import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import {
@@ -145,6 +147,10 @@ export class FamilyDashPanel extends LitElement {
   @state() private loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
   @state() private phone = false;
   @state() private lastTouch = Date.now();
+  /** A trailer open over a movie's sheet. `since` is on the `now` clock (lastTouch's), `sinceReal` on Date.now() (lastReal's). */
+  @state() private preview: { key: string; src: string; title: string; since: number; sinceReal: number } | null = null;
+  /** Is the browser online? (The harness can say no.) A trailer needs it. */
+  @state() private online = !window.__DASH_OFFLINE__ && navigator.onLine;
   /** Sleep (rail button): the Night clock or art right away, until the next touch. */
   @state() private sleepNow = false;
   /** Settings sheet: Custom… picked, text not typed yet. */
@@ -272,6 +278,9 @@ export class FamilyDashPanel extends LitElement {
     this.addEventListener('keydown', this.onActivity, { capture: true });
     this.addEventListener('keydown', this.onPopKey, { capture: true });
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('online', this.onNet);
+    window.addEventListener('offline', this.onNet);
+    this.onNet(); // the dev harness sets its offline flag after the element is made
     this.addEventListener('pointerup', this.onWakeUp, { capture: true });
     this.addEventListener('pointercancel', this.onWakeCancel, { capture: true });
     this.swipes.attach();
@@ -312,6 +321,8 @@ export class FamilyDashPanel extends LitElement {
 
   disconnectedCallback() {
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('online', this.onNet);
+    window.removeEventListener('offline', this.onNet);
     super.disconnectedCallback();
     this.ro.disconnect();
     this.colRo.disconnect();
@@ -431,7 +442,8 @@ export class FamilyDashPanel extends LitElement {
       }
       if (dirty) this.pending = p;
     }
-    if (this.sheet && (this.sleeping || this.artOn)) this.sheet = null;
+    if (this.sheet && (this.sleeping || this.artOn)) { this.sheet = null; this.preview = null; }
+    if (this.preview && this.sheet?.kind !== 'show') this.preview = null; // whatever swapped the sheet, no trailer starts on its own later
     if (changed.has('view') && this.view === 'calendar') this.loadCalendar();
     const sun = this.hass.states['sun.sun']?.state;
     this.grade = this.gradeOverride ?? (sun === 'below_horizon' ? 'evening' : 'day');
@@ -622,11 +634,16 @@ export class FamilyDashPanel extends LitElement {
     return fromHour > toHour ? hr >= fromHour || hr < toHour : hr >= fromHour && hr < toHour;
   }
 
+  /** Idle counts from here: the last touch, or `now` while a trailer plays (touches inside the video never reach us). */
+  private activeSince(): number { return activeAt(this.lastTouch, this.preview?.since ?? null, this.now.getTime()); }
+
+  private onNet = () => { this.online = !window.__DASH_OFFLINE__ && navigator.onLine; };
+
   private get sleeping(): boolean {
     const h = this.hass;
     if (!h || !kidUser(h)) return false;
     if (this.sleepNow && (this.nightHours || !config.art?.enabled)) return true; // Sleep: art off → the Night clock, day or night
-    return this.nightHours && this.now.getTime() - this.lastTouch > config.night.idleMinutes * 60_000;
+    return this.nightHours && this.now.getTime() - this.activeSince() > config.night.idleMinutes * 60_000;
   }
 
   /** Art mode: after its idle time, outside night hours (the Night clock wins at night). Kid-safe screens unless "every screen". */
@@ -634,7 +651,7 @@ export class FamilyDashPanel extends LitElement {
     const h = this.hass;
     const a = config.art;
     if (!h || !a?.enabled || (!a.allScreens && !kidUser(h)) || this.nightHours) return false;
-    return this.sleepNow || this.now.getTime() - this.lastTouch > a.idleMinutes * 60_000;
+    return this.sleepNow || this.now.getTime() - this.activeSince() > a.idleMinutes * 60_000;
   }
 
   private artProvider(source: ArtSource): Provider {
@@ -844,7 +861,8 @@ export class FamilyDashPanel extends LitElement {
     this.arrTick();
     const idle = Date.now() - this.lastReal;
     if (this.adultBy !== null && (!this.adultActive || this.sleeping || this.artOn)) this.lock();
-    if (this.sheet && idle > SHEET_IDLE_MS) this.closeSheet();
+    const sheetIdle = Date.now() - activeAt(this.lastReal, this.preview?.sinceReal ?? null, Date.now()); // a playing trailer counts as activity
+    if (this.sheet && sheetIdle > SHEET_IDLE_MS) this.closeSheet();
     const quiet = (window as any).__DASH_IDLE_MS__ ?? RELOAD_IDLE_MS; // dev harness can shorten it
     if (this.newer && idle > quiet && !this.sheet && !this.updating) reloadTo(this.newer);
   }
@@ -862,13 +880,26 @@ export class FamilyDashPanel extends LitElement {
     this.opener = (e?.currentTarget as HTMLElement | undefined) ?? undefined;
     this.showAll = false;
     this.camLive = true;
+    this.preview = null;
     this.sheet = s;
     if (s.kind === 'camera') this.startCam(s.id);
   }
 
+  /** The trailer closed (Close, Esc, backdrop or its end): the sheet stays, focus goes back to Preview. */
+  private closePreview = () => {
+    if (!this.preview) return;
+    this.preview = null;
+    // The end of a trailer is not a touch, so count it as one: without this, a long trailer's idle time is already used up
+    // and the sheet (2 min) or the night clock would go a few seconds after the sheet comes back.
+    this.lastTouch = this.now.getTime();
+    this.lastReal = Date.now();
+    this.updateComplete.then(() => requestAnimationFrame(() => this.renderRoot.querySelector<HTMLElement>('.previewbtn')?.focus())); // queried: after a PIN the tapped button was rebuilt
+  };
+
   private closeSheet = () => {
     if (this.sheet?.kind === 'pin') { this.pad = null; this.padThen = null; }
     this.sheet = null;
+    this.preview = null;
     const o = this.opener;
     this.opener = undefined;
     if (o?.isConnected) requestAnimationFrame(() => o.focus());
@@ -877,6 +908,7 @@ export class FamilyDashPanel extends LitElement {
   private go(v: View) {
     this.view = v;
     this.sheet = null;
+    this.preview = null;
     this.swipeIn = '';
     if (v === 'media') this.arrTick(true);
   }
@@ -1908,14 +1940,18 @@ export class FamilyDashPanel extends LitElement {
       if (v.trim()) tags[k] = { name: v.trim().slice(0, 30), mode: mode ?? tags[k]?.mode ?? 'optional' }; else delete tags[k];
       upd({ arr: { ...arr, [app]: { ...arr[app], tags } } });
     };
+    // Its own block, so an older --arr package (no Quality table) still has the switch (P3). One Save for `arr`: the last one on the page.
+    const previews = admin && apps.includes('radarr') ? html`<h4 class="sub">Movie previews</h4>
+      <label class="fld chk"><input class="arrpreview" type="checkbox" .checked=${arr.preview !== false} @change=${(e: Event) => upd({ arr: { ...arr, preview: chk(e) } })}><span>Movie previews (trailers from YouTube)</span></label>
+      <p class="muted small">Adds a Preview button to a movie’s page. The tablet then asks YouTube for the trailer and sends it the trailer’s id and this dashboard’s address. Turn it off to stop that.</p>` : nothing;
     const TIERS: Array<[QualityTier, 'sd' | 'hd' | 'uhd', string]> = [['4k', 'uhd', '4K'], ['hd', 'hd', 'HD'], ['sd', 'sd', 'SD']];
     return html`${h.user?.is_admin ? nothing : html`<h3 class="sh">Movies &amp; TV</h3>`}
       <h4 class="sub">What kids can do</h4>
       <div class="setgrid">
-        <label class="fld"><span>Kids can add up to</span><select class="kidlimit" ?disabled=${ro} @change=${(e: Event) => upd({ kids: { ...kids, limit: Number((e.target as HTMLSelectElement).value) } })}>
+        <label class="fld"><span>Kids can add or preview up to</span><select class="kidlimit" ?disabled=${ro} @change=${(e: Event) => upd({ kids: { ...kids, limit: Number((e.target as HTMLSelectElement).value) } })}>
           ${LIMITS.map((l, i) => html`<option value=${i} ?selected=${kids.limit === i}>${l}</option>`)}</select></label>
         <label class="fld chk"><input class="kidfind" type="checkbox" ?disabled=${ro} .checked=${kids.find} @change=${(e: Event) => upd({ kids: { ...kids, find: chk(e) } })}><span>Kids can find missing</span></label>
-        <label class="fld chk"><input class="kidunrated" type="checkbox" ?disabled=${ro} .checked=${kids.unrated} @change=${(e: Event) => upd({ kids: { ...kids, unrated: chk(e) } })}><span>Kids can add unrated</span></label>
+        <label class="fld chk"><input class="kidunrated" type="checkbox" ?disabled=${ro} .checked=${kids.unrated} @change=${(e: Event) => upd({ kids: { ...kids, unrated: chk(e) } })}><span>Kids can add or preview unrated</span></label>
       </div>
       <p class="muted small">Anything above the limit asks for a grown-up’s PIN. This is the dashboard’s rule; Home Assistant doesn’t enforce it.</p>
       ${save(['kids'])}
@@ -1978,7 +2014,7 @@ export class FamilyDashPanel extends LitElement {
               })}
           </div>`;
         })}
-        ${save(['arr'])}` : nothing}`;
+        ${previews}${save(['arr'])}` : previews === nothing ? nothing : html`${previews}${save(['arr'])}`}`;
   }
 
   @state() private arrUrlDraft: Partial<Record<ArrApp, string>> = {};
@@ -3020,6 +3056,20 @@ export class FamilyDashPanel extends LitElement {
         this.arrSetQuality(vm, q);
       }, e), !!qs?.busy, (q) => this.kidSafe && q !== cur, true)}${qs?.msg ? html`<small class="muted" role="status">${qs.msg}</small>` : nothing}</div>`;
     })();
+    // Preview: movies only, and only while the house hasn't turned it off. No frame exists until a person taps.
+    const pv = tv || config.arr?.preview === false ? null : (() => {
+      const p = previewOf({ trailerId: movie?.youTubeTrailerId, online: this.online, down: isDown(this.arrHealth[app]), origin: location.origin, base: window.__DASH_PREVIEW_BASE__ });
+      const locked = p.state === 'ready' && previewNeedsPin({ kidSafe: this.kidSafe, cert: movie?.certification, kids: config.kids });
+      const ic = p.state === 'ready' ? (locked ? mdiLockOutline : mdiPlay) : p.state === 'offline' ? mdiVideoOffOutline : null;
+      const tap = (e: Event) => {
+        if (p.state !== 'ready') return;
+        this.gate(locked, (pinned) => {
+          reopen(pinned);
+          this.preview = { key, src: p.src, title: vm.title, since: this.now.getTime(), sinceReal: Date.now() };
+        }, e);
+      };
+      return html`<button class="previewbtn ${p.state}${locked ? ' locked' : ''}" ?disabled=${p.state !== 'ready'} @click=${tap}>${ic ? icon(ic) : nothing}${PREVIEW_LABEL[p.state]}</button>`;
+    })();
     const pills = (m: { id: number; ep: string; name: string; aired: string }) => {
       const s = dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : state === 'still' ? 'Still looking' : `Missing · aired ${m.aired}`;
       return html`<div class="mep"><b class="num">${m.ep}</b><span>${m.name}</span><small class=${s === `Missing · aired ${m.aired}` ? '' : 'busy'}>${s}</small></div>`;
@@ -3034,6 +3084,7 @@ export class FamilyDashPanel extends LitElement {
             ${w ? html`<span class="whochip">${this.whoAv(w)}${w.key ? `In ${w.name}’s folder` : 'In the family folder'}</span>` : nothing}
             ${tags.map((t) => html`<span class="itag">${t}</span>`)}
           </div>` : nothing}
+          ${pv ?? nothing}
         </div>
         <button class="x" aria-label="Close" @click=${() => this.closeSheet()}>${icon(mdiClose)}</button>
       </div>
@@ -3062,6 +3113,7 @@ export class FamilyDashPanel extends LitElement {
           reopen(pinned);
           this.arrSearchShow(vm, sv?.missingIds ?? []);
         }, e) : undefined)}>${icon(this.kidSafe && !config.kids.find && state === 'idle' ? mdiLockOutline : btn.ic)}${btn.label}</button>` : nothing}
+      ${this.preview?.key === key ? html`<dash-preview open .src=${this.preview.src} .label=${this.preview.title} @previewclose=${this.closePreview}></dash-preview>` : nothing}
     </div>`;
   }
 

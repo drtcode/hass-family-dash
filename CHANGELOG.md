@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.23.0
+- **Preview on a movie's page.** It plays the movie's trailer in a big window over the page; close it, or let it finish, to get back. Without a trailer the button says **No preview**; with no connection, **Preview offline**. On the kid-safe tablet, a movie above the kids' limit asks for a grown-up's PIN first, as Add does. Trailers come from YouTube; Settings → Movies & TV → **Movie previews** turns them off.
+- **Changed:** the kids' settings now read **Kids can add or preview up to** and **Kids can add or preview unrated**.
+- **No need to run `--arr` again.**
+
 ## v0.22.0
 - **A show's page, redone.** The poster, the title, when it airs (**Sundays at 7 pm**, **Next: Sun 7 pm**, **Back Mar 4**, **Ended**), whose folder it's in (**In Mia's folder** / **In the family folder**) and its tags. Then **Quality**, the seasons with what's missing, and **Find missing**. Only the seasons scroll; the page has its own close.
 - **Watching:** a **Watching / Not watching** switch on each season, and on each movie. A season's switch works like Sonarr's own: the season and every episode in it, so turning it off takes its missing episodes off the list (and **Find missing** stops looking for them). A show that's off in Sonarr says so and has no switches. On the kid-safe tablet the switch asks for a grown-up's PIN.
