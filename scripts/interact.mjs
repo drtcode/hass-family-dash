@@ -17,6 +17,19 @@ async function open(qs, viewport = { width: 1280, height: 800 }) {
   return { page, calls };
 }
 const panel = (page) => page.locator('family-dash-panel');
+/**
+ * The first light tile that is on offer, found by state and not by name, so the checks run on any house or fixture.
+ * An offline or unavailable light renders as a plain div, not a `button.tile.light`, so the selector already skips it.
+ * A disabled `button.tile.light` is a switch or fan that the kid-safe login locks, so it is skipped too.
+ * `{ off: true }` also needs the light to be off: a check that turns a light on can't use one that is already on.
+ * Returns the tile's position, not a filtered locator: a filter would move to the next light as soon as this one changes.
+ */
+async function firstLight(scope, { off = false } = {}) {
+  const tiles = scope.locator('button.tile.light');
+  const states = await tiles.evaluateAll((els) => els.map((el) => (el.disabled ? 'disabled' : el.getAttribute('aria-pressed'))));
+  const i = states.findIndex((st) => (off ? st === 'false' : st !== 'disabled'));
+  return i < 0 ? null : tiles.nth(i);
+}
 /** Adult mode as if the first adult typed their PIN (the harness helper; the pad itself is tested in 23–27). */
 async function grownUp(page) { await page.evaluate(() => window.dash.adult()); await page.waitForTimeout(300); }
 async function hold(page, locator, ms) {
@@ -31,7 +44,8 @@ async function hold(page, locator, ms) {
 // 1. Light toggle is optimistic and calls HA
 {
   const { page, calls } = await open('?sun=up');
-  const tile = panel(page).locator('button.tile.light', { hasText: 'Laundry cabinets' });
+  const tile = await firstLight(panel(page), { off: true });
+  check('a light that is off is found', tile !== null);
   await tile.click();
   check('light turns on at once', (await tile.getAttribute('aria-pressed')) === 'true');
   await page.waitForTimeout(500);
@@ -116,11 +130,17 @@ async function hold(page, locator, ms) {
   await p.getByRole('tab', { name: /Outside/ }).click();
   const sw = p.locator('section.room').locator('button.tile', { hasText: 'Outdoor' });
   check('kid-safe: switch disabled in Rooms', await sw.isDisabled());
-  await p.getByRole('tab', { name: /Upstairs/ }).click();
-  const light = p.locator('section.room', { hasText: 'Laundry room' }).locator('button.tile.light');
+  // Try each tab in turn until one holds a light that is off (the tabs are the house's, so no names here)
+  let light = null;
+  for (let i = 0; i < (await p.getByRole('tab').count()) && !light; i++) {
+    await p.getByRole('tab').nth(i).click();
+    await page.waitForTimeout(200);
+    light = await firstLight(p.locator('section.room'), { off: true });
+  }
+  check('kid-safe: a room has a light that is off', light !== null);
   await light.click();
   await page.waitForTimeout(500);
-  check('kid-safe: room light still toggles', calls.some((c) => c.includes('light turn_on') && c.includes('laundry_room_cabinets')), calls.at(-1));
+  check('kid-safe: room light still toggles', calls.some((c) => c.includes('light turn_on')), calls.at(-1));
   await page.close();
 }
 
@@ -242,7 +262,9 @@ for (const [qs, label] of [['?sun=up&config=0', 'no settings'], ['?sun=up&rooms=
   check('Sleep: the first tap only wakes', await np.locator('.night').count() === 0 && await np.locator('dash-modal').count() === 0);
   const nightCalls = [];
   night.page.on('console', (m) => { if (m.text().startsWith('[mock] callService')) nightCalls.push(m.text()); });
-  await np.locator('.lights-grid button.tile', { hasText: 'Laundry cabinets' }).click(); await night.page.waitForTimeout(400);
+  const nightLight = await firstLight(np.locator('.lights-grid'));
+  check('Sleep: a light is on offer after waking', nightLight !== null);
+  await nightLight.click(); await night.page.waitForTimeout(400);
   check('After waking, the next tap works (not swallowed)', nightCalls.some((c) => c.includes('light turn_')), nightCalls.join(' | '));
   await night.page.close();
   const day = await open('?now=2026-12-11T14:00:00Z&sun=up&user=kiosk', vp);
@@ -292,7 +314,8 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   check(`${tag}: slide dims (brightness_pct)`, calls.some((c) => c.includes('light turn_on') && c.includes('brightness_pct')), calls.at(-1));
   check(`${tag}: slide does not also toggle`, !calls.some((c) => c.includes('light turn_off')), calls.join(' | '));
   calls.length = 0;
-  const cab = p.locator('.lights-grid button.tile', { hasText: 'Laundry cabinets' });
+  const cab = await firstLight(p.locator('.lights-grid'));
+  check(`${tag}: a light is on offer for the press checks`, cab !== null);
   await hold(page, cab, 650);
   check(`${tag}: 0.6 s press opens details`, await p.locator('dash-modal').count() === 1);
   check(`${tag}: long press does not toggle`, calls.length === 0, calls.join(' | '));
@@ -1733,7 +1756,7 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
   {
     const { page } = await lib(kid, 'TV', undefined, { kids: { unrated: true } });
     await search(page);
-    check('Add (kid): "Kids can add unrated" unlocks unrated, not TV-14', !(await row(page, 'Pebble').locator('button.addbtn').getAttribute('class')).includes('locked') && (await row(page, 'Night Shift').locator('button.addbtn').getAttribute('class')).includes('locked'));
+    check('Add (kid): "Kids can add or preview unrated" unlocks unrated, not TV-14', !(await row(page, 'Pebble').locator('button.addbtn').getAttribute('class')).includes('locked') && (await row(page, 'Night Shift').locator('button.addbtn').getAttribute('class')).includes('locked'));
     await page.close();
     const z = await lib(kid, 'TV', undefined, { kids: { limit: 0 } });
     await search(z.page);
@@ -2441,6 +2464,200 @@ for (const [src, cmaUp, want] of [['cma', true, 'openaccess-cdn.clevelandart.org
     await page.evaluate(() => { window.dash.el.closeSheet(); window.dash.el.go('now'); }); await page.waitForTimeout(300);
     await p.locator('button.gear').click(); await page.waitForTimeout(600);
     check('Watching, v0.21 package: Settings says "To get the latest TV & Movies features, run the installer line again"', /To get the latest TV & Movies features, run the installer line again/.test(await p.locator('dash-modal .arrnew').textContent()));
+    await page.close();
+  }
+}
+
+// 44. Movie previews (v0.23): the Preview button, its modal, the kid-safe gate, idle, and the switch. The local stub stands in for YouTube.
+{
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
+  async function lib(qs, tab = 'Movies', vp = { width: 1097, height: 617 }, sys = null) {
+    const page = await browser.newPage({ viewport: vp });
+    page.on('console', (m) => logs.push(m.text()));
+    await page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+    await page.goto(base + qs, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(400);
+    if (sys) { await page.evaluate((v) => window.dash.sysSet('family-dash-settings', v), sys); await page.waitForTimeout(200); }
+    await page.evaluate(() => window.dash.el.go('media'));
+    await page.waitForTimeout(800);
+    await panel(page).locator('.mediah [role=tab]', { hasText: tab }).click();
+    await page.waitForTimeout(500);
+    return page;
+  }
+  const show = async (page, title) => { await panel(page).locator('button.poster', { hasText: title }).click(); await page.waitForTimeout(1000); };
+  const btn = (page) => panel(page).locator('.previewbtn');
+  const modals = (page) => panel(page).locator('dash-modal[open]').count();
+  const focused = (page) => page.evaluate(() => window.dash.el.shadowRoot.activeElement?.className ?? '');
+  const stub = (page) => page.frames().find((f) => f.url().includes('/src/dev/preview-stub.html'));
+  const pin = '2580';
+  /** With two adults the pad first asks who: pick the first (the harness gives the first adult the test PIN). */
+  const pickAdult = async (page) => { await page.waitForTimeout(500); const a = panel(page).locator('dash-modal .adult'); if (await a.count()) { await a.first().click(); await page.waitForTimeout(300); } };
+  const typePin = async (page) => { for (const d of pin) await panel(page).locator(`dash-modal .key[aria-label="${d}"]`).click(); await page.waitForTimeout(1800); };
+
+  { // the happy path, and the three ways out
+    const page = await lib('?sun=up&arr=1&arrfast=1');
+    const p = panel(page);
+    await show(page, 'Sea of Lanterns');
+    check('Preview: a movie with a trailer shows an enabled "Preview"', await btn(page).count() === 1 && /^Preview$/.test((await btn(page).textContent()).trim()) && await btn(page).isEnabled());
+    check('Preview: before a tap there is no frame (nothing plays by itself)', await p.locator('dash-preview').count() === 0 && !stub(page));
+    await btn(page).click(); await page.waitForTimeout(800);
+    const fr = await p.locator('dash-preview iframe').evaluate((f) => ({ src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox'), allow: f.getAttribute('allow'), rp: f.getAttribute('referrerpolicy'), title: f.title }));
+    check('Preview: a second dialog opens with the frame on the stub', await modals(page) === 2 && fr.src.startsWith('/src/dev/preview-stub.html?mode=ok#aaaaaaaaaa1?autoplay=1'), JSON.stringify(fr));
+    check('Preview: sandbox has no popups, no top navigation, no Cast (presentation); no picture-in-picture; referrer policy set; frame titled', !/allow-popups|allow-top-navigation|allow-presentation/.test(fr.sandbox) && !/picture-in-picture/.test(fr.allow) && /allow-scripts/.test(fr.sandbox) && fr.rp === 'strict-origin-when-cross-origin' && fr.title === 'Preview: Sea of Lanterns', JSON.stringify(fr));
+    check('Preview: "Loading preview…" goes once the player answers', await p.locator('dash-preview .line').count() === 0);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+    check('Preview: Esc closes only the preview; the sheet stays; focus is on Preview', await p.locator('dash-preview').count() === 0 && await modals(page) === 1 && await p.locator('dash-modal .showhead').count() === 1 && /previewbtn/.test(await focused(page)), await focused(page));
+    await btn(page).click(); await page.waitForTimeout(800);
+    await p.locator('dash-preview').getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(500);
+    check('Preview: the close button does the same', await p.locator('dash-preview').count() === 0 && await modals(page) === 1 && /previewbtn/.test(await focused(page)));
+    await btn(page).click(); await page.waitForTimeout(800);
+    await page.mouse.click(4, 300); await page.waitForTimeout(500);
+    check('Preview: a tap on the dark backdrop does the same', await p.locator('dash-preview').count() === 0 && await modals(page) === 1 && /previewbtn/.test(await focused(page)));
+    await btn(page).click(); await page.waitForTimeout(800);
+    await stub(page).click('#end'); await page.waitForTimeout(500);
+    check('Preview: when the trailer ends the preview closes and the sheet stays', await p.locator('dash-preview').count() === 0 && await modals(page) === 1 && await p.locator('dash-modal .showhead').count() === 1);
+    await btn(page).click(); await page.waitForTimeout(800);
+    await page.evaluate(() => { const el = window.dash.el; el.lastReal -= 600_000; el.preview = { ...el.preview, sinceReal: el.preview.sinceReal - 600_000 }; }); // a long trailer: the old touch is far back
+    await stub(page).click('#end'); await page.waitForTimeout(300);
+    await page.evaluate(() => window.dash.el.idleTick()); await page.waitForTimeout(300);
+    check('Preview: a trailer that ends by itself counts as activity, so the sheet doesn’t close right after', await modals(page) === 1 && await p.locator('dash-modal .showhead').count() === 1);
+    await btn(page).click(); await page.waitForTimeout(800);
+    await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(400);
+    check('Preview: closing the sheet leaves no dialog and no frame', await modals(page) === 0 && !stub(page));
+    await show(page, 'Sea of Lanterns');
+    check('Preview: opening the sheet again does not restart the trailer', await p.locator('dash-preview').count() === 0 && !stub(page));
+    await btn(page).click(); await page.waitForTimeout(600);
+    await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(400);
+    check('Preview: changing view closes it', await modals(page) === 0 && !stub(page));
+    await page.close();
+  }
+  { // no trailer, a bad id, a show
+    const page = await lib('?sun=up&arr=1&arrfast=1');
+    const p = panel(page);
+    for (const t of ['The Long Way Home', 'Comet Summer']) {
+      await show(page, t);
+      check(`Preview: ${t} → "No preview", disabled, no icon, no red`, /^No preview$/.test((await btn(page).textContent()).trim()) && await btn(page).isDisabled() && await btn(page).locator('svg').count() === 0);
+      await btn(page).click({ force: true }).catch(() => {}); await page.waitForTimeout(300);
+      check(`Preview: tapping "No preview" on ${t} opens nothing`, await p.locator('dash-preview').count() === 0 && await modals(page) === 1);
+      await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(300);
+    }
+    await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await page.waitForTimeout(400);
+    await show(page, 'Harbor Lights');
+    check('Preview: a show’s sheet has no Preview button', await btn(page).count() === 0);
+    await page.close();
+  }
+  { // offline: the browser, and Radarr down
+    const page = await lib('?sun=up&arr=1&preview=offline');
+    await show(page, 'Sea of Lanterns');
+    check('Preview: browser offline → "Preview offline", disabled, the offline icon', /^Preview offline$/.test((await btn(page).textContent()).trim()) && await btn(page).isDisabled() && await btn(page).locator('svg').count() === 1);
+    await page.close();
+    const q = await lib('?sun=up&arr=1');
+    await show(q, 'Sea of Lanterns');
+    await q.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
+    await q.waitForTimeout(400);
+    check('Preview: Radarr down → "Preview offline", disabled', /^Preview offline$/.test((await btn(q).textContent()).trim()) && await btn(q).isDisabled());
+    await q.close();
+  }
+  { // the player says no, or says nothing
+    for (const mode of ['slow', 'error']) {
+      const page = await lib(`?sun=up&arr=1&arrfast=1&preview=${mode}`);
+      const p = panel(page);
+      await show(page, 'Sea of Lanterns');
+      await btn(page).click(); await page.waitForTimeout(900);
+      check(`Preview (${mode}): "The preview didn’t load" and no frame; Close works`, /The preview didn’t load\. Try again later\./.test(await p.locator('dash-preview .line').textContent()) && await p.locator('dash-preview iframe').count() === 0);
+      await p.locator('dash-preview').getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(400);
+      check(`Preview (${mode}): closing leaves the sheet`, await modals(page) === 1);
+      await page.close();
+    }
+  }
+  { // idle: a playing trailer counts as activity for 10 minutes (night clock, sheet idle), then the usual times count
+    const page = await browser.newPage({ viewport: { width: 1097, height: 617 } });
+    await page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+    await page.goto(base + '?now=2026-12-11T22:00:00Z&sun=down&user=kiosk&arr=1&arrfast=1', { waitUntil: 'networkidle' });
+    const p = panel(page);
+    await page.waitForTimeout(500);
+    await page.mouse.click(600, 300); await page.waitForTimeout(500); // a frozen clock starts idle: the first tap only wakes
+    await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(800);
+    await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(500);
+    await show(page, 'Sea of Lanterns');
+    await btn(page).click(); await page.waitForTimeout(700);
+    const back = (min) => page.evaluate((ms) => { const el = window.dash.el; el.lastTouch -= ms; el.lastReal -= ms; el.preview = { ...el.preview, since: el.preview.since - ms, sinceReal: el.preview.sinceReal - ms }; el.idleTick(); }, min * 60_000);
+    await back(5); await page.waitForTimeout(600);
+    check('Preview (idle): 5 min in, the night clock is off and the preview and sheet stay', await p.locator('.night').count() === 0 && await p.locator('dash-preview').count() === 1 && await modals(page) === 2);
+    await back(9); await page.waitForTimeout(800); // 14 min in: past the 10 minutes it counts
+    check('Preview (idle): 14 min in, the night clock is on and no dialog is open', await p.locator('.night').count() === 1 && await modals(page) === 0 && await p.locator('dash-preview').count() === 0);
+    await page.close();
+  }
+  { // the kid-safe tablet
+    const page = await lib('?sun=up&arr=1&arrfast=1&user=kiosk&pins=1');
+    const p = panel(page);
+    await show(page, 'Sea of Lanterns');
+    check('Preview (kid): within the limit, no lock', await btn(page).locator('svg').count() === 1 && !(await btn(page).getAttribute('class')).includes('locked'));
+    await btn(page).click(); await page.waitForTimeout(800);
+    check('Preview (kid): within the limit it plays with no PIN pad', await p.locator('dash-preview iframe').count() === 1 && await p.locator('dash-modal .keys .key').count() === 0);
+    await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+    await page.evaluate(() => window.dash.el.closeSheet()); await page.waitForTimeout(300);
+    await show(page, 'Under the Old Oak');
+    check('Preview (kid): PG-13 shows the lock and "Preview"', (await btn(page).getAttribute('class')).includes('locked') && /^Preview$/.test((await btn(page).textContent()).trim()) && await btn(page).isEnabled());
+    await btn(page).click(); await pickAdult(page);
+    check('Preview (kid): a tap opens the PIN pad, not the preview', await p.locator('dash-modal .keys .key').count() === 11 && await p.locator('dash-preview').count() === 0 && !stub(page));
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+    check('Preview (kid): Cancel on the pad opens no preview and closes the movie’s sheet too', await modals(page) === 0 && await p.locator('dash-preview').count() === 0 && await p.locator('button.poster').count() > 0);
+    await show(page, 'Under the Old Oak');
+    await btn(page).click(); await pickAdult(page);
+    await typePin(page);
+    check('Preview (kid): after the PIN the movie’s sheet is back with the preview open over it', await p.locator('dash-modal .showhead').count() === 1 && await p.locator('dash-preview iframe').count() === 1 && await modals(page) === 2);
+    await p.locator('dash-preview').getByRole('button', { name: 'Close' }).click(); await page.waitForTimeout(500);
+    check('Preview (kid): closing the preview focuses the Preview button', await modals(page) === 1 && /previewbtn/.test(await focused(page)), await focused(page));
+    await btn(page).click(); await page.waitForTimeout(700);
+    check('Preview (kid): adult mode lasts, so a second preview needs no PIN', await p.locator('dash-preview iframe').count() === 1 && await p.locator('dash-modal .keys .key').count() === 0);
+    await page.close();
+  }
+  { // grown-up login: nothing is locked, whatever the rating
+    const page = await lib('?sun=up&arr=1&arrfast=1');
+    await show(page, 'Under the Old Oak');
+    check('Preview (grown-up): a PG-13 movie has no lock', !(await btn(page).getAttribute('class')).includes('locked'));
+    await page.close();
+  }
+  { // Settings → Movies & TV: the kids' labels, and the switch
+    const page = await lib('?sun=up&arr=1&arrfast=1');
+    const p = panel(page);
+    await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(300);
+    await p.locator('button.gear').click(); await page.waitForTimeout(1200);
+    const set = await p.locator('dash-modal .setgrid:has(.kidlimit)').textContent();
+    check('Settings: the kids’ labels read "add or preview"', /Kids can add or preview up to/.test(set) && /Kids can add or preview unrated/.test(set), set);
+    check('Settings: Movie previews is on by default', await p.locator('dash-modal input.arrpreview').isChecked());
+    await p.locator('dash-modal input.arrpreview').uncheck();
+    await p.locator('dash-modal button.save-arr').click(); await page.waitForTimeout(600);
+    const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']);
+    check('Settings: unticking saves arr.preview = false for the house', sys?.arr?.preview === false, JSON.stringify(sys?.arr));
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700);
+    await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(400);
+    await show(page, 'Sea of Lanterns');
+    check('Settings: with Movie previews off, a movie has no Preview button', await btn(page).count() === 0);
+    await page.close();
+  }
+  { // phone: the preview fills the screen; the close button is at least 48 px
+    const page = await lib('?sun=up&arr=1&arrfast=1', 'Movies', { width: 390, height: 844 });
+    await show(page, 'Sea of Lanterns');
+    check('Preview (phone): the button is at least 48 px tall', (await btn(page).boundingBox()).height >= 48);
+    await btn(page).click(); await page.waitForTimeout(800);
+    const m = await page.evaluate(() => {
+      const d = window.dash.el.shadowRoot.querySelector('dash-preview').shadowRoot.querySelector('dash-modal').shadowRoot;
+      const r = d.querySelector('dialog').getBoundingClientRect(), x = d.querySelector('.x').getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(x.width), xh: Math.round(x.height) };
+    });
+    check('Preview (phone): the modal fills the screen; Close is at least 48 px', m.w === 390 && m.h === 844 && m.x >= 48 && m.xh >= 48, JSON.stringify(m));
+    await page.close();
+  }
+  { // reduced motion: the preview modal doesn't rise
+    const page = await lib('?sun=up&arr=1&arrfast=1');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await show(page, 'Sea of Lanterns');
+    await btn(page).click(); await page.waitForTimeout(600);
+    const anim = await page.evaluate(() => getComputedStyle(window.dash.el.shadowRoot.querySelector('dash-preview').shadowRoot.querySelector('dash-modal').shadowRoot.querySelector('dialog')).animationName);
+    check('Preview (reduced motion): no rise animation on the modal', anim === 'none', anim);
     await page.close();
   }
 }

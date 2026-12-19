@@ -6,6 +6,8 @@
 // Like Sonarr, a season's flag and its episodes' flags are separate: set_season changes only the season, set_episodes
 // only the episodes, and wanted/missing counts monitored episodes of monitored series. A season-only "unwatch" leaves
 // the missing episodes missing.
+// Movies carry made-up youTubeTrailerId values (Sea of Lanterns "aaaaaaaaaa1"; Under the Old Oak "aaaaaaaaaa2" and PG-13; The Long Way Home none;
+// Comet Summer a bad id), for the Preview button and its kid-safe lock.
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
 
 const DAY = 86_400_000;
@@ -25,6 +27,11 @@ function bigTitles(n: number, seed = 0): string[] {
 }
 /** Radarr's own sortTitle: lower case, no leading article, no spaces or punctuation (search only; never the order). */
 const radarrSort = (t: string) => t.toLowerCase().replace(/^(the|a|an) /, '').replace(/[^a-z0-9]/g, '');
+
+/** Made-up trailer ids for the Preview button: valid shape, not real videos. The rest get "aaaaaaaaaa3" upward. */
+const TRAILERS: Record<string, string> = {
+  'Sea of Lanterns': 'aaaaaaaaaa1', 'Under the Old Oak': 'aaaaaaaaaa2', 'The Long Way Home': '', 'Comet Summer': 'not-an-id',
+};
 
 export function arrMock(mode: string, now: Date) {
   const t0 = now.getTime();
@@ -84,6 +91,8 @@ export function arrMock(mode: string, now: Date) {
   const movies = films.map(([title, year, hasFile, isAvailable, status], i) => ({
     rootFolderPath: i % 3 === 2 ? '/data/movies-kids' : '/data/movies', path: `${i % 3 === 2 ? '/data/movies-kids' : '/data/movies'}/${title} (${year})`, tags: i % 2 ? [1] : [],
     id: i + 1, title, ...(mode === 'big' && i % 3 === 0 ? { sortTitle: radarrSort(title) } : {}), year, hasFile, isAvailable, status, monitored: true, runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
+    youTubeTrailerId: TRAILERS[title] ?? `aaaaaaaaaa${(i + 3) % 10}`,
+    ...(title === 'Under the Old Oak' ? { certification: 'PG-13' } : {}), // above the kids' default limit: the kid-safe lock on Preview
   }));
   const mQueue = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' } }];
   const st = { calls: [] as Array<[string, Record<string, unknown>]>, down: '' as string };
@@ -176,7 +185,7 @@ export function arrMock(mode: string, now: Date) {
         const f = mFound.find((x) => x.tmdbId === data.tmdb_id);
         if (!f || movies.some((x) => x.title === f.title)) return { response: { status: 400, content: [{ errorMessage: 'This movie has already been added' }], headers: {} } };
         const id = movies.length + 1;
-        movies.push({ rootFolderPath: String(data.root), path: `${data.root}/${f.title}`, tags: (data.tags as number[] | undefined) ?? [], id, title: f.title, year: f.year, hasFile: false, isAvailable: true, status: 'released', monitored: true, runtime: 90, certification: f.certification, qualityProfileId: Number(data.profile_id), images: f.images });
+        movies.push({ rootFolderPath: String(data.root), path: `${data.root}/${f.title}`, tags: (data.tags as number[] | undefined) ?? [], id, title: f.title, year: f.year, hasFile: false, isAvailable: true, status: 'released', monitored: true, runtime: 90, certification: f.certification, qualityProfileId: Number(data.profile_id), images: f.images, youTubeTrailerId: '' });
         return { response: { status: 201, content: { id, title: f.title }, headers: {} } };
       }
       case 'family_dash_sonarr_set_profile': { const x = series.find((v) => v.id === data.series_id); if (x) x.qualityProfileId = Number(data.profile_id); return ok([x]); }

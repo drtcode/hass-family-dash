@@ -39,11 +39,11 @@ export interface TagCfg { name: string; mode: TagMode }
 /** TV & Movies, admins only: which Sonarr/Radarr profiles mean SD, HD and 4K, the default, the library folders, the tags on Add. */
 export interface ArrAppCfg { sd?: number; hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, TagCfg> }
 export type QualityTier = 'sd' | 'hd' | '4k';
-/** person: the Add sheet's preselected person key ('' or unset: Family). */
-export interface ArrCfg { quality: QualityTier; person?: string; sonarr: ArrAppCfg; radarr: ArrAppCfg }
+/** person: the Add sheet's preselected person key ('' or unset: Family). preview: trailers from YouTube on a movie's sheet (unset: on). */
+export interface ArrCfg { quality: QualityTier; person?: string; preview?: boolean; sonarr: ArrAppCfg; radarr: ArrAppCfg }
 const PERSON_KEY = /^(person\.[a-z0-9_]{1,100}|name:[a-z0-9-]{1,40})$/;
 const ROOT_OK = (v: unknown): v is string => typeof v === 'string' && v.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v) && !/[\u0000-\u001f]/.test(v);
-export const ARR_DEFAULTS: ArrCfg = { quality: 'hd', sonarr: {}, radarr: {} };
+export const ARR_DEFAULTS: ArrCfg = { quality: 'hd', preview: true, sonarr: {}, radarr: {} };
 
 /** What the ⚙ sheet can store. */
 export interface Stored {
@@ -183,6 +183,7 @@ export function validate(raw: unknown, layer: Layer): Stored {
     };
     out.arr = { quality: ar.quality === '4k' || ar.quality === 'sd' ? ar.quality : 'hd', sonarr: app(ar.sonarr), radarr: app(ar.radarr) };
     if (typeof ar.person === 'string' && PERSON_KEY.test(ar.person)) out.arr.person = ar.person;
+    if (typeof ar.preview === 'boolean') out.arr.preview = ar.preview;
   }
   if (layer === 'tablet') for (const k of HOUSE_ONLY) delete out[k];
   return out;

@@ -103,6 +103,14 @@ const shots = [
   // v0.22: the show sheet (Watching per season), kid-safe (🔒), a movie, the phone
   ['tablet-media-show-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'tvShowQ'],
   ['tablet-media-movie', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'mvShow'],
+  // v0.23: a movie's Preview (the stub stands in for YouTube), its kid-safe lock, and the Movie previews switch
+  ['tablet-media-movie-preview', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'mvPreview'],
+  ['tablet-media-movie-preview-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&view=media`, 'mvPreview'],
+  ['phone-media-movie-preview', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'mvPreview'],
+  ['phone-media-movie-preview-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'mvPreview'],
+  ['tablet-media-movie-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'mvShowLocked'],
+  ['tablet-settings-previews', 1097, 617, `?now=${morning}&sun=up&arr=1`, 'setPreviews'],
+  ['phone-settings-previews', 390, 844, `?now=${morning}&sun=up&arr=1`, 'setPreviews'],
   ['phone-media-show', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShowQ'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
   ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
@@ -162,6 +170,9 @@ const sheets = {
   // With the quality table and named tags: the Quality row, the who chip and the tag chips show.
   tvShowQ: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7, tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: { hd: 1, uhd: 5 } } })); await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(1000); },
   mvShow: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Sea of Lanterns' }).click(); await page.waitForTimeout(1000); },
+  mvPreview: async (p, page) => { await sheets.mvShow(p, page); await p.locator('.previewbtn').click(); await page.waitForTimeout(900); },
+  mvShowLocked: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Under the Old Oak' }).click(); await page.waitForTimeout(1000); },
+  setPreviews: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal input.arrpreview').scrollIntoViewIfNeeded(); },
   tvShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(1000); },
   settingsArt: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal select.artstyle').selectOption('custom'); await page.waitForTimeout(200); await p.locator('dash-modal select.artfit').scrollIntoViewIfNeeded(); },
   artCover: async (p, page) => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editMode, effective, mergeSection, validate, ART_DEFAULTS } from '../src/settings.ts';
+import { editMode, effective, mergeSection, validate, ART_DEFAULTS, ARR_DEFAULTS } from '../src/settings.ts';
 
 test('validate keeps known keys in range and drops the rest', () => {
   const v = validate({
@@ -124,4 +124,14 @@ test('arr quality (v0.20): sd profile and an sd default are kept; junk dropped',
   assert.deepEqual(a.sonarr, { sd: 8, hd: 4 });
   assert.deepEqual(a.radarr, { uhd: 5 });
   assert.equal(validate({ arr: { quality: 'SD' } }, 'house').arr!.quality, 'hd');
+});
+
+test('arr.preview (v0.23): a boolean from the house layer is kept, anything else dropped, default on, house-only', () => {
+  assert.equal(validate({ arr: { preview: false } }, 'house').arr!.preview, false);
+  assert.equal(validate({ arr: { preview: true } }, 'house').arr!.preview, true);
+  for (const bad of ['no', 0, null, [], {}]) assert.equal(validate({ arr: { preview: bad } }, 'house').arr!.preview, undefined, JSON.stringify(bad));
+  assert.equal('preview' in validate({ arr: { quality: 'hd' } }, 'house').arr!, false, 'unset stays unset');
+  assert.equal(ARR_DEFAULTS.preview, true);
+  assert.equal(validate({ arr: { preview: false } }, 'tablet').arr, undefined, 'a tablet layer cannot set it');
+  assert.equal(mergeSection({ arr: { preview: false } }, { arr: { quality: 'hd', preview: true, sonarr: {}, radarr: {} } }, 'house').arr!.preview, true);
 });

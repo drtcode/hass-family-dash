@@ -147,11 +147,12 @@ run the same `--arr` line again with the new version.
 - **"Can't reach":** the address isn't reachable from HA's own network, or Sonarr is down.
 - **Tabs show "Not set up"** (admins only): the package is installed but no address is saved yet. Others see no tabs.
 - **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.
+- **Movie previews (v0.23.0+).** A movie's **Preview** button plays its trailer from `www.youtube-nocookie.com`, so the tablet must reach that host (and YouTube's video hosts). A network that blocks them shows *The preview didn't load*, or the browser's own error page inside the window. Settings → Movies & TV → **Movie previews** turns it off. No new `--arr` line is needed: Radarr already sends the trailer id.
 
 **Adding shows and movies (v0.19.0+).** Run the `--arr` line again once to get the new calls (search, add, quality,
 library folders); Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
-- **What kids can do:** *Kids can add up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
-  *Kids can find missing* (on) and *Kids can add unrated* (off). Anything above asks for a grown-up's PIN.
+- **What kids can do:** *Kids can add or preview up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
+  *Kids can find missing* (on) and *Kids can add or preview unrated* (off). Anything above asks for a grown-up's PIN.
 - **Quality** (admins, SD v0.20+): a table of **4K · HD · SD** × Sonarr profile · Radarr profile. HD unset = the first
   profile (so HD is always offered); SD and 4K unset = *Not offered*. **Make default / ✓ Default** picks what new ones get;
   an app that doesn't offer that tier uses the nearest (HD, then SD, then 4K).
@@ -377,4 +378,4 @@ local-network-only login are what keep that out of reach.
 Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
 above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and
-Watching / Not watching (it changes Sonarr's episode flags).
+Watching / Not watching (it changes Sonarr's episode flags). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.

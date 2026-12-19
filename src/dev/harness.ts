@@ -16,6 +16,8 @@
 //   ?update=v9.9.9     a signed update is available (shown to admins)
 //   ?arr=1            TV & Movies: a made-up Sonarr and Radarr (?arr=tv or mv: one only; ?arr=401: wrong key); &arrfast=1 shortens the waits
 //                     ?arr=big: about 120 titles per tab (search, A–Z); more flags at the top of src/dev/arr-mock.ts
+//                     &preview=slow|error|offline|real  the Preview button on a movie: a local stub that never answers (slow), reports an error, a browser
+//                     that is offline, or the real youtube-nocookie.com (default: the stub, src/dev/preview-stub.html)
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
@@ -340,6 +342,13 @@ async function boot() {
   if (arr) for (const [id, state] of Object.entries({ 'input_text.family_dash_sonarr_url': '', 'input_text.family_dash_radarr_url': '', ...arr.urls })) states[id] = { entity_id: id, state, attributes: { max: 255 }, last_changed: '', last_updated: '' };
   if (arr) for (const [id, state] of Object.entries(arr.insecure)) states[id] = { entity_id: id, state, attributes: {}, last_changed: '', last_updated: '' };
   if (q.get('arrfast')) Object.assign(window, { __DASH_ARR_WAIT_MS__: 800, __DASH_ARR_ALL_MS__: 2000, __DASH_ARR_Q_MS__: 1000 });
+  if (arr) { // Preview (v0.23): the stub stands in for YouTube. slow wins over arrfast, so "didn't load" shows before the stub's `load`.
+    const pv = q.get('preview');
+    if (pv !== 'real') window.__DASH_PREVIEW_BASE__ = `/src/dev/preview-stub.html?mode=${pv === 'slow' ? 'slow' : pv === 'error' ? 'error' : 'ok'}#`;
+    if (pv === 'offline') window.__DASH_OFFLINE__ = true;
+    const loadMs = pv === 'slow' ? 1 : q.get('arrfast') ? 1000 : undefined;
+    if (loadMs !== undefined) window.__DASH_PREVIEW_LOAD_MS__ = loadMs;
+  }
   const hass: Hass = {
     states,
     ...reg,
