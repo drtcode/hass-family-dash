@@ -176,6 +176,17 @@ test('chore notice uses the event name, nearest day only', async () => {
   assert.equal(chore([ev('Bins', '2026-03-05')]), undefined);
 });
 
+test('eventTitle tidies only the events of a chore calendar (v0.24.0 review item 1)', async () => {
+  const { eventTitle } = await import('../src/model.ts');
+  const h = hass();
+  h.states['calendar.family_plans'] = st('calendar.family_plans', 'off', { friendly_name: 'Family plans' });
+  const on = (calendar: string, summary: string) => eventTitle(h, { calendar, summary });
+  assert.equal(on('calendar.garbage', 'Compost cart, trash cart, and recycling'), 'Compost, trash and recycling'); // chore calendar
+  assert.equal(on('calendar.family_plans', 'Compost cart, trash cart, and recycling'), 'Compost cart, trash cart, and recycling'); // not a chore calendar
+  assert.equal(on('calendar.family_plans', 'Clean bins and mop'), 'Clean bins and mop');
+  assert.equal(on('calendar.unknown_example', 'Clean bins and mop'), 'Clean bins and mop'); // a calendar the house doesn't list
+});
+
 test('tidySummary shortens a chore list and leaves other text alone', async () => {
   const { tidySummary } = await import('../src/model.ts');
   assert.equal(tidySummary('Compost cart, trash cart, and recycling'), 'Compost, trash and recycling');

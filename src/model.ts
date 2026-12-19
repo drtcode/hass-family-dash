@@ -232,6 +232,14 @@ export function tidySummary(s: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/**
+ * An event's title as the screen shows it: tidied only when it comes from a chore calendar (a list of bins and carts),
+ * as written on any other calendar. "Clean bins and mop" is a task, not a list of what goes out.
+ */
+export function eventTitle(h: Hass, ev: { calendar: string; summary: string }): string {
+  return house(h).calendars.find((c) => c.entity === ev.calendar)?.chore ? tidySummary(ev.summary) : ev.summary;
+}
+
 // ---------- climate ----------
 
 export interface ClimateVM { entity: string; name: string; current: number | '–'; target: number | null;

@@ -25,7 +25,7 @@ import {
 } from './pin';
 import {
   adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries, calendarsAvailable, deviceBattery, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
-  tidySummary, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
+  eventTitle, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
@@ -991,7 +991,7 @@ export class FamilyDashPanel extends LitElement {
       this.loadCalendar(true);
     } catch {
       this.closeSheet();
-      this.error = `Couldn’t delete “${tidySummary(ev.summary)}”`;
+      this.error = `Couldn’t delete “${eventTitle(this.hass!, ev)}”`;
     }
   }
 
@@ -1407,7 +1407,7 @@ export class FamilyDashPanel extends LitElement {
       const mins = Math.round((e.start.getTime() - this.now.getTime()) / 60_000);
       return html`<button class="ev ${past ? 'past' : ''}" @click=${(ev: Event) => this.openSheet({ kind: 'event', ev: e }, ev)}>
         ${e.allDay ? html`<div class="when allday">All day</div>` : html`<div class="when num">${t.time}<small>${t.ampm}</small></div>`}
-        <div class="what"><b>${tidySummary(e.summary)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
+        <div class="what"><b>${eventTitle(h, e)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
         ${e === next && mins <= 180 ? html`<span class="pill">In ${mins} min</span>` : nothing}
         <span class="dot" style="background:${color(e.calendar)}"></span>
       </button>`;
@@ -1703,7 +1703,7 @@ export class FamilyDashPanel extends LitElement {
       const cont = !e.allDay && dayKey(e.start, tz) < key;
       return html`<button class="ev" @click=${(ev: Event) => this.openSheet({ kind: 'event', ev: e }, ev)}>
         ${e.allDay ? html`<div class="when allday">All day</div>` : cont ? html`<div class="when allday">Cont.</div>` : html`<div class="when num">${t.time}<small>${t.ampm}</small></div>`}
-        <div class="what"><b>${tidySummary(e.summary)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
+        <div class="what"><b>${eventTitle(h, e)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
         <span class="dot" style="background:${color(e.calendar)}"></span>
       </button>`;
     };
@@ -1807,7 +1807,7 @@ export class FamilyDashPanel extends LitElement {
       case 'batteries': label = 'Batteries'; body = this.sheetBatteries(); break;
       case 'forecast': label = 'Forecast'; body = this.sheetForecast(); break;
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
-      case 'event': label = tidySummary(s.ev.summary); body = this.sheetEvent(s.ev); break;
+      case 'event': label = eventTitle(this.hass!, s.ev); body = this.sheetEvent(s.ev); break;
       case 'add': label = this.draft?.editing ? 'Edit event' : 'New event'; body = this.sheetAdd(); break;
       case 'settings': label = 'Settings'; body = this.sheetSettings(); break;
       case 'scenes': label = 'Scenes'; body = this.renderScenes(true); break;
@@ -2388,7 +2388,7 @@ export class FamilyDashPanel extends LitElement {
       ${this.canEdit(ev) ? html`<button class="editbtn" @click=${(e: Event) => this.openEdit(ev, e)}>${icon(mdiPencilOutline)}Edit${ev.recurrenceId ? ' this time' : ''}</button>` : nothing}
       ${this.canWrite && ev.uid && this.writable(CAN_DELETE).some((c) => c.entity === ev.calendar)
         ? html`<hold-button class="del" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold to delete"
-            spoken=${`Delete ${tidySummary(ev.summary)}${ev.recurrenceId ? ', this time only' : ''}, hold`} duration="1200" @confirm=${() => this.deleteEvent(ev)}></hold-button>
+            spoken=${`Delete ${eventTitle(h, ev)}${ev.recurrenceId ? ', this time only' : ''}, hold`} duration="1200" @confirm=${() => this.deleteEvent(ev)}></hold-button>
           ${ev.recurrenceId ? html`<p class="muted note">Deletes this one only; the rest of the series stays.</p>` : nothing}` : nothing}
     </div>`;
   }
