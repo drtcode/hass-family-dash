@@ -84,7 +84,7 @@ test('"Done" lasts 2 h from last_changed, or until the door opens', () => {
   applyConfig(undefined);
   const w = (changed: string, door?: string) => hass([{ id: 'w', name: 'Washer', platform: 'whirlpool', ents: [
     ['sensor.washer_machine_state', 'complete', {}, { changed }],
-    ...(door ? [['binary_sensor.washer_door', 'off', { device_class: 'door' }, { changed: door }] as Ent] : []),
+    ...(door ? [['binary_sensor.sample_washer_door', 'off', { device_class: 'door' }, { changed: door }] as Ent] : []),
   ] }]);
   const st = (h: Hass) => applianceVM(h, findAppliances(h)[0], NOW).status;
   assert.equal(st(w(ago(20))), 'done');
@@ -141,7 +141,7 @@ test('Whirlpool/Maytag laundry: real state names', () => {
     ...extra,
   ] as Ent[] });
   const vmOf = (m: ReturnType<typeof machine>) => { const h = hass([m]); return applianceVM(h, findAppliances(h)[0], NOW); };
-  const w = vmOf(machine('Washer', 'cycle_washing', [['binary_sensor.washer_door_lock', 'on', { device_class: 'lock' }]]));
+  const w = vmOf(machine('Washer', 'cycle_washing', [['binary_sensor.sample_washer_door_lock', 'on', { device_class: 'lock' }]]));
   assert.equal(w.status, 'running');
   assert.equal(w.kind, 'washer');
   assert.equal(w.minutes, 42);
@@ -152,7 +152,7 @@ test('Whirlpool/Maytag laundry: real state names', () => {
   assert.equal(vmOf(machine('Dryer', 'pause')).status, 'paused');
   assert.equal(vmOf(machine('Dryer', 'standby')).status, 'idle');
   assert.equal(vmOf(machine('Dryer', 'cancelled')).status, 'idle');
-  const lo = vmOf(machine('Dryer', 'running_maincycle', [['binary_sensor.dryer_low_airflow', 'on', { device_class: 'problem', friendly_name: 'Dryer Low airflow' }]]));
+  const lo = vmOf(machine('Dryer', 'running_maincycle', [['binary_sensor.sample_dryer_low_airflow', 'on', { device_class: 'problem', friendly_name: 'Dryer Low airflow' }]]));
   assert.equal(lo.status, 'attention');
   assert.equal(lo.reason, 'Low airflow');
   const f = vmOf(machine('Washer', 'hard_stop_or_error'));

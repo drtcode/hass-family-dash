@@ -39,10 +39,21 @@ export const ARR = {
   sSetSeason: 'family_dash_sonarr_set_season',
   sSetEpisodes: 'family_dash_sonarr_set_episodes',
   mSetMonitored: 'family_dash_radarr_set_monitored',
+  // v0.24: Delete = mark for delete (re-run `install.sh --arr`): make the "delete" tag, add it to one show or movie
+  sMakeDelTag: 'family_dash_sonarr_make_delete_tag',
+  sMarkDelete: 'family_dash_sonarr_mark_delete',
+  mMakeDelTag: 'family_dash_radarr_make_delete_tag',
+  mMarkDelete: 'family_dash_radarr_mark_delete',
 } as const;
 
 /** Tags to pick from on Add (v0.19.1 package): only those an admin gave a display name. */
 export const TAG_CMD: Record<ArrApp, ArrCmd> = { sonarr: ARR.sTags, radarr: ARR.mTags };
+
+/** Per app: the two commands behind Delete. Nothing is ever deleted: the title gets a tag and the dashboard hides it. */
+export const DEL_CMDS: Record<ArrApp, { make: ArrCmd; mark: ArrCmd }> = {
+  sonarr: { make: ARR.sMakeDelTag, mark: ARR.sMarkDelete },
+  radarr: { make: ARR.mMakeDelTag, mark: ARR.mMarkDelete },
+};
 
 /** Per app: the commands behind Add and the quality switch. */
 export const ADD_CMDS: Record<ArrApp, { lookup: ArrCmd; roots: ArrCmd; add: ArrCmd; setProfile: ArrCmd; profiles: ArrCmd }> = {
@@ -98,7 +109,7 @@ export async function arrStatus(h: Hass, app: ArrApp): Promise<string> {
 }
 
 /** Ids these commands take; every one must be a whole number above 0. */
-const ID_KEYS = ['series_id', 'movie_id', 'tvdb_id', 'tmdb_id', 'profile_id', 'season'] as const;
+const ID_KEYS = ['series_id', 'movie_id', 'tvdb_id', 'tmdb_id', 'profile_id', 'season', 'tag_id'] as const;
 
 export class ArrError extends Error {}
 
@@ -411,6 +422,7 @@ export function folderFor(cfg: ArrAppCfg | undefined, person: string, roots: Roo
 /** The named tags still in the app's own list (none without the list: an older package, or not loaded). */
 export function namedTags(cfg: ArrAppCfg | undefined, tags: Tag[] | undefined): Array<{ id: number; name: string; mode: TagMode }> {
   return (tags ?? []).flatMap((t) => {
+    if (isDeleteTag(t)) return []; // Delete's own tag is never a chip, an Always tag or a name on a title, even if the settings name it
     const c = cfg?.tags?.[String(t.id)];
     const name = c?.name?.trim();
     return name && Number.isInteger(t.id) && t.id > 0 ? [{ id: t.id, name, mode: c!.mode ?? 'optional' }] : [];
@@ -544,4 +556,66 @@ export function itemTags(ids: number[] | undefined, named: ReturnType<typeof nam
 export function arrCanAdd(h: Hass, app: ArrApp): boolean {
   const rc = h.services?.rest_command ?? {};
   return Object.values(ADD_CMDS[app]).every((c) => c in rc);
+}
+
+
+// ---------- Delete (v0.24): tag the title "delete" and hide it; nothing is ever deleted ----------
+
+/** The tag's label. Compared trimmed and case-insensitive, so a tag the PM made by hand ("Delete") works too. */
+export const DELETE_TAG = 'delete';
+export const isDeleteTag = (t: Tag | undefined): boolean => typeof t?.label === 'string' && t.label.trim().toLowerCase() === DELETE_TAG;
+
+/**
+ * The id of the app's "delete" tag from its tag list. `undefined`: the list failed or wasn't fetched (so say nothing about
+ * the tag). `null`: the list loaded and has no such tag (the PM removed it, or it was never made). A number: its id.
+ */
+export function deleteTagId(tags: Tag[] | undefined): number | null | undefined {
+  if (!Array.isArray(tags)) return undefined;
+  return tags.find((t) => isDeleteTag(t) && Number.isInteger(t.id) && t.id > 0)?.id ?? null;
+}
+
+/** Both of this app's Delete calls are in the package (it came from v0.24 or later). */
+export function arrCanDelete(h: Hass, app: ArrApp): boolean {
+  const rc = h.services?.rest_command ?? {};
+  return Object.values(DEL_CMDS[app]).every((c) => c in rc);
+}
+
+/**
+ * The ids to hide: items of a freshly loaded list that carry the "delete" tag. `prev` (the ids hidden so far) stays when the
+ * item list wasn't fetched this time (a queue-only reload) or failed, or when the tag list failed (`undefined`). A tag list
+ * that loaded without the tag (`null`) hides nothing: the PM removed the tag, so everything shows again.
+ */
+export function deletedIds(list: Array<{ id: number; tags?: number[] }> | undefined, tagId: number | null | undefined, prev: number[]): number[] {
+  if (!list || tagId === undefined) return prev;
+  if (tagId === null) return [];
+  return list.filter((x) => x.tags?.includes(tagId)).map((x) => x.id);
+}
+
+/** `hidden` plus the ids that `now` gained after `before` was taken: what a Delete added while a library load was in flight. */
+export function addedSince(hidden: number[], before: number[], now: number[]): number[] {
+  const had = new Set(before);
+  return [...new Set([...hidden, ...now.filter((id) => !had.has(id))])];
+}
+
+export interface ArrLib { series?: Series[]; missing?: Missing[]; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string }
+/** A copy of the library without the hidden shows and movies, and without their missing episodes and queue items. Applying it again changes nothing. */
+export function hideDeleted(arr: ArrLib, hidden: { tv: number[]; mv: number[] }): ArrLib {
+  const tv = new Set(hidden.tv), mv = new Set(hidden.mv);
+  return {
+    ...arr,
+    ...(arr.series ? { series: arr.series.filter((x) => !tv.has(x.id)) } : {}),
+    ...(arr.missing ? { missing: arr.missing.filter((x) => !tv.has(x.seriesId)) } : {}),
+    ...(arr.sQueue ? { sQueue: arr.sQueue.filter((x) => !(x.seriesId != null && tv.has(x.seriesId))) } : {}),
+    ...(arr.movies ? { movies: arr.movies.filter((x) => !mv.has(x.id)) } : {}),
+    ...(arr.mQueue ? { mQueue: arr.mQueue.filter((x) => !(x.movieId != null && mv.has(x.movieId))) } : {}),
+  };
+}
+
+/** Add's search results without the titles that are in the library but hidden (a result not in the library has inLib 0). */
+export const visibleFound = (list: FoundVM[], hidden: number[]): FoundVM[] => list.filter((f) => !(f.inLib > 0 && hidden.includes(f.inLib)));
+
+/** make_delete_tag's answer: the tag's id when it is an object with a whole-number id above 0 and the label "delete"; else null. */
+export function newDeleteTag(x: unknown): number | null {
+  const t = x as { id?: unknown; label?: unknown } | null;
+  return t && typeof t === 'object' && Number.isInteger(t.id) && (t.id as number) > 0 && isDeleteTag({ id: t.id as number, label: String(t.label) }) ? (t.id as number) : null;
 }

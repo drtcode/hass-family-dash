@@ -1,4 +1,6 @@
 // Screenshots of the dev harness (fixtures from the house). Run `npm run dev` first.
+// Every row runs on the sample house (house=sample), and picks lights and rooms by position, so any snapshot works.
+// Save the PNGs in hass-dash-ops (rounds/vX.Y.Z/shots/), never in a public repo: they show the house.
 // node scripts/shots.mjs [scale] -> shots/*.png
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -111,6 +113,15 @@ const shots = [
   ['tablet-media-movie-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'mvShowLocked'],
   ['tablet-settings-previews', 1097, 617, `?now=${morning}&sun=up&arr=1`, 'setPreviews'],
   ['phone-settings-previews', 390, 844, `?now=${morning}&sun=up&arr=1`, 'setPreviews'],
+  // v0.24: Delete on a show's or movie's page, its confirm row, and the kid-safe lock
+  ['tablet-media-show-delete', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'delShow'],
+  ['tablet-media-show-delete-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&view=media`, 'delShow'],
+  ['phone-media-show-delete', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'delShow'],
+  ['phone-media-show-delete-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'delShow'],
+  ['tablet-media-show-delete-confirm', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'delShowConfirm'],
+  ['phone-media-show-delete-confirm', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'delShowConfirm'],
+  ['tablet-media-show-delete-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'delShow'],
+  ['tablet-media-movie-delete', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'delMovie'],
   ['phone-media-show', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShowQ'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
   ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
@@ -132,7 +143,7 @@ const sheets = {
   month: (p) => p.getByRole('tab', { name: 'Month' }).click(),
   add: (p) => p.getByRole('button', { name: 'Add event' }).first().click(),
   edit: async (p, page) => { await sheets.event(p); await page.waitForTimeout(400); await p.locator('dash-modal button.editbtn').click(); },
-  room: (p) => p.locator('section.room', { hasText: 'Living room' }).locator('button.rhead').click(),
+  room: (p) => p.locator('section.room button.rhead').first().click(), // the first room card
   dishwasher: (p) => p.locator('button.tile.appl', { hasText: 'Dishwasher' }).first().click(),
   notices: (p) => p.locator('.strip .smore').click(),
   pin: async (p) => { await p.locator('.grown .gbtn').first().click(); if (await p.locator('dash-modal .adult').count()) await p.locator('dash-modal .adult').first().click(); },
@@ -170,6 +181,10 @@ const sheets = {
   // With the quality table and named tags: the Quality row, the who chip and the tag chips show.
   tvShowQ: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7, tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: { hd: 1, uhd: 5 } } })); await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(1000); },
   mvShow: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Sea of Lanterns' }).click(); await page.waitForTimeout(1000); },
+  // v0.24: Delete on the first show or movie of the list (any title: the mock's are made up); the confirm row; the movie's page.
+  delShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster').first().click(); await page.waitForTimeout(1000); },
+  delShowConfirm: async (p, page) => { await sheets.delShow(p, page); await p.locator('dash-modal button.delshow').click(); await page.waitForTimeout(500); },
+  delMovie: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster').first().click(); await page.waitForTimeout(1000); },
   mvPreview: async (p, page) => { await sheets.mvShow(p, page); await p.locator('.previewbtn').click(); await page.waitForTimeout(900); },
   mvShowLocked: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Under the Old Oak' }).click(); await page.waitForTimeout(1000); },
   setPreviews: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal input.arrpreview').scrollIntoViewIfNeeded(); },
@@ -182,12 +197,12 @@ const sheets = {
   thermostat: async (p) => { const c = p.locator('.warm button.wcell').first(); await c.scrollIntoViewIfNeeded(); await c.click(); },
   // Mid-slide: the live level and the big %, finger still down.
   dimming: async (p, page) => {
-    const b = await p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' }).boundingBox();
+    const b = await p.locator('.lights-grid button.tile.light:has(small.num)').first().boundingBox(); // the first dimmable light that is on
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
     for (let i = 1; i <= 6; i++) { await page.mouse.move(b.x + b.width / 2 - i * 8, b.y + b.height / 2); await page.waitForTimeout(30); }
   },
   device: async (p, page) => {
-    const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
+    const t = p.locator('.lights-grid button.tile.light:has(small.num)').first();
     await t.scrollIntoViewIfNeeded();
     const b = await t.boundingBox();
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -204,7 +219,7 @@ for (const [name, w, h, qs, sheet] of shots) {
   // Made-up posters for the made-up library (?arr=1): plain colour fields.
   await page.route('https://posters.example/**', (r) => { const n = Number(/(\d+)\.svg/.exec(r.request().url())?.[1] ?? 0);
     r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="hsl(${(n * 47) % 360} 30% 42%)"/><circle cx="100" cy="120" r="54" fill="hsl(${(n * 47 + 160) % 360} 40% 70%)"/></svg>` }); });
-  await page.goto(base + qs, { waitUntil: 'networkidle' });
+  await page.goto(base + qs + (qs.includes('house=') ? '' : '&house=sample'), { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(700);
   if (sheet) { await sheets[sheet](page.locator('family-dash-panel'), page); await page.waitForTimeout(qs.includes('cams=') ? 1500 : 700); }

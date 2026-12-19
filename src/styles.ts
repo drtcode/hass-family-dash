@@ -209,6 +209,14 @@ export const styles = css`
   .findshow { background: var(--ink); color: var(--bg); font-size: 17px; }
   .findall.searching, .findshow.searching, .findshow.still { background: var(--glow); color: var(--glow-ink); }
   .findshow.found { background: var(--well); color: var(--ink); }
+  /* Delete on a show's or movie's page (v0.24): one button shape (like Find), then a confirm row with Cancel and a hold. Red only on the hold, as on the calendar's delete. */
+  .delshow { margin-top: var(--s3); width: 100%; min-height: var(--tap); border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: var(--s2); font: inherit; font-weight: 600; font-size: 16px; background: var(--well); color: var(--ink); }
+  .delshow:disabled { opacity: .6; }
+  .delrow { margin-top: var(--s3); padding: var(--s3); border-radius: 16px; background: var(--well); }
+  .delrow p { margin: 0 0 var(--s3); font-size: 16px; font-weight: 400; }
+  .delbtns { display: flex; gap: var(--s2); }
+  .delcancel { flex: 1; min-height: var(--tap); border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; }
+  .delbtns hold-button { flex: 1; --hold-radius: 16px; }
   .findall:disabled:not(.searching) { opacity: .6; }
   .arrerr { margin: 0; }
   .arrsetup { align-items: flex-start; gap: 8px; }
@@ -747,6 +755,7 @@ export const styles = css`
     .libside { position: static; }
     .srow b { width: 80px; } .srow > span:last-child { width: auto; }
     :host { --tap: 48px; }
+    .delbtns { flex-direction: column; }
     .shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     nav.rail {
       position: fixed; left: 0; right: 0; bottom: 0; top: auto; height: auto; overflow: visible; z-index: 5; flex-direction: row; justify-content: space-around;

@@ -15,6 +15,8 @@ export class HoldButton extends LitElement {
   /** Screen-reader name, when the visible label is short. */
   @property() spoken = '';
   @property({ type: Boolean, reflect: true }) busy = false;
+  /** Off, with its label unchanged: a hold can't start, and one in progress stops. */
+  @property({ type: Boolean, reflect: true }) disabled = false;
   @state() private progress = 0;
   private raf = 0;
   private started = 0;
@@ -31,6 +33,8 @@ export class HoldButton extends LitElement {
       transition: transform .15s ease;
     }
     button:active { transform: scale(.97); }
+    button:disabled { opacity: .6; cursor: default; }
+    button:disabled:active { transform: none; }
     button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
     .fill { position: absolute; inset: 0; background: var(--lamp); opacity: .45; transform-origin: left; }
     .t { position: relative; white-space: nowrap; }
@@ -44,14 +48,14 @@ export class HoldButton extends LitElement {
     const holding = this.progress > 0;
     return html`<button
       aria-label=${`${this.spoken || this.label} (press and hold)`}
-      ?disabled=${this.busy}
+      ?disabled=${this.busy || this.disabled}
       @pointerdown=${this.begin} @pointerup=${this.cancel} @pointerleave=${this.cancel} @pointercancel=${this.cancel}
       @keydown=${this.onKey} @keyup=${this.cancel} @blur=${this.cancel} @contextmenu=${(e: Event) => e.preventDefault()}
     ><span class="fill" style="transform:${this.icon ? 'scaleY' : 'scaleX'}(${this.progress})"></span>${this.icon ? html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${this.icon}></path></svg>` : nothing}<span class="t">${this.busy ? 'Working…' : holding ? (this.icon ? 'Hold…' : 'Keep holding…') : this.label}</span></button>`;
   }
 
   private begin = () => {
-    if (this.raf || this.busy) return;
+    if (this.raf || this.busy || this.disabled) return;
     this.started = performance.now();
     const tick = (t: number) => {
       this.progress = Math.min(1, (t - this.started) / this.duration);
@@ -75,6 +79,10 @@ export class HoldButton extends LitElement {
     this.raf = 0;
     this.progress = 0;
   };
+
+  protected updated(changed: Map<string, unknown>) {
+    if (changed.has('disabled') && this.disabled) this.cancel(); // went off mid-hold: nothing fires
+  }
 
   disconnectedCallback() { this.cancel(); super.disconnectedCallback(); }
 }

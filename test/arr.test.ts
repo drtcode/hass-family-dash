@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks } from '../src/arr.ts';
+import { DELETE_TAG, DEL_CMDS, addedSince, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -23,7 +24,7 @@ test('setup: installed + a valid address = a tab; admins also see an installed o
 test('addresses: http(s)://host[:port][/path] only, trailing slash dropped', () => {
   assert.equal(arrUrl(' http://nas.local:8989/ '), 'http://nas.local:8989');
   assert.equal(arrUrl('https://media.example/sonarr'), 'https://media.example/sonarr');
-  assert.equal(arrUrl('http://10.0.0.5:7878'), 'http://10.0.0.5:7878');
+  assert.equal(arrUrl('http://192.0.2.5:7878'), 'http://192.0.2.5:7878');
   for (const bad of ['', 'nas:8989', 'ftp://nas', 'javascript:alert(1)', 'http://user@nas', 'http://nas/../x', 'http://nas:8989?x=1', 'http://nas/#a', 'http://nas:123456', 'http://n as']) assert.equal(arrUrl(bad), null, bad);
 });
 
@@ -75,12 +76,20 @@ const WATCH_SHAPES = [
   /^ \(monitored is sameas true\) \| to_json $/,
   /^ \[\{"seasonNumber": season \| int\(0\), "monitored": monitored is sameas true\}\] \| selectattr\("seasonNumber", ">", 0\) \| list \| to_json $/,
 ];
-test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only from secrets, no delete', () => {
+test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only from secrets, nothing that deletes', () => {
   const y0 = readFileSync('deploy/family_dash_arr.yaml', 'utf8');
   const s = y0.split('\n').filter((l, i, a) => !/radarr/.test(l) || /^#/.test(l)).join('\n');
   const r = y0;
   for (const y of [y0]) {
-    assert.ok(!/delete/i.test(y.replace(/^#.*$/gm, '')));
+    // v0.24: Delete only tags. The one "delete" outside comments is the fixed payload {"label": "delete"} and the commands' names.
+    const code = y.replace(/^#.*$/gm, '');
+    assert.ok(!/method:\s*delete/i.test(code), 'no DELETE request');
+    assert.ok(!/^\s*url: .*delete/im.test(code), 'no path that deletes');
+    assert.ok(!/delete/i.test(code.replace(/family_dash_\w+_(make_delete_tag|mark_delete)(_insecure)?:/g, '').replace(/"label": "delete"/g, '')), 'no other "delete"');
+    for (const m of code.matchAll(/make_delete_tag(?:_insecure)?:\n((?:    .*\n)*)/g)) assert.match(m[1], /payload: '\{"label": "delete"\}'/);
+    const marks = [...code.matchAll(/mark_delete(?:_insecure)?:\n((?:    .*\n)*)/g)];
+    assert.equal(marks.length, 4, 'two apps, each with an _insecure twin');
+    for (const m of marks) assert.match(m[1], /"applyTags": "add"/, 'tags are only ever added');
     assert.ok(!/api[_-]?key\s*[:=]\s*[^!\s]/i.test(y.replace(/^#.*$/gm, '').replace(/X-Api-Key: !secret \w+/g, '')));
     // every value in a body is cast: a whole number, or JSON (a quoted string, true/false, or an int list)
     for (const m of y.matchAll(/payload: '(.*)'/g)) for (const [, expr] of m[1].matchAll(/\{\{(.*?)\}\}/g)) assert.match(expr, /\|\s*(int\(0\)|to_json)\s*$/, expr);
@@ -436,4 +445,89 @@ test('the Watching relays (R3): exactly 3 new commands + twins, no series flag, 
   assert.doesNotMatch(season, /monitoringOptions/i);
   assert.match(season, /^\{"series": \[\{"id": \{\{ series_id \| int\(0\) \}\}, "seasons": \{\{/, 'the series object has only id and seasons');
   assert.equal((season.match(/"monitored"/g) ?? []).length, 1, 'one monitored: the season’s');
+});
+
+// ---------- Delete (v0.24): tag the title "delete" and hide it ----------
+
+test('deleteTagId: the id from a loaded list; null when loaded without it; undefined when the list failed', () => {
+  assert.equal(deleteTagId([{ id: 1, label: 'kids' }, { id: 9, label: 'delete' }]), 9);
+  assert.equal(deleteTagId([{ id: 4, label: ' Delete ' }]), 4, 'trimmed, any case: a tag the PM made by hand');
+  assert.equal(deleteTagId([{ id: 1, label: 'kids' }]), null);
+  assert.equal(deleteTagId([]), null, 'a loaded, empty list has no delete tag');
+  assert.equal(deleteTagId(undefined), undefined, 'the list failed or was never fetched');
+  assert.equal(deleteTagId([{ id: 0, label: 'delete' }, { id: -3, label: 'delete' }, { id: 2.5, label: 'delete' }, { id: '7' as unknown as number, label: 'delete' }]), null, 'ids that are not whole numbers above 0 are ignored');
+  assert.equal(DELETE_TAG, 'delete');
+  assert.ok(isDeleteTag({ id: 1, label: 'DELETE' })); assert.ok(!isDeleteTag({ id: 1, label: 'deleted' })); assert.ok(!isDeleteTag(undefined));
+});
+
+test('deletedIds: the tagged ids of a fresh list; a failed or skipped load keeps the last ones; a removed tag shows everything', () => {
+  const list = [{ id: 1, tags: [9] }, { id: 2, tags: [3] }, { id: 3 }, { id: 4, tags: [3, 9] }];
+  assert.deepEqual(deletedIds(list, 9, [7]), [1, 4], 'a fresh list: its tagged ids, not the old ones');
+  assert.deepEqual(deletedIds(undefined, 9, [7]), [7], 'items not fetched this time (queue-only reload) or failed: keep');
+  assert.deepEqual(deletedIds(list, undefined, [7]), [7], 'the tag list failed: keep');
+  assert.deepEqual(deletedIds(list, null, [7]), [], 'the tag list loaded without the tag: the PM removed it, so everything shows again');
+  assert.deepEqual(deletedIds([], 9, [7]), [], 'a loaded, empty library hides nothing');
+});
+
+test('namedTags: the delete tag is never named, even when the settings name it', () => {
+  const tags = [{ id: 1, label: 'kids' }, { id: 9, label: 'delete' }, { id: 10, label: ' Delete ' }];
+  for (const mode of ['optional', 'preselect', 'always'] as const) {
+    const cfg = { tags: { '1': { name: 'Kids', mode: 'optional' as const }, '9': { name: 'Bin', mode }, '10': { name: 'Bin 2', mode } } };
+    const named = namedTags(cfg, tags);
+    assert.deepEqual(named.map((t) => t.id), [1], mode);
+    assert.deepEqual(itemTags([1, 9, 10], named), ['Kids'], 'a title tagged delete never shows the tag as a name');
+    assert.deepEqual(tagsToSend(named, [1, 9, 10]), [1], 'never sent on an add');
+    assert.deepEqual(chipTags(named).map((t) => t.id), [1]);
+  }
+});
+
+test('addedSince: a library load keeps the ids a Delete added while it was in flight', () => {
+  // The load began with [1] hidden; its lists predate the tag on 5, so it computed [1]. Delete added 5 meanwhile.
+  assert.deepEqual(addedSince([1], [1], [1, 5]), [1, 5]);
+  assert.deepEqual(addedSince([1, 2], [1], [1]), [1, 2]); // nothing added: the load's own answer
+  assert.deepEqual(addedSince([], [1], []), []); // the PM removed the tag: everything shows again
+  assert.deepEqual(addedSince([5], [], [5]), [5]); // already in the load's answer: no twin
+}); 
+
+test('hideDeleted: the shows and movies, with their missing episodes and queue items; twice is the same as once', () => {
+  const lib = {
+    series: [{ id: 1, title: 'A' }, { id: 2, title: 'B' }], missing: [{ id: 11, seriesId: 1 }, { id: 21, seriesId: 2 }],
+    sQueue: [{ id: 5, seriesId: 1 }, { id: 6, seriesId: 2 }, { id: 7 }],
+    movies: [{ id: 1, title: 'M1' }, { id: 2, title: 'M2' }], mQueue: [{ id: 8, movieId: 2 }, { id: 9, movieId: 1 }], err: '',
+  };
+  const out = hideDeleted(lib, { tv: [1], mv: [2] });
+  assert.deepEqual(out.series?.map((x) => x.id), [2]);
+  assert.deepEqual(out.missing?.map((x) => x.id), [21]);
+  assert.deepEqual(out.sQueue?.map((x) => x.id), [6, 7], 'a queue item with no series id stays');
+  assert.deepEqual(out.movies?.map((x) => x.id), [1]);
+  assert.deepEqual(out.mQueue?.map((x) => x.id), [9]);
+  assert.deepEqual(hideDeleted(out, { tv: [1], mv: [2] }), out);
+  assert.deepEqual(hideDeleted(lib, { tv: [], mv: [] }), lib, 'nothing hidden: everything stays');
+  assert.deepEqual(hideDeleted({ movies: lib.movies }, { tv: [1], mv: [] }), { movies: lib.movies }, 'a part not loaded yet stays absent');
+});
+
+test('visibleFound: a result in the library that is hidden is dropped; one not in the library stays', () => {
+  const list = foundVMs('tv', [{ tvdbId: 1, title: 'In', id: 3 }, { tvdbId: 2, title: 'Out' }, { tvdbId: 3, title: 'Shown', id: 4 }]);
+  assert.deepEqual(visibleFound(list, [3]).map((f) => f.title), ['Out', 'Shown']);
+  assert.deepEqual(visibleFound(list, []).map((f) => f.title), ['In', 'Out', 'Shown']);
+});
+
+test('newDeleteTag: only an object with a whole-number id above 0 and the label "delete"', () => {
+  assert.equal(newDeleteTag({ id: 9, label: 'delete' }), 9);
+  assert.equal(newDeleteTag({ id: 9, label: ' Delete ' }), 9);
+  for (const bad of [{ id: 0, label: 'delete' }, { id: '9', label: 'delete' }, { id: 9, label: 'kids' }, { id: 1.5, label: 'delete' }, { label: 'delete' }, null, undefined, 'delete', []]) assert.equal(newDeleteTag(bad), null, JSON.stringify(bad));
+});
+
+test('Delete calls: the package has both; the browser never sends a bad tag id', async () => {
+  const both = { [DEL_CMDS.sonarr.make]: {}, [DEL_CMDS.sonarr.mark]: {}, [DEL_CMDS.radarr.make]: {} };
+  const h = hass({ response: { status: 200, content: {} } }, [], both);
+  assert.equal(arrCanDelete(h, 'sonarr'), true);
+  assert.equal(arrCanDelete(h, 'radarr'), false, 'Radarr has only one of its two');
+  assert.equal(arrCanDelete(hass(null, [], {}), 'sonarr'), false, 'a v0.23 package');
+  const calls: unknown[] = [];
+  const h2 = hass({ response: { status: 200, content: {} } }, calls, both);
+  for (const bad of [0, -1, 1.5, '9', null]) await assert.rejects(arrCall(h2, DEL_CMDS.sonarr.mark, { series_id: 3, tag_id: bad }));
+  assert.equal(calls.length, 0);
+  await arrCall(h2, DEL_CMDS.sonarr.mark, { series_id: 3, tag_id: 9 });
+  assert.equal(calls.length, 1);
 });

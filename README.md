@@ -101,7 +101,7 @@ Also built in:
 ## TV & Movies
 
 Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach Sonarr and/or Radarr through a small
-package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
+package of fixed calls (nothing is ever deleted; the API keys stay in HA's `secrets.yaml`).
 - **Set up** in 3 steps (DEPLOY §3b): run the installer line with `--arr`, paste the keys into `secrets.yaml`,
   then enter each address in Settings → Movies & TV and tap **Test**.
 - **The library:** posters with what's missing, downloading or not out yet; **Find all missing**; ↻ **Refresh**.
@@ -112,13 +112,17 @@ package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
 - **A show's page:** when it airs, whose folder it's in and its tags; the quality switch; its seasons (newest
   first, what's coming up on top) with the missing episodes and **Find missing**. Each season (and each movie) has a
   **Watching** switch: off, Sonarr stops looking for that season, as with Sonarr's own season switch.
+- **Delete (v0.24):** at the bottom of a show's or movie's page. It asks once, then you hold **Hold to delete**. That tags the title
+  **delete** in Sonarr or Radarr and hides it everywhere on the dashboard (the lists, the counts, search, Downloading, the missing
+  total, Add's results). Nothing is deleted: a grown-up removes it for good in Sonarr or Radarr. Anything tagged **delete** there
+  hides too, and removing the tag brings it back at the next refresh. Delete is off while that app can't be reached.
 - **Preview (movies):** a movie's page has a **Preview** button under its title. It plays the movie's trailer in a big window over the page;
   close it, or let the trailer end, to get back. **No preview** means Radarr has no trailer for it; **Preview offline**, no connection or Radarr not answering.
   Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
   dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
 - **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
-  other than the default, Watching, and Find missing (if turned off) ask for a grown-up's PIN.
+  other than the default, Watching, Delete, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
 ## Development
@@ -129,7 +133,7 @@ Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
-npm run test:ui    # about 500 interaction checks in Chromium (needs `npm run dev` running and a build)
+npm run test:ui    # about 500 interaction checks in Chromium (needs `npm run dev` running, a build, and fixtures/)
 npm run shots      # screenshots to shots/ (needs `npm run dev`)
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
@@ -144,23 +148,31 @@ The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `re
 forecasts). It's never committed, so the harness and UI checks need your own snapshot. For the same reason this
 README has no screenshots: the harness uses your own private snapshot (fixtures/), so screenshots aren't committed.
 
+`npm run test:ui` runs every numbered block even when one crashes, then prints the FAIL lines and one summary
+line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). It runs on the sample
+house (`?house=sample`) with a frozen daytime clock, so it works on any snapshot and needs no `house.config.json`.
+Options: `-- --only 44` (one block by number) or `-- --only preview` (blocks whose title has the word),
+`-- --list` (print the block titles), `-- --verbose` (print the PASS lines too).
+
 Before each release, follow the [release checklist](DEPLOY.md#release-checklist): it includes updating this README
 and DEPLOY.md for every user-visible change. `npm test` checks the version and the `--arr` note.
 
-Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?sample=1`
-(sample family events), `?calfeat=7` (Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
-(an update is offered), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality), `?busy=1` (a room with more
+Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?house=sample`
+(made-up house settings, no `house.config.json`), `?sample=1` (two made-up calendars, Family and Chores, with sample events),
+`?calfeat=7` (the made-up Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media on the first TV and the first speaker), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
+(an update is offered; `none`: no update sensor), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality in the first area that has a light), `?busy=1` (that room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
 `?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
-`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the living-room TV),
-`?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?pinsfail=1` (the PIN record can't be read),
-`?user=tablet` (a tablet user linked to the Kiosk person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
+`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
+`?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?nologin=1` (the last person has no login), `?pinsfail=1` (the PIN record can't be read),
+`?user=tablet` (a tablet user linked to the kid-safe person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
-`&arrold=1|019|021` (a package from before v0.19, v0.19.0 without the tag list, or v0.21 without the Watching calls), `&arrtwins=0` (no `_insecure` twins),
+`&arrold=1|019|021|023` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, or v0.23 without the Delete calls),
+`&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
 `&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.24.0
+- **Delete on a show or movie.** At the bottom of its page, under Find missing, **Delete** asks once ("It leaves the dashboard now. A grown-up removes it for good later."), then you hold **Hold to delete**. The title tags itself **delete** in Sonarr or Radarr and disappears from the dashboard: the lists, the counts, search, Downloading, the missing total and Add's results. Nothing is ever deleted; a grown-up removes it for good in Sonarr or Radarr, and anything tagged **delete** there hides too. On the kid-safe tablet Delete shows a 🔒 and asks for a grown-up's PIN first. Delete is off while Sonarr or Radarr can't be reached.
+- **Docs and tests:** the test house uses made-up names; test:ui runs on any snapshot and ends with a pass/fail count.
+- **Run the `--arr` installer line again** (new calls: make the "delete" tag, tag one show or movie). Until then the page has no Delete.
+
 ## v0.23.0
 - **Preview on a movie's page.** It plays the movie's trailer in a big window over the page; close it, or let it finish, to get back. Without a trailer the button says **No preview**; with no connection, **Preview offline**. On the kid-safe tablet, a movie above the kids' limit asks for a grown-up's PIN first, as Add does. Trailers come from YouTube; Settings → Movies & TV → **Movie previews** turns them off.
 - **Changed:** the kids' settings now read **Kids can add or preview up to** and **Kids can add or preview unrated**.

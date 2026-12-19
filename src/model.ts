@@ -212,14 +212,32 @@ function ago(iso: string | undefined, now: Date): string | undefined {
   return m < 1 ? 'Just now' : `${duration(m)} ago`;
 }
 
-/** "Laundry Room Leak Sensor Battery" -> "Laundry room leak sensor" */
+/** "Sample Leak Sensor Battery" -> "Sample leak sensor" */
 function shortName(n: string): string {
   const s = String(n ?? '').replace(/\s*battery(\s+level)?$/i, '');
   return s.charAt(0) + s.slice(1).toLowerCase();
 }
 
+/**
+ * A chore calendar lists what goes out as one text: "Compost cart, trash cart, and recycling". On a small card that
+ * reads better as "Compost, trash and recycling". This runs on every event title, so it is strict: it changes a text only
+ * when it is a list of two or more items and every item but the last is one or two words followed by "cart" or "bin".
+ * "Robin and Sam wash the bins" or "Take out the bin and recycling" come back as they were.
+ */
 export function tidySummary(s: string): string {
-  return s.replace(/organics cart, garbage cart, and recycling/i, 'Organics, garbage and recycling');
+  const items = s.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i);
+  if (items.length < 2 || !items.slice(0, -1).every((i) => /^\S+(\s+\S+)?\s+(cart|bin)s?$/i.test(i.trim()))) return s;
+  const names = items.map((i) => i.replace(/\s+(cart|bin)s?$/i, '').trim()).filter(Boolean);
+  const text = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? s;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * An event's title as the screen shows it: tidied only when it comes from a chore calendar (a list of bins and carts),
+ * as written on any other calendar. "Clean bins and mop" is a task, not a list of what goes out.
+ */
+export function eventTitle(h: Hass, ev: { calendar: string; summary: string }): string {
+  return house(h).calendars.find((c) => c.entity === ev.calendar)?.chore ? tidySummary(ev.summary) : ev.summary;
 }
 
 // ---------- climate ----------

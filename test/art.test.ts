@@ -7,10 +7,10 @@ test('slots: hourly, every N hours, daily and weekly in the house time zone', ()
   const a = new Date('2026-12-13T09:59:00Z'), b = new Date('2026-12-13T10:00:00Z');
   assert.notEqual(slotOf(a, 'hourly', 'Etc/GMT'), slotOf(b, 'hourly', 'Etc/GMT'));
   assert.equal(slotOf(new Date('2026-12-13T07:00:00Z'), 6, 'Etc/GMT'), slotOf(new Date('2026-12-13T11:59:00Z'), 6, 'Etc/GMT'));
-  // 23:30 UTC on the 13th is already the 14th in Tokyo, still the 13th in Vancouver
+  // 23:30 UTC on the 13th is already the 14th in Tokyo, still the 13th in Chicago
   const late = new Date('2026-12-13T23:30:00Z');
   assert.equal(slotOf(late, 'daily', 'Asia/Tokyo'), 'd2026-12-14');
-  assert.equal(slotOf(late, 'daily', 'America/Vancouver'), 'd2026-12-13');
+  assert.equal(slotOf(late, 'daily', 'America/Chicago'), 'd2026-12-13');
   // Sunday and the Monday after are different weeks; Monday to Sunday the same
   assert.notEqual(slotOf(new Date('2026-12-13T12:00:00Z'), 'weekly', 'Etc/GMT'), slotOf(new Date('2026-12-14T12:00:00Z'), 'weekly', 'Etc/GMT'));
   assert.equal(slotOf(new Date('2026-12-14T00:10:00Z'), 'weekly', 'Etc/GMT'), slotOf(new Date('2026-12-20T23:50:00Z'), 'weekly', 'Etc/GMT'));
