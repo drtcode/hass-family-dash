@@ -33,7 +33,7 @@ import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPR
 import { ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode, type KidsCfg, type ArtCfg, type ArtSource, editMode, effective, mergeSection, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import {
-  ArrError, isDown, listOf, nextHealth, type ArrHealth,
+  ArrError, addedSince, isDown, listOf, nextHealth, type ArrHealth,
   folderFor, namedTags, personKey, TAG_CMD, type Tag,
   ADD_CMDS, addData, addDefaults, addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, MONITORS, profileFor, qualityOf, WHENS,
   chipTags, defaultTier, QUALITY_LABEL, tagsToSend, tiersFor, type ArrAppCfg,
@@ -2513,13 +2513,14 @@ export class FamilyDashPanel extends LitElement {
     const errs: Partial<Record<ArrApp, string>> = {};
     // What this load fetched, before the hidden titles come out: Delete reads the tags from it
     const fresh: { series?: Series[]; movies?: Movie[] } = {};
+    const hiddenAtStart = this.arrHidden; // Delete may add to arrHidden while the lists load
     const freshTags: Partial<Record<ArrApp, Tag[]>> = {};
     const get = async (app: ArrApp, cmd: (typeof ARR)[keyof typeof ARR], key: 'series' | 'missing' | 'sQueue' | 'movies' | 'mQueue') => {
       try {
         const list = listOf(await arrCall(h, cmd));
         if (!list) throw new ArrError('unexpected');
         (next as any)[key] = list;
-        if (key === 'series' || key === 'movies') (fresh as any)[key] = list;
+        if (key === 'series') fresh.series = list as Series[]; else if (key === 'movies') fresh.movies = list as Movie[];
       } catch (e) { errs[app] ||= arrMessage(app, e); err ||= errs[app]!; }
     };
     // The app's tag list, each library load (not the copy loadArrMeta keeps for a session): a failure leaves the last good list in arrTags
@@ -2538,9 +2539,10 @@ export class FamilyDashPanel extends LitElement {
       ...(t.mv ? [lib && get('radarr', ARR.movies, 'movies'), get('radarr', ARR.mQueue, 'mQueue'), getTags('radarr')] : []),
     ]);
     next.err = err;
+    // Lists fetched before a Delete finished can lack its tag: keep the ids Delete added since this load began
     const hidden = {
-      tv: deletedIds(fresh.series, t.tv ? deleteTagId(freshTags.sonarr) : undefined, this.arrHidden.tv),
-      mv: deletedIds(fresh.movies, t.mv ? deleteTagId(freshTags.radarr) : undefined, this.arrHidden.mv),
+      tv: addedSince(deletedIds(fresh.series, t.tv ? deleteTagId(freshTags.sonarr) : undefined, this.arrHidden.tv), hiddenAtStart.tv, this.arrHidden.tv),
+      mv: addedSince(deletedIds(fresh.movies, t.mv ? deleteTagId(freshTags.radarr) : undefined, this.arrHidden.mv), hiddenAtStart.mv, this.arrHidden.mv),
     };
     this.arrHidden = hidden;
     this.arr = hideDeleted(next, hidden);
@@ -3133,15 +3135,16 @@ export class FamilyDashPanel extends LitElement {
       this.arrShow = { ...(st ?? { key, state: 'idle' as const }), del };
       this.updateComplete.then(() => requestAnimationFrame(() => this.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped in
     };
+    const delOff = isDown(this.arrHealth[app]) || !this.online; // HA4: also while the confirm row is open
     const deleteBlock = !item || !arrCanDelete(h, app) ? nothing
       : delState ? html`<div class="delrow" role="group" aria-label=${`Delete ${vm.title}`}>
           <p>Delete “${vm.title}”? It leaves the dashboard now. A grown-up removes it for good later.</p>
           <div class="delbtns">
             <button class="delcancel" ?disabled=${delState === 'busy'} @click=${() => setDel(undefined, '.delshow')}>Cancel</button>
-            <hold-button class="delhold" ?busy=${delState === 'busy'} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${delState === 'busy' ? 'Deleting…' : 'Hold to delete'}
+            <hold-button class="delhold" ?busy=${delState === 'busy'} ?disabled=${delOff} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${delState === 'busy' ? 'Deleting…' : 'Hold to delete'}
               spoken=${`Delete ${vm.title}, hold`} duration="1200" @confirm=${() => this.arrDelete(vm)}></hold-button>
           </div></div>`
-      : html`<button class="delshow" ?disabled=${isDown(this.arrHealth[app]) || !this.online}
+      : html`<button class="delshow" ?disabled=${delOff}
           @click=${(e: Event) => this.gate(true, (pinned) => { reopen(pinned); setDel('confirm', '.delcancel'); }, e)}>${icon(this.kidSafe ? mdiLockOutline : mdiDeleteOutline)}Delete</button>`;
     const pills = (m: { id: number; ep: string; name: string; aired: string }) => {
       const s = dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : state === 'still' ? 'Still looking' : `Missing · aired ${m.aired}`;

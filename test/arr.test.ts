@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks } from '../src/arr.ts';
-import { DELETE_TAG, DEL_CMDS, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
+import { DELETE_TAG, DEL_CMDS, addedSince, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -480,6 +480,14 @@ test('namedTags: the delete tag is never named, even when the settings name it',
     assert.deepEqual(chipTags(named).map((t) => t.id), [1]);
   }
 });
+
+test('addedSince: a library load keeps the ids a Delete added while it was in flight', () => {
+  // The load began with [1] hidden; its lists predate the tag on 5, so it computed [1]. Delete added 5 meanwhile.
+  assert.deepEqual(addedSince([1], [1], [1, 5]), [1, 5]);
+  assert.deepEqual(addedSince([1, 2], [1], [1]), [1, 2]); // nothing added: the load's own answer
+  assert.deepEqual(addedSince([], [1], []), []); // the PM removed the tag: everything shows again
+  assert.deepEqual(addedSince([5], [], [5]), [5]); // already in the load's answer: no twin
+}); 
 
 test('hideDeleted: the shows and movies, with their missing episodes and queue items; twice is the same as once', () => {
   const lib = {

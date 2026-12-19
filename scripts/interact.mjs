@@ -3054,6 +3054,17 @@ await block('45. TV & Movies: Delete (v0.24)', async () => {
     await page.waitForTimeout(300);
     check('Delete: disabled while Sonarr is down', await sheet(page).locator('button.delshow').isDisabled());
     await page.close();
+    // the confirm row is already open when the app goes down: the hold is off too (HA4)
+    const row = await lib('?sun=up&arr=1');
+    await open1(row, 'Planet Patrol');
+    await sheet(row).locator('button.delshow').click(); await row.waitForTimeout(300);
+    check('Delete: with the confirm row open and Sonarr up, the hold is live', !(await sheet(row).locator('hold-button.delhold button').isDisabled()));
+    await row.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
+    await row.waitForTimeout(300);
+    check('Delete: Sonarr goes down with the confirm row open: the hold is disabled, Cancel is not', await sheet(row).locator('hold-button.delhold button').isDisabled() && !(await sheet(row).locator('button.delcancel').isDisabled()));
+    await holdDelete(row);
+    check('Delete: the hold does nothing while Sonarr is down', !(await calls(row, 'family_dash_sonarr_make_delete_tag')).length && !(await calls(row, 'family_dash_sonarr_mark_delete')).length && await sheet(row).locator('.delrow').count() === 1);
+    await row.close();
   }
 
   { // 8. sizes: the confirm row on a phone, and the tap targets on both

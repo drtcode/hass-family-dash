@@ -180,9 +180,14 @@ test('tidySummary shortens a chore list and leaves other text alone', async () =
   const { tidySummary } = await import('../src/model.ts');
   assert.equal(tidySummary('Compost cart, trash cart, and recycling'), 'Compost, trash and recycling');
   assert.equal(tidySummary('compost bin, trash bin and recycling'), 'Compost, trash and recycling'); // "bin", no Oxford comma, lower case
-  assert.equal(tidySummary('Glass bins, paper and cans'), 'Glass, paper and cans');
+  assert.equal(tidySummary('Glass bins, paper bins and cans'), 'Glass, paper and cans'); // plural
   assert.equal(tidySummary('Soccer, piano, and swim'), 'Soccer, piano, and swim'); // a list with neither word: unchanged
   assert.equal(tidySummary('Yard waste'), 'Yard waste'); // one item
   assert.equal(tidySummary('Green bin'), 'Green bin'); // one item, even with "bin"
   assert.equal(tidySummary('Bins'), 'Bins');
+  // Ordinary event titles that end in "bin" or "cart" or hold an "and" come back as they were (v0.24.0 review item 1)
+  assert.equal(tidySummary('Robin and Sam wash the bins'), 'Robin and Sam wash the bins');
+  assert.equal(tidySummary('Take out the bin and recycling'), 'Take out the bin and recycling');
+  assert.equal(tidySummary('Buy a new trash can and a bin'), 'Buy a new trash can and a bin');
+  assert.equal(tidySummary('Glass bins, paper and cans'), 'Glass bins, paper and cans'); // "paper" has no bin or cart: not a chore list
 });

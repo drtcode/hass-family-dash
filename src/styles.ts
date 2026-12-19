@@ -210,9 +210,9 @@ export const styles = css`
   .findall.searching, .findshow.searching, .findshow.still { background: var(--glow); color: var(--glow-ink); }
   .findshow.found { background: var(--well); color: var(--ink); }
   /* Delete on a show's or movie's page (v0.24): one button shape (like Find), then a confirm row with Cancel and a hold. Red only on the hold, as on the calendar's delete. */
-  .delshow { margin-top: 10px; width: 100%; min-height: var(--tap); border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; font-size: 16px; background: var(--well); color: var(--ink); }
+  .delshow { margin-top: var(--s3); width: 100%; min-height: var(--tap); border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: var(--s2); font: inherit; font-weight: 600; font-size: 16px; background: var(--well); color: var(--ink); }
   .delshow:disabled { opacity: .6; }
-  .delrow { margin-top: 10px; padding: var(--s3); border-radius: 16px; background: var(--well); }
+  .delrow { margin-top: var(--s3); padding: var(--s3); border-radius: 16px; background: var(--well); }
   .delrow p { margin: 0 0 var(--s3); font-size: 16px; font-weight: 400; }
   .delbtns { display: flex; gap: var(--s2); }
   .delcancel { flex: 1; min-height: var(--tap); border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; }

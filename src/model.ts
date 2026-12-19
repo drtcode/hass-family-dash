@@ -220,12 +220,13 @@ function shortName(n: string): string {
 
 /**
  * A chore calendar lists what goes out as one text: "Compost cart, trash cart, and recycling". On a small card that
- * reads better as "Compost, trash and recycling". Only a list with a "cart" or "bin" after an item changes; anything else
- * (one item, a list without those words) comes back as it was.
+ * reads better as "Compost, trash and recycling". This runs on every event title, so it is strict: it changes a text only
+ * when it is a list of two or more items and every item but the last is one or two words followed by "cart" or "bin".
+ * "Robin and Sam wash the bins" or "Take out the bin and recycling" come back as they were.
  */
 export function tidySummary(s: string): string {
   const items = s.split(/\s*,\s*(?:and\s+)?|\s+and\s+/i);
-  if (items.length < 2 || !items.some((i) => /\s(cart|bin)s?$/i.test(i))) return s;
+  if (items.length < 2 || !items.slice(0, -1).every((i) => /^\S+(\s+\S+)?\s+(cart|bin)s?$/i.test(i.trim()))) return s;
   const names = items.map((i) => i.replace(/\s+(cart|bin)s?$/i, '').trim()).filter(Boolean);
   const text = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? s;
   return text.charAt(0).toUpperCase() + text.slice(1);

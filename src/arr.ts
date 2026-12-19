@@ -591,6 +591,12 @@ export function deletedIds(list: Array<{ id: number; tags?: number[] }> | undefi
   return list.filter((x) => x.tags?.includes(tagId)).map((x) => x.id);
 }
 
+/** `hidden` plus the ids that `now` gained after `before` was taken: what a Delete added while a library load was in flight. */
+export function addedSince(hidden: number[], before: number[], now: number[]): number[] {
+  const had = new Set(before);
+  return [...new Set([...hidden, ...now.filter((id) => !had.has(id))])];
+}
+
 export interface ArrLib { series?: Series[]; missing?: Missing[]; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string }
 /** A copy of the library without the hidden shows and movies, and without their missing episodes and queue items. Applying it again changes nothing. */
 export function hideDeleted(arr: ArrLib, hidden: { tv: number[]; mv: number[] }): ArrLib {
