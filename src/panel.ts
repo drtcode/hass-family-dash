@@ -3136,13 +3136,15 @@ export class FamilyDashPanel extends LitElement {
       this.updateComplete.then(() => requestAnimationFrame(() => this.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped in
     };
     const delOff = isDown(this.arrHealth[app]) || !this.online; // HA4: also while the confirm row is open
+    // The row shows only in adult mode (it ends after grownUpSeconds idle; the PIN opened it, not the screen's mode now), or while a
+    // delete that was authorised is in flight. Otherwise the locked Delete button is back and the next tap asks for the PIN again.
     const deleteBlock = !item || !arrCanDelete(h, app) ? nothing
-      : delState ? html`<div class="delrow" role="group" aria-label=${`Delete ${vm.title}`}>
+      : delState && (!this.kidSafe || delState === 'busy') ? html`<div class="delrow" role="group" aria-label=${`Delete ${vm.title}`}>
           <p>Delete “${vm.title}”? It leaves the dashboard now. A grown-up removes it for good later.</p>
           <div class="delbtns">
             <button class="delcancel" ?disabled=${delState === 'busy'} @click=${() => setDel(undefined, '.delshow')}>Cancel</button>
             <hold-button class="delhold" ?busy=${delState === 'busy'} ?disabled=${delOff} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${delState === 'busy' ? 'Deleting…' : 'Hold to delete'}
-              spoken=${`Delete ${vm.title}, hold`} duration="1200" @confirm=${() => this.arrDelete(vm)}></hold-button>
+              spoken=${`Delete ${vm.title}, hold`} duration="1200" @confirm=${() => this.kidSafe ? setDel(undefined, '.delshow') : this.arrDelete(vm)}></hold-button>
           </div></div>`
       : html`<button class="delshow" ?disabled=${delOff}
           @click=${(e: Event) => this.gate(true, (pinned) => { reopen(pinned); setDel('confirm', '.delcancel'); }, e)}>${icon(this.kidSafe ? mdiLockOutline : mdiDeleteOutline)}Delete</button>`;

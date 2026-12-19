@@ -10,7 +10,8 @@
 # - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
 #   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes), mark a show or movie
 #   for delete. The dashboard sends a command name and these values.
-#   Mark for delete: make the "delete" tag, add it to one show or movie. Nothing is ever deleted. Any signed-in HA user can call these;
+#   Mark for delete: make the "delete" tag, add one existing tag to one show or movie (the dashboard only ever sends "delete").
+#   It never removes a tag and nothing is ever deleted. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
 input_text:
   family_dash_sonarr_url:

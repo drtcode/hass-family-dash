@@ -207,8 +207,10 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
 - **Find missing** / **Find all missing** when *Kids can find missing* is off;
 - **Watching / Not watching** (v0.22). Unwatching changes the episode flags in Sonarr, and the tablet user can call it
   through HA's API like any other action here;
-- **Delete** (v0.24): it tags a title "delete" in Sonarr or Radarr, and the dashboard hides it. Anyone who can call HA's
-  API can tag a title the same way, so the worst case is a title hidden until a grown-up removes the tag in Sonarr or Radarr.
+- **Delete** (v0.24): it tags a title "delete" in Sonarr or Radarr, and the dashboard hides it. The dashboard only ever
+  sends the "delete" tag, but the HA call takes any tag id: anyone who can call HA's API can add any one existing tag to
+  any one title (tags can steer an indexer, download client, release profile or notification). It never removes a tag
+  and never deletes anything, so the worst case is a title hidden, or a title steered by a tag, until a grown-up fixes the tag in Sonarr or Radarr.
 
 Nothing here can delete.
 

@@ -3025,6 +3025,22 @@ await block('45. TV & Movies: Delete (v0.24)', async () => {
     await page.close();
   }
 
+  { // 4b. kid-safe: the PIN opened the row, then adult mode ends: the locked Delete is back and the hold sends nothing
+    const page = await lib('?sun=up&arr=1&user=kiosk&pins=1&adultms=2000');
+    const p = panel(page);
+    await open1(page, 'Planet Patrol');
+    await sheet(page).locator('button.delshow').click(); await page.waitForTimeout(400);
+    await padKeys(p); // taps the first adult
+    for (const d of PIN) await p.locator(`dash-modal .key[aria-label="${d}"]`).click();
+    await page.waitForTimeout(1200);
+    check('Delete (kid, adult mode ends): after the PIN the confirm row is open', await sheet(page).locator('.delrow').count() === 1);
+    await page.waitForTimeout(7000); // adultms 2 s, then the 5 s idle tick locks
+    check('Delete (kid, adult mode ends): untouched, the row is gone and the locked Delete button is back', await sheet(page).locator('.delrow').count() === 0 && await sheet(page).locator('button.delshow').count() === 1);
+    await sheet(page).locator('button.delshow').click(); await page.waitForTimeout(400);
+    check('Delete (kid, adult mode ends): the next tap asks for the PIN, nothing sent', await padKeys(p) === 11 && !(await calls(page, 'family_dash_sonarr_mark_delete')).length);
+    await page.close();
+  }
+
   { // 5. a failed call: the sheet stays, the row goes, the error says why, the title stays
     const page = await lib('?sun=up&arr=1&arrdel=fail');
     await open1(page, 'Planet Patrol');

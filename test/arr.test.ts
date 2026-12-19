@@ -24,7 +24,7 @@ test('setup: installed + a valid address = a tab; admins also see an installed o
 test('addresses: http(s)://host[:port][/path] only, trailing slash dropped', () => {
   assert.equal(arrUrl(' http://nas.local:8989/ '), 'http://nas.local:8989');
   assert.equal(arrUrl('https://media.example/sonarr'), 'https://media.example/sonarr');
-  assert.equal(arrUrl('http://10.0.0.5:7878'), 'http://10.0.0.5:7878');
+  assert.equal(arrUrl('http://192.0.2.5:7878'), 'http://192.0.2.5:7878');
   for (const bad of ['', 'nas:8989', 'ftp://nas', 'javascript:alert(1)', 'http://user@nas', 'http://nas/../x', 'http://nas:8989?x=1', 'http://nas/#a', 'http://nas:123456', 'http://n as']) assert.equal(arrUrl(bad), null, bad);
 });
 
