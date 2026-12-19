@@ -18,16 +18,16 @@ async function open(qs, viewport = { width: 1280, height: 800 }) {
 }
 const panel = (page) => page.locator('family-dash-panel');
 /**
- * The first light tile that is on offer and off, found by state and not by name, so the checks run on any house or fixture.
+ * The first light tile that is on offer, found by state and not by name, so the checks run on any house or fixture.
  * An offline or unavailable light renders as a plain div, not a `button.tile.light`, so the selector already skips it.
- * A disabled `button.tile.light` is a switch or fan that the kid-safe login locks, so `:not([disabled])` skips those.
- * "Off" is needed because a check that turns a light on can't use one that is already on. Returns the tile's position,
- * not a filtered locator: a filter would move to the next off light as soon as this one turns on.
+ * A disabled `button.tile.light` is a switch or fan that the kid-safe login locks, so it is skipped too.
+ * `{ off: true }` also needs the light to be off: a check that turns a light on can't use one that is already on.
+ * Returns the tile's position, not a filtered locator: a filter would move to the next light as soon as this one changes.
  */
-async function firstOffLight(scope) {
+async function firstLight(scope, { off = false } = {}) {
   const tiles = scope.locator('button.tile.light');
   const states = await tiles.evaluateAll((els) => els.map((el) => (el.disabled ? 'disabled' : el.getAttribute('aria-pressed'))));
-  const i = states.indexOf('false');
+  const i = states.findIndex((st) => (off ? st === 'false' : st !== 'disabled'));
   return i < 0 ? null : tiles.nth(i);
 }
 /** Adult mode as if the first adult typed their PIN (the harness helper; the pad itself is tested in 23–27). */
@@ -44,7 +44,7 @@ async function hold(page, locator, ms) {
 // 1. Light toggle is optimistic and calls HA
 {
   const { page, calls } = await open('?sun=up');
-  const tile = await firstOffLight(panel(page));
+  const tile = await firstLight(panel(page), { off: true });
   check('a light that is off is found', tile !== null);
   await tile.click();
   check('light turns on at once', (await tile.getAttribute('aria-pressed')) === 'true');
@@ -135,7 +135,7 @@ async function hold(page, locator, ms) {
   for (let i = 0; i < (await p.getByRole('tab').count()) && !light; i++) {
     await p.getByRole('tab').nth(i).click();
     await page.waitForTimeout(200);
-    light = await firstOffLight(p.locator('section.room'));
+    light = await firstLight(p.locator('section.room'), { off: true });
   }
   check('kid-safe: a room has a light that is off', light !== null);
   await light.click();
@@ -262,7 +262,9 @@ for (const [qs, label] of [['?sun=up&config=0', 'no settings'], ['?sun=up&rooms=
   check('Sleep: the first tap only wakes', await np.locator('.night').count() === 0 && await np.locator('dash-modal').count() === 0);
   const nightCalls = [];
   night.page.on('console', (m) => { if (m.text().startsWith('[mock] callService')) nightCalls.push(m.text()); });
-  await np.locator('.lights-grid button.tile', { hasText: 'Laundry cabinets' }).click(); await night.page.waitForTimeout(400);
+  const nightLight = await firstLight(np.locator('.lights-grid'));
+  check('Sleep: a light is on offer after waking', nightLight !== null);
+  await nightLight.click(); await night.page.waitForTimeout(400);
   check('After waking, the next tap works (not swallowed)', nightCalls.some((c) => c.includes('light turn_')), nightCalls.join(' | '));
   await night.page.close();
   const day = await open('?now=2026-12-11T14:00:00Z&sun=up&user=kiosk', vp);
@@ -312,7 +314,8 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 1097, height: 617 }]) {
   check(`${tag}: slide dims (brightness_pct)`, calls.some((c) => c.includes('light turn_on') && c.includes('brightness_pct')), calls.at(-1));
   check(`${tag}: slide does not also toggle`, !calls.some((c) => c.includes('light turn_off')), calls.join(' | '));
   calls.length = 0;
-  const cab = p.locator('.lights-grid button.tile', { hasText: 'Laundry cabinets' });
+  const cab = await firstLight(p.locator('.lights-grid'));
+  check(`${tag}: a light is on offer for the press checks`, cab !== null);
   await hold(page, cab, 650);
   check(`${tag}: 0.6 s press opens details`, await p.locator('dash-modal').count() === 1);
   check(`${tag}: long press does not toggle`, calls.length === 0, calls.join(' | '));
