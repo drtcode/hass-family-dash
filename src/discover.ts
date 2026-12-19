@@ -49,8 +49,8 @@ const domain = (id: string) => id.slice(0, id.indexOf('.'));
 const tidy = (s: string) => s.replace(/'/g, '’').replace(/\s+/g, ' ').trim();
 
 /**
- * HA names are Title Case ("Living Room TV"); the dashboard speaks in sentence
- * case ("Living room TV"). Kept: the first word, acronyms, possessives
+ * HA names are Title Case ("Reading Room TV"); the dashboard speaks in sentence
+ * case ("Reading room TV"). Kept: the first word, acronyms, possessives
  * ("Sam’s") and people's names.
  */
 export function sentence(s: string, keep: Set<string> = new Set()): string {
@@ -90,7 +90,7 @@ function build(h: Hass): House {
     if (id.startsWith('person.')) for (const w of String(h.states[id].attributes.friendly_name ?? '').split(/\s+/)) keep.add(w.toLowerCase());
   }
   const areaName = (a?: string) => (a ? config.names[a] ?? sentence(h.areas?.[a]?.name ?? a, keep) : undefined);
-  /** "Main Floor General" → "Main Floor": catch-all areas are named after their floor. */
+  /** "Ground Floor General" → "Ground Floor": catch-all areas are named after their floor. */
   const roomLabel = (a?: string) => areaName(a)?.replace(/\s+general$/i, '');
   const deviceOf = (id: string) => reg[id]?.device_id ?? undefined;
   const friendly = (id: string) => sentence(String(h.states[id]?.attributes.friendly_name ?? id.slice(id.indexOf('.') + 1).replace(/_/g, ' ')));
@@ -113,7 +113,7 @@ function build(h: Hass): House {
     const a = areaOf(id);
     const f = a ? h.areas?.[a]?.floor_id : undefined;
     const fi = f ? floorIds.indexOf(f) : -1;
-    // A floor's catch-all area ("Main Floor General") holds its main thermostat: first.
+    // A floor's catch-all area ("Ground Floor General") holds its main thermostat: first.
     const general = a && /\bgeneral$/i.test(h.areas?.[a]?.name ?? '') ? -1 : 0;
     return [a ? (fi < 0 ? floorIds.length : fi) : floorIds.length + 1, a ? (general || areaIds.indexOf(a)) : 0];
   };
@@ -122,7 +122,7 @@ function build(h: Hass): House {
     .sort((x, y) => x.r[0] - y.r[0] || x.r[1] - y.r[1] || x.n.localeCompare(y.n))
     .map((x) => x.id);
 
-  /** "Living Room Lamp" in Living Room → "Lamp". */
+  /** "Den Lamp" in Den → "Lamp". */
   const inRoom = (id: string, a?: string) => {
     if (config.names[id]) return config.names[id];
     const n = friendly(id);
@@ -263,7 +263,7 @@ function build(h: Hass): House {
   return { weather, people, calendars, scenes, lights, climate, leaks, cameras, media, door, floors, appliances, hasRooms };
 }
 
-/** The room an entity is in, as the dashboard names it ("Laundry room"). */
+/** The room an entity is in, as the dashboard names it ("Study"). */
 export function roomOf(h: Hass, id: string): string | undefined {
   const e = h.entities?.[id];
   const a = e?.area_id ?? (e?.device_id ? h.devices?.[e.device_id]?.area_id : undefined);

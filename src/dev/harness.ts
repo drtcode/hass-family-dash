@@ -171,9 +171,9 @@ interface RegFixture {
   entities: Record<string, [string | null, string | null]>;
   devices: Record<string, { name: string; area_id: string | null }>;
 }
-// The template API can't read entity categories; these are the config/diagnostic
-// entities the frontend would mark (and the panel would skip).
-const CATEGORY = /_disable_|connect_zwa_2_led$/;
+// The template API can't read entity categories, so the harness guesses: a "_disable_" switch or a "_led" light is a
+// config entity the frontend would mark (and the panel would skip). A generic rule, so it names no device of the house.
+const CATEGORY = /_disable_|_led$/;
 
 /** The registries the frontend keeps on `hass`, shaped as it does. */
 function registries(r: RegFixture | null): Partial<Hass> {
@@ -233,7 +233,7 @@ async function boot() {
     mk(CHORES, 'Chores', 1); // a second calendar that can take new events (last-calendar checks)
   }
   if (q.get('batteries') === 'long') { // three low batteries with long names: the strip chip's detail must stay inside it
-    const names = ['Sample phone with a long name', 'Laundry room leak sensor downstairs', 'Back garden weather station sensor'];
+    const names = ['Sample phone with a long name', 'Sample leak sensor downstairs', 'Back garden weather station sensor'];
     Object.keys(states).filter((id) => states[id].attributes.device_class === 'battery').slice(0, 3).forEach((id, i) => {
       states[id] = { ...states[id], state: String(14 + i * 9), attributes: { ...states[id].attributes, friendly_name: names[i] } };
     });
@@ -299,16 +299,16 @@ async function boot() {
     const aq = (id: string, device_class: string, state: string, unit: string) => {
       states[id] = { entity_id: id, state, attributes: { device_class, unit_of_measurement: unit, friendly_name: id }, last_changed: '', last_updated: '' };
     };
-    aq('sensor.sample_living_pm25', 'pm25', '7', 'µg/m³');
-    aq('sensor.sample_living_voc', 'volatile_organic_compounds_parts', '310', 'ppb');
+    aq('sensor.sample_area_pm25', 'pm25', '7', 'µg/m³');
+    aq('sensor.sample_area_voc', 'volatile_organic_compounds_parts', '310', 'ppb');
     if (reg.entities) {
-      reg.entities['sensor.sample_living_pm25'] = { entity_id: 'sensor.sample_living_pm25', area_id: lightArea };
-      reg.entities['sensor.sample_living_voc'] = { entity_id: 'sensor.sample_living_voc', area_id: lightArea };
+      reg.entities['sensor.sample_area_pm25'] = { entity_id: 'sensor.sample_area_pm25', area_id: lightArea };
+      reg.entities['sensor.sample_area_voc'] = { entity_id: 'sensor.sample_area_voc', area_id: lightArea };
     }
   }
   if (q.get('busy') === '1' && reg.entities) {
     for (let i = 1; i <= 5; i++) {
-      const id = `light.sample_living_${i}`;
+      const id = `light.sample_area_${i}`;
       states[id] = { entity_id: id, state: i % 2 ? 'on' : 'off', attributes: { friendly_name: `Sample light ${i}`, supported_color_modes: ['brightness'], brightness: 128 }, last_changed: '', last_updated: '' };
       reg.entities[id] = { entity_id: id, area_id: lightArea };
     }
@@ -392,7 +392,7 @@ async function boot() {
     ...(arr ? { services: arr.services } : {}),
     dockedSidebar: q.get('sidebar') === 'hidden' ? 'always_hidden' : 'docked',
     user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false }
-      // a user whose name isn't on the list, linked to person.kiosk (the person's name is)
+      // a user whose name isn't on the list, linked to the kid-safe person (whose name is)
       : q.get('user') === 'tablet' ? { id: String(states[personNamed(KID_NAME) ?? '']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
       : { id: 'd', name: 'Admin', is_admin: true },
     config: { time_zone: TZ, unit_system: { temperature: '°C' } },

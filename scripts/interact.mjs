@@ -1726,6 +1726,7 @@ await block('39. Hidden calendars: Now and the chore chip follow the Calendar fi
     const agenda = () => p.locator('.card.agenda button.ev').count();
     const n0 = await agenda();
     check('Calendars: a chore on a shown calendar → chip', await chore());
+    check('Chore chip: the made-up chore reads "Compost, trash and recycling today"', await page.evaluate(() => window.dash.el.stripItems().find((a) => a.id === 'chore')?.title === 'Compost, trash and recycling today'));
     await page.evaluate(() => window.dash.el.go('calendar')); await page.waitForTimeout(500);
     await p.locator('.cchip', { hasText: 'Family' }).click(); await page.waitForTimeout(300);
     await page.evaluate(() => window.dash.el.go('now')); await page.waitForTimeout(500);
