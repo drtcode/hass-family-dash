@@ -176,6 +176,7 @@ async function ready(page) {
 async function advance(page, ms) {
   if (page.__clocked) await page.clock.runFor(ms);
   else await page.waitForTimeout(ms); // wait: this page has real timers (it was opened with now= or clock: false)
+  await settled(page); // what the timers changed is drawn before the check reads it
 }
 /** A show or movie sheet is open and has stopped loading its episodes. */
 async function sheetLoaded(page) {
