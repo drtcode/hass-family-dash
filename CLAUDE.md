@@ -10,12 +10,15 @@ hass-dash-ops repo, never here.
 - fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it.
 - Screenshots show the house. Save them in hass-dash-ops, never here or in a PR.
 - Harness: npm run dev, flags listed in README.md > Development
+- Throwaway scripts and copies go in /tmp, never in this repo.
+- Trim test output to failures: npm run test:ui 2>&1 | grep -E '^FAIL' | head -20
 
 ## How work lands
 - One branch per release: build/vX.Y.Z from main. One PR per release.
 - Follow DEPLOY.md > Release checklist: version bump, CHANGELOG section (Changed / --arr line),
   README and DEPLOY for every user-visible change.
-- Claude may tag through the GitHub API. Claude never signs. Only the PM signs.
+- Claude never tags or signs. The PM runs npm run release -- vX.Y.Z, which tags, waits for the
+  build and signs.
 
 ## Chat with the PM
 - Fewest words that keep it accurate. Lead with the point.
