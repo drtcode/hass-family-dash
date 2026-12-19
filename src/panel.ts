@@ -3138,7 +3138,7 @@ export class FamilyDashPanel extends LitElement {
           <p>Delete “${vm.title}”? It leaves the dashboard now. A grown-up removes it for good later.</p>
           <div class="delbtns">
             <button class="delcancel" ?disabled=${delState === 'busy'} @click=${() => setDel(undefined, '.delshow')}>Cancel</button>
-            <hold-button class="del" ?busy=${delState === 'busy'} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${delState === 'busy' ? 'Deleting…' : 'Hold to delete'}
+            <hold-button class="delhold" ?busy=${delState === 'busy'} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${delState === 'busy' ? 'Deleting…' : 'Hold to delete'}
               spoken=${`Delete ${vm.title}, hold`} duration="1200" @confirm=${() => this.arrDelete(vm)}></hold-button>
           </div></div>`
       : html`<button class="delshow" ?disabled=${isDown(this.arrHealth[app]) || !this.online}

@@ -634,9 +634,9 @@ await block('19. Add and delete events (grown-ups only)', async () => {
     check('New event shows on the calendar', (await p.locator('.calbody').textContent()).includes('Test picnic'));
     await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
     await page.waitForTimeout(300);
-    await hold(page, p.locator('dash-modal hold-button.del button'), 500);
+    await hold(page, p.locator('dash-modal hold-button.delhold button'), 500);
     check('Delete: a short hold does nothing', ws.length === 0);
-    await hold(page, p.locator('dash-modal hold-button.del button'), 1600);
+    await hold(page, p.locator('dash-modal hold-button.delhold button'), 1600);
     await page.waitForTimeout(500);
     check('Delete calls calendar/event/delete with the uid', ws.some((w) => w.includes('calendar/event/delete') && w.includes('sample-swim')), ws.join(' | '));
     check('Deleted event is gone', !(await p.locator('.calbody').textContent()).includes('Swim lessons'));
@@ -648,7 +648,7 @@ await block('19. Add and delete events (grown-ups only)', async () => {
     check('kid-safe: no Add event', !(await p.getByRole('button', { name: 'Add event' }).count()));
     await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
     await page.waitForTimeout(300);
-    check('kid-safe: no Delete', !(await p.locator('dash-modal hold-button.del').count()));
+    check('kid-safe: no Delete', !(await p.locator('dash-modal hold-button.delhold').count()));
     await page.keyboard.press('Escape');
     await grownUp(page);
     check('grown-up: Add event appears', await p.getByRole('button', { name: 'Add event' }).count() === 1);
@@ -1002,7 +1002,7 @@ await block('24. Calendar: notes, edit, last calendar', async () => {
     const p = panel(page);
     await p.locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
     await page.waitForTimeout(300);
-    check('Edit: hidden when the calendar can delete but not edit', !(await p.locator('dash-modal button.editbtn').count()) && (await p.locator('dash-modal hold-button.del').count()) === 1);
+    check('Edit: hidden when the calendar can delete but not edit', !(await p.locator('dash-modal button.editbtn').count()) && (await p.locator('dash-modal hold-button.delhold').count()) === 1);
     await page.close();
     const k = await open('?sun=up&sample=1&view=calendar&calfeat=7&user=kiosk');
     await panel(k.page).locator('.calbody button.ev', { hasText: 'Swim lessons' }).click();
@@ -2925,7 +2925,7 @@ await block('45. TV & Movies: Delete (v0.24)', async () => {
   const sheet = (page) => panel(page).locator('dash-modal');
   const posters = (page) => panel(page).locator('button.poster').allTextContents();
   const missing = async (page) => Number(/(\d+) missing/.exec(await panel(page).locator('.missbox b.num').textContent())?.[1] ?? -1);
-  const holdDelete = async (page) => { await hold(page, sheet(page).locator('hold-button.del button'), 1600); await page.waitForTimeout(600); };
+  const holdDelete = async (page) => { await hold(page, sheet(page).locator('hold-button.delhold button'), 1600); await page.waitForTimeout(600); };
   const search = async (page, term = '*') => {
     const p = panel(page);
     await p.locator('button.arradd').click(); await page.waitForTimeout(400);
@@ -2972,13 +2972,13 @@ await block('45. TV & Movies: Delete (v0.24)', async () => {
     await del.click(); await page.waitForTimeout(300);
     const row = sheet(page).locator('.delrow');
     check('Delete: the confirm row says what happens, with Cancel and Hold to delete', /Delete “Planet Patrol”\? It leaves the dashboard now\. A grown-up removes it for good later\./.test(await row.textContent())
-      && await row.locator('button.delcancel').count() === 1 && await row.locator('hold-button.del').count() === 1 && await sheet(page).locator('button.delshow').count() === 0);
+      && await row.locator('button.delcancel').count() === 1 && await row.locator('hold-button.delhold').count() === 1 && await sheet(page).locator('button.delshow').count() === 0);
     check('Delete: focus moves to Cancel', await page.evaluate(() => window.dash.el.shadowRoot.activeElement?.classList.contains('delcancel')));
     await row.locator('button.delcancel').click(); await page.waitForTimeout(300);
     check('Delete: Cancel puts the Delete button back and sends nothing', await sheet(page).locator('button.delshow').count() === 1 && !(await calls(page, 'family_dash_sonarr_mark_delete')).length && !(await calls(page, 'family_dash_sonarr_make_delete_tag')).length);
     check('Delete: focus goes back to Delete', await page.evaluate(() => window.dash.el.shadowRoot.activeElement?.classList.contains('delshow')));
     await sheet(page).locator('button.delshow').click(); await page.waitForTimeout(300);
-    await hold(page, sheet(page).locator('hold-button.del button'), 300);
+    await hold(page, sheet(page).locator('hold-button.delhold button'), 300);
     check('Delete: a short press sends nothing', !(await calls(page, 'family_dash_sonarr_make_delete_tag')).length);
     await holdDelete(page);
     const make = await calls(page, 'family_dash_sonarr_make_delete_tag'), mark = await calls(page, 'family_dash_sonarr_mark_delete');
@@ -3062,7 +3062,7 @@ await block('45. TV & Movies: Delete (v0.24)', async () => {
       await open1(page, 'Planet Patrol');
       const dh = await sheet(page).locator('button.delshow').boundingBox();
       await sheet(page).locator('button.delshow').click(); await page.waitForTimeout(400);
-      const heights = await sheet(page).locator('button.delcancel, hold-button.del').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+      const heights = await sheet(page).locator('button.delcancel, hold-button.delhold').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
       check(`Delete (${form}): Delete, Cancel and the hold are at least ${min} px`, dh.height >= min - 0.5 && heights.length === 2 && heights.every((h) => h >= min - 0.5), `${dh.height} ${heights.join(',')}`);
       if (form === 'phone') {
         const wide = await page.evaluate(() => { const m = window.dash.el.shadowRoot.querySelector('dash-modal'); const b = m.shadowRoot.querySelector('.body'); return { page: document.documentElement.scrollWidth > innerWidth, body: b.scrollWidth > b.clientWidth + 1 }; });
