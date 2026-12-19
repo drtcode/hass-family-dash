@@ -108,8 +108,8 @@ Media gets **TV** and **Movies** tabs when Home Assistant can talk to Sonarr and
 missing, what's downloading, and **Find missing**. Set up either one, or both.
 
 **How it works.** One small package, `packages/family_dash_arr.yaml`, holds fixed `rest_command`s. They read, search,
-add, change a quality profile and turn Watching on or off (v0.22): there is no delete and no free-form path, and ids
-are whole numbers. The addresses live in two
+add, change a quality profile, turn Watching on or off (v0.22) and mark a show or movie for delete (v0.24: make the
+"delete" tag and add it to one title): there is no delete and no free-form path, and ids are whole numbers. The addresses live in two
 helpers (`input_text.family_dash_sonarr_url`, `…_radarr_url`) that you set from the dashboard; HA checks each one is a
 plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's `secrets.yaml`: the dashboard has no
 key field, and the browser never sees them.
@@ -206,7 +206,9 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
 - a quality other than the default, on Add and on a show's page;
 - **Find missing** / **Find all missing** when *Kids can find missing* is off;
 - **Watching / Not watching** (v0.22). Unwatching changes the episode flags in Sonarr, and the tablet user can call it
-  through HA's API like any other action here.
+  through HA's API like any other action here;
+- **Delete** (v0.24): it tags a title "delete" in Sonarr or Radarr, and the dashboard hides it. Anyone who can call HA's
+  API can tag a title the same way, so the worst case is a title hidden until a grown-up removes the tag in Sonarr or Radarr.
 
 Nothing here can delete.
 
@@ -378,4 +380,4 @@ local-network-only login are what keep that out of reach.
 Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
 above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and
-Watching / Not watching (it changes Sonarr's episode flags). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.
+Watching / Not watching (it changes Sonarr's episode flags) and Delete (it tags a title in Sonarr or Radarr). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.

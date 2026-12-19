@@ -8,8 +8,9 @@
 # - Self-signed HTTPS: each call also has an _insecure twin (verify_ssl: false). The dashboard uses it only while
 #   the app's "Accept self-signed certificate" switch (input_boolean below, Settings → Movies & TV) is on.
 # - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
-#   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes). The dashboard sends a
-#   command name and these values. No delete. Any signed-in HA user can call these;
+#   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes), mark a show or movie
+#   for delete. The dashboard sends a command name and these values.
+#   Mark for delete: make the "delete" tag, add it to one show or movie. Nothing is ever deleted. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
 input_text:
   family_dash_sonarr_url:
@@ -114,6 +115,18 @@ rest_command:
     headers: { X-Api-Key: !secret sonarr_api_key }
     content_type: application/json
     payload: '{"episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}, "monitored": {{ (monitored is sameas true) | to_json }}}'
+  family_dash_sonarr_make_delete_tag:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: post
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"label": "delete"}'
+  family_dash_sonarr_mark_delete:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/series/editor"
+    method: put
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"seriesIds": [{{ series_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'
   family_dash_radarr_status:
     url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/system/status"
     method: get
@@ -176,6 +189,18 @@ rest_command:
     headers: { X-Api-Key: !secret radarr_api_key }
     content_type: application/json
     payload: '{"movieIds": [{{ movie_id | int(0) }}], "monitored": {{ (monitored is sameas true) | to_json }}}'
+  family_dash_radarr_make_delete_tag:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: post
+    headers: { X-Api-Key: !secret radarr_api_key }
+    content_type: application/json
+    payload: '{"label": "delete"}'
+  family_dash_radarr_mark_delete:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/movie/editor"
+    method: put
+    headers: { X-Api-Key: !secret radarr_api_key }
+    content_type: application/json
+    payload: '{"movieIds": [{{ movie_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'
   family_dash_sonarr_status_insecure:
     url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/system/status"
     method: get
@@ -276,6 +301,20 @@ rest_command:
     content_type: application/json
     payload: '{"episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}, "monitored": {{ (monitored is sameas true) | to_json }}}'
     verify_ssl: false
+  family_dash_sonarr_make_delete_tag_insecure:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: post
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"label": "delete"}'
+    verify_ssl: false
+  family_dash_sonarr_mark_delete_insecure:
+    url: "{% set u = states('input_text.family_dash_sonarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/series/editor"
+    method: put
+    headers: { X-Api-Key: !secret sonarr_api_key }
+    content_type: application/json
+    payload: '{"seriesIds": [{{ series_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'
+    verify_ssl: false
   family_dash_radarr_status_insecure:
     url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/system/status"
     method: get
@@ -349,4 +388,18 @@ rest_command:
     headers: { X-Api-Key: !secret radarr_api_key }
     content_type: application/json
     payload: '{"movieIds": [{{ movie_id | int(0) }}], "monitored": {{ (monitored is sameas true) | to_json }}}'
+    verify_ssl: false
+  family_dash_radarr_make_delete_tag_insecure:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/tag"
+    method: post
+    headers: { X-Api-Key: !secret radarr_api_key }
+    content_type: application/json
+    payload: '{"label": "delete"}'
+    verify_ssl: false
+  family_dash_radarr_mark_delete_insecure:
+    url: "{% set u = states('input_text.family_dash_radarr_url') | trim | regex_replace('/+$', '') %}{{ u if u is match('^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$') else 'invalid:' }}/api/v3/movie/editor"
+    method: put
+    headers: { X-Api-Key: !secret radarr_api_key }
+    content_type: application/json
+    payload: '{"movieIds": [{{ movie_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'
     verify_ssl: false

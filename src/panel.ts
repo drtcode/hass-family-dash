@@ -5,7 +5,7 @@ import {
   mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus, mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight,
   mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower, mdiSkipNext,
   mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiPowerSleep, mdiBlur, mdiMolecule,
-  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh, mdiClose, mdiVideoOffOutline,
+  mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy, mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiBackspaceOutline, mdiDialpad, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh, mdiClose, mdiVideoOffOutline, mdiDeleteOutline,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -40,8 +40,9 @@ import {
   type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
   ARR, ARR_URL, ARR_INSECURE, arrCall, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieMissing, movieVMs, queueVMs, records, seasonsVM, seriesVMs, sortShows,
   airMeta, arrCanWatch, chunks, itemTags, movieMeta, ownerOf,
+  DEL_CMDS, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound, type ArrLib,
   AZ, bucket, filterShows, letters, type SortMode,
-  type ArrApp, type ArrTab, type Episode, type Missing, type Movie, type Profile, type QueueItem, type Series, type ShowVM,
+  type ArrApp, type ArrTab, type Episode, type Movie, type Profile, type Series, type ShowVM,
 } from './arr';
 import { styles } from './styles';
 import {
@@ -231,10 +232,12 @@ export class FamilyDashPanel extends LitElement {
   /** The A–Z strip under a finger: the letter in the bubble and where the finger is. */
   @state() private azAt: { letter: string; y: number; x: number } | null = null;
   private azDrag?: { id: number; moved: boolean; tab: ArrTab };
-  @state() private arr: { series?: Series[]; missing?: Missing[]; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string } = {};
+  @state() private arr: ArrLib = {};
+  /** Ids of the shows (tv) and movies (mv) tagged "delete": hidden from every list (v0.24). */
+  @state() private arrHidden: { tv: number[]; mv: number[] } = { tv: [], mv: [] };
   @state() private arrAll: 'idle' | 'searching' = 'idle';
   /** The open show's episodes and its search: searching, found N, or still looking. */
-  @state() private arrShow: { key: string; eps?: Episode[]; state: 'idle' | 'searching' | 'found' | 'still'; found?: number; err?: string } | null = null;
+  @state() private arrShow: { key: string; eps?: Episode[]; state: 'idle' | 'searching' | 'found' | 'still'; found?: number; err?: string; del?: 'confirm' | 'busy' } | null = null;
   @state() private arrProfiles: Partial<Record<ArrApp, Profile[]>> = {};
   /** Library folders, per session (Add uses the one picked in Settings, else the first). */
   @state() private arrRoots: Partial<Record<ArrApp, RootFolder[]>> = {};
@@ -1899,7 +1902,7 @@ export class FamilyDashPanel extends LitElement {
           : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}
       </div>`;
     };
-    const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a)));
+    const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a)));
     return html`<h3 class="sh">Movies &amp; TV</h3>
       ${row('sonarr')}${row('radarr')}
       <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>
@@ -2000,7 +2003,7 @@ export class FamilyDashPanel extends LitElement {
         <h4 class="sub">Tags on Add</h4>
         <p class="muted small">Name a tag to use it when adding (say “autostart” → “Auto Download”). Optional: a chip that starts off. Pre-selected: starts on. Always: no chip, always sent. Tags without a name stay hidden.</p>
         ${addApps.map((app) => {
-          const tags = this.arrTags[app];
+          const tags = this.arrTags[app]?.filter((t) => !isDeleteTag(t)); // Delete's own tag can't be named, pre-selected or always
           const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
           return html`<div class="tagnames"><b>${name}</b>
             ${!tags ? html`<span class="muted small">${h.services?.rest_command?.[TAG_CMD[app]] ? 'Loading…' : 'Run the installer line again to use tags.'}</span>`
@@ -2508,19 +2511,39 @@ export class FamilyDashPanel extends LitElement {
     const next = { ...this.arr };
     let err = '';
     const errs: Partial<Record<ArrApp, string>> = {};
+    // What this load fetched, before the hidden titles come out: Delete reads the tags from it
+    const fresh: { series?: Series[]; movies?: Movie[] } = {};
+    const freshTags: Partial<Record<ArrApp, Tag[]>> = {};
     const get = async (app: ArrApp, cmd: (typeof ARR)[keyof typeof ARR], key: 'series' | 'missing' | 'sQueue' | 'movies' | 'mQueue') => {
       try {
         const list = listOf(await arrCall(h, cmd));
         if (!list) throw new ArrError('unexpected');
         (next as any)[key] = list;
+        if (key === 'series' || key === 'movies') (fresh as any)[key] = list;
       } catch (e) { errs[app] ||= arrMessage(app, e); err ||= errs[app]!; }
     };
+    // The app's tag list, each library load (not the copy loadArrMeta keeps for a session): a failure leaves the last good list in arrTags
+    // and freshTags empty, so nothing is hidden or unhidden on a guess.
+    const getTags = async (app: ArrApp) => {
+      if (!lib || !(TAG_CMD[app] in (h.services?.rest_command ?? {}))) return; // a package without the tag list: nothing to read
+      try {
+        const l = listOf<Tag>(await arrCall(h, TAG_CMD[app]));
+        if (!l) throw new ArrError('unexpected');
+        freshTags[app] = l.filter((x) => Number.isInteger(x?.id) && typeof x?.label === 'string');
+        this.arrTags = { ...this.arrTags, [app]: freshTags[app] };
+      } catch { /* the last good tag list stays, and so do the hidden titles */ }
+    };
     await Promise.all([
-      ...(t.tv ? [lib && get('sonarr', ARR.series, 'series'), lib && get('sonarr', ARR.sMissing, 'missing'), get('sonarr', ARR.sQueue, 'sQueue')] : []),
-      ...(t.mv ? [lib && get('radarr', ARR.movies, 'movies'), get('radarr', ARR.mQueue, 'mQueue')] : []),
+      ...(t.tv ? [lib && get('sonarr', ARR.series, 'series'), lib && get('sonarr', ARR.sMissing, 'missing'), get('sonarr', ARR.sQueue, 'sQueue'), getTags('sonarr')] : []),
+      ...(t.mv ? [lib && get('radarr', ARR.movies, 'movies'), get('radarr', ARR.mQueue, 'mQueue'), getTags('radarr')] : []),
     ]);
     next.err = err;
-    this.arr = next;
+    const hidden = {
+      tv: deletedIds(fresh.series, t.tv ? deleteTagId(freshTags.sonarr) : undefined, this.arrHidden.tv),
+      mv: deletedIds(fresh.movies, t.mv ? deleteTagId(freshTags.radarr) : undefined, this.arrHidden.mv),
+    };
+    this.arrHidden = hidden;
+    this.arr = hideDeleted(next, hidden);
     const now = Date.now();
     const health = { ...this.arrHealth };
     if (t.tv) health.sonarr = nextHealth(health.sonarr, errs.sonarr ?? '', now);
@@ -2590,6 +2613,39 @@ export class FamilyDashPanel extends LitElement {
     }, (window as any).__DASH_ARR_WAIT_MS__ ?? 10_000);
   }
 
+  /**
+   * Delete: tag the show or movie "delete" and hide it. Nothing is ever deleted. The tag list is read fresh (a tag the PM removed
+   * must not send a stale id); a list that won't load stops here with nothing sent; no "delete" tag yet: make it, and check the answer.
+   */
+  private async arrDelete(vm: ShowVM) {
+    const h = this.hass!;
+    const app = appOf(vm.kind);
+    const key = `${vm.kind}${vm.id}`;
+    const here = () => this.arrShow?.key === key;
+    this.arrShow = { ...(here() ? this.arrShow! : { key, state: 'idle' as const }), del: 'busy', err: undefined };
+    try {
+      const list = listOf<Tag>(await arrCall(h, TAG_CMD[app]));
+      if (!list) throw new ArrError('unexpected');
+      const tags = list.filter((x) => Number.isInteger(x?.id) && typeof x?.label === 'string');
+      this.arrTags = { ...this.arrTags, [app]: tags };
+      let tagId = deleteTagId(tags);
+      if (tagId === undefined) throw new ArrError('unexpected'); // not reachable with a list in hand; never send on a guess
+      if (tagId === null) {
+        tagId = newDeleteTag(await arrCall(h, DEL_CMDS[app].make));
+        if (tagId === null) throw new ArrError(`${app === 'sonarr' ? 'Sonarr' : 'Radarr'} didn’t make the tag`);
+      }
+      await arrCall(h, DEL_CMDS[app].mark, vm.kind === 'tv' ? { series_id: vm.id, tag_id: tagId } : { movie_id: vm.id, tag_id: tagId });
+    } catch (e) {
+      if (here()) this.arrShow = { ...this.arrShow!, del: undefined, err: arrMessage(app, e) };
+      return;
+    }
+    this.arrHidden = { ...this.arrHidden, [vm.kind]: [...new Set([...this.arrHidden[vm.kind], vm.id])] };
+    this.arr = hideDeleted(this.arr, this.arrHidden);
+    this.closeSheet();
+    this.arrShow = null;
+    this.arrReloadSoon(); // the truth from the app, in a moment
+  }
+
   /** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */
   private gate(locked: boolean, then: (pinned: boolean) => void, e?: Event) {
     if (!locked || !this.kidSafe) { then(false); return; }
@@ -2626,7 +2682,7 @@ export class FamilyDashPanel extends LitElement {
     this.arrFound = { tab, list: this.arrFound?.tab === tab ? this.arrFound.list : null, busy: true, err: '' };
     try {
       const r = await arrCall(this.hass!, ADD_CMDS[appOf(tab)].lookup, { term });
-      this.arrFound = { tab, list: foundVMs(tab, records(r)), busy: false, err: '' };
+      this.arrFound = { tab, list: visibleFound(foundVMs(tab, records(r)), this.arrHidden[tab]), busy: false, err: '' };
     } catch (e) { this.arrFound = { tab, list: null, busy: false, err: arrMessage(appOf(tab), e) }; }
   }
 
@@ -3070,6 +3126,23 @@ export class FamilyDashPanel extends LitElement {
       };
       return html`<button class="previewbtn ${p.state}${locked ? ' locked' : ''}" ?disabled=${p.state !== 'ready'} @click=${tap}>${ic ? icon(ic) : nothing}${PREVIEW_LABEL[p.state]}</button>`;
     })();
+    // Delete: tags the title "delete" in Sonarr or Radarr; the dashboard then hides it. Absent when the package lacks the calls;
+    // off while the app is down or the tablet offline (HA4). Kid-safe: a lock, then the PIN, then the sheet comes back on the confirm row.
+    const delState = st?.del;
+    const setDel = (del: 'confirm' | undefined, focus: string) => {
+      this.arrShow = { ...(st ?? { key, state: 'idle' as const }), del };
+      this.updateComplete.then(() => requestAnimationFrame(() => this.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped in
+    };
+    const deleteBlock = !item || !arrCanDelete(h, app) ? nothing
+      : delState ? html`<div class="delrow" role="group" aria-label=${`Delete ${vm.title}`}>
+          <p>Delete “${vm.title}”? It leaves the dashboard now. A grown-up removes it for good later.</p>
+          <div class="delbtns">
+            <button class="delcancel" ?disabled=${delState === 'busy'} @click=${() => setDel(undefined, '.delshow')}>Cancel</button>
+            <hold-button class="del" ?busy=${delState === 'busy'} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${delState === 'busy' ? 'Deleting…' : 'Hold to delete'}
+              spoken=${`Delete ${vm.title}, hold`} duration="1200" @confirm=${() => this.arrDelete(vm)}></hold-button>
+          </div></div>`
+      : html`<button class="delshow" ?disabled=${isDown(this.arrHealth[app]) || !this.online}
+          @click=${(e: Event) => this.gate(true, (pinned) => { reopen(pinned); setDel('confirm', '.delcancel'); }, e)}>${icon(this.kidSafe ? mdiLockOutline : mdiDeleteOutline)}Delete</button>`;
     const pills = (m: { id: number; ep: string; name: string; aired: string }) => {
       const s = dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : state === 'still' ? 'Still looking' : `Missing · aired ${m.aired}`;
       return html`<div class="mep"><b class="num">${m.ep}</b><span>${m.name}</span><small class=${s === `Missing · aired ${m.aired}` ? '' : 'busy'}>${s}</small></div>`;
@@ -3113,6 +3186,7 @@ export class FamilyDashPanel extends LitElement {
           reopen(pinned);
           this.arrSearchShow(vm, sv?.missingIds ?? []);
         }, e) : undefined)}>${icon(this.kidSafe && !config.kids.find && state === 'idle' ? mdiLockOutline : btn.ic)}${btn.label}</button>` : nothing}
+      ${deleteBlock}
       ${this.preview?.key === key ? html`<dash-preview open .src=${this.preview.src} .label=${this.preview.title} @previewclose=${this.closePreview}></dash-preview>` : nothing}
     </div>`;
   }

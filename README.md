@@ -101,7 +101,7 @@ Also built in:
 ## TV & Movies
 
 Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach Sonarr and/or Radarr through a small
-package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
+package of fixed calls (nothing is ever deleted; the API keys stay in HA's `secrets.yaml`).
 - **Set up** in 3 steps (DEPLOY §3b): run the installer line with `--arr`, paste the keys into `secrets.yaml`,
   then enter each address in Settings → Movies & TV and tap **Test**.
 - **The library:** posters with what's missing, downloading or not out yet; **Find all missing**; ↻ **Refresh**.
@@ -112,13 +112,17 @@ package of fixed calls (no delete; the API keys stay in HA's `secrets.yaml`).
 - **A show's page:** when it airs, whose folder it's in and its tags; the quality switch; its seasons (newest
   first, what's coming up on top) with the missing episodes and **Find missing**. Each season (and each movie) has a
   **Watching** switch: off, Sonarr stops looking for that season, as with Sonarr's own season switch.
+- **Delete (v0.24):** at the bottom of a show's or movie's page. It asks once, then you hold **Hold to delete**. That tags the title
+  **delete** in Sonarr or Radarr and hides it everywhere on the dashboard (the lists, the counts, search, Downloading, the missing
+  total, Add's results). Nothing is deleted: a grown-up removes it for good in Sonarr or Radarr. Anything tagged **delete** there
+  hides too, and removing the tag brings it back at the next refresh. Delete is off while that app can't be reached.
 - **Preview (movies):** a movie's page has a **Preview** button under its title. It plays the movie's trailer in a big window over the page;
   close it, or let the trailer end, to get back. **No preview** means Radarr has no trailer for it; **Preview offline**, no connection or Radarr not answering.
   Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
   dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
 - **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
-  other than the default, Watching, and Find missing (if turned off) ask for a grown-up's PIN.
+  other than the default, Watching, Delete, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
 ## Development
@@ -167,7 +171,8 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
-`&arrold=1|019|021` (a package from before v0.19, v0.19.0 without the tag list, or v0.21 without the Watching calls), `&arrtwins=0` (no `_insecure` twins),
+`&arrold=1|019|021|023` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, or v0.23 without the Delete calls),
+`&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
 `&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 

@@ -113,6 +113,15 @@ const shots = [
   ['tablet-media-movie-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'mvShowLocked'],
   ['tablet-settings-previews', 1097, 617, `?now=${morning}&sun=up&arr=1`, 'setPreviews'],
   ['phone-settings-previews', 390, 844, `?now=${morning}&sun=up&arr=1`, 'setPreviews'],
+  // v0.24: Delete on a show's or movie's page, its confirm row, and the kid-safe lock
+  ['tablet-media-show-delete', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'delShow'],
+  ['tablet-media-show-delete-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&view=media`, 'delShow'],
+  ['phone-media-show-delete', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'delShow'],
+  ['phone-media-show-delete-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'delShow'],
+  ['tablet-media-show-delete-confirm', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'delShowConfirm'],
+  ['phone-media-show-delete-confirm', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'delShowConfirm'],
+  ['tablet-media-show-delete-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'delShow'],
+  ['tablet-media-movie-delete', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'delMovie'],
   ['phone-media-show', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'tvShowQ'],
   ['phone-settings-updates', 390, 844, `?now=${morning}&sun=up&update=v0.0.1&checkto=v9.9.9`, 'updates'],
   ['phone-settings-arr', 390, 844, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
@@ -172,6 +181,10 @@ const sheets = {
   // With the quality table and named tags: the Quality row, the who chip and the tag chips show.
   tvShowQ: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7, tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: { hd: 1, uhd: 5 } } })); await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(1000); },
   mvShow: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Sea of Lanterns' }).click(); await page.waitForTimeout(1000); },
+  // v0.24: Delete on the first show or movie of the list (any title: the mock's are made up); the confirm row; the movie's page.
+  delShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster').first().click(); await page.waitForTimeout(1000); },
+  delShowConfirm: async (p, page) => { await sheets.delShow(p, page); await p.locator('dash-modal button.delshow').click(); await page.waitForTimeout(500); },
+  delMovie: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster').first().click(); await page.waitForTimeout(1000); },
   mvPreview: async (p, page) => { await sheets.mvShow(p, page); await p.locator('.previewbtn').click(); await page.waitForTimeout(900); },
   mvShowLocked: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Under the Old Oak' }).click(); await page.waitForTimeout(1000); },
   setPreviews: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal input.arrpreview').scrollIntoViewIfNeeded(); },
