@@ -14,7 +14,8 @@ hass-dash-ops repo, never here.
 - Trim test output to failures: npm run test:ui 2>&1 | grep -E '^FAIL' | head -20
 
 ## How work lands
-- One branch per release: build/vX.Y.Z from main. One PR per release.
+- One branch per release: build/vX.Y.Z from main. One PR per release. Parts built in parallel use
+  short-lived build/vX.Y.Z-<part> branches that merge into build/vX.Y.Z before the PR.
 - Follow DEPLOY.md > Release checklist: version bump, CHANGELOG section (Changed / --arr line),
   README and DEPLOY for every user-visible change.
 - Claude never tags or signs. The PM runs npm run release -- vX.Y.Z, which tags, waits for the
