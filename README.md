@@ -129,7 +129,7 @@ Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
-npm run test:ui    # about 500 interaction checks in Chromium (needs `npm run dev` running and a build)
+npm run test:ui    # about 500 interaction checks in Chromium (needs `npm run dev` running, a build, and fixtures/)
 npm run shots      # screenshots to shots/ (needs `npm run dev`)
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
@@ -144,19 +144,26 @@ The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `re
 forecasts). It's never committed, so the harness and UI checks need your own snapshot. For the same reason this
 README has no screenshots: the harness uses your own private snapshot (fixtures/), so screenshots aren't committed.
 
+`npm run test:ui` runs every numbered block even when one crashes, then prints the FAIL lines and one summary
+line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). It runs on the sample
+house (`?house=sample`) with a frozen daytime clock, so it works on any snapshot and needs no `house.config.json`.
+Options: `-- --only 44` (one block by number) or `-- --only preview` (blocks whose title has the word),
+`-- --list` (print the block titles), `-- --verbose` (print the PASS lines too).
+
 Before each release, follow the [release checklist](DEPLOY.md#release-checklist): it includes updating this README
 and DEPLOY.md for every user-visible change. `npm test` checks the version and the `--arr` note.
 
-Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?sample=1`
-(sample family events), `?calfeat=7` (Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
-(an update is offered), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality), `?busy=1` (a room with more
+Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?house=sample`
+(made-up house settings, no `house.config.json`), `?sample=1` (two made-up calendars, Family and Chores, with sample events),
+`?calfeat=7` (the made-up Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media on the first TV and the first speaker), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
+(an update is offered; `none`: no update sensor), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality in the first area that has a light), `?busy=1` (that room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
 `?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
-`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the living-room TV),
-`?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?pinsfail=1` (the PIN record can't be read),
-`?user=tablet` (a tablet user linked to the Kiosk person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
+`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
+`?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?nologin=1` (the last person has no login), `?pinsfail=1` (the PIN record can't be read),
+`?user=tablet` (a tablet user linked to the kid-safe person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),

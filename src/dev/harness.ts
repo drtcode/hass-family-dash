@@ -5,15 +5,18 @@
 //   ?user=kiosk        kid-safe profile (default: an adult)
 //   ?now=ISO           freeze the clock (screenshots)
 //   ?sun=up|down       override sun.sun
-//   ?sample=1          pretend the family calendars are back, with sample events
+//   ?house=sample      use src/dev/house.sample.json (made-up, no people or names: they come from the fixture) instead of
+//                      house.config.json or house.example.json; test:ui and npm run shots add it to every page
+//   ?sample=1          two made-up calendars in place of the snapshot's: Family (sample events) and Chores (a chore chip on Now)
 //   ?rain=1            sample rain amounts in every drop band; ?rainunit=in for inches
 //   ?cams=webrtc|hls|mjpeg|snapshot   how camera live view connects (fake WebRTC/HLS with a test pattern)
 //   ?batteries=long    three low batteries with long names
 //   ?noadults=1        no person has a login; ?pinsfail=1  the PIN record can't be read
-//   ?user=tablet       a user named "Wall tablet" linked to the Kiosk person
-//   ?calfeat=7         the Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Garbage can add
+//   ?nologin=1         the last person on Now has no login (a name the PIN pad can't unlock as)
+//   ?user=tablet       a user named "Wall tablet" linked to the kid-safe person (the first kidSafeUsers name)
+//   ?calfeat=7         the made-up Family calendar's supported_features (1 add · 2 delete · 4 edit; default 3); Chores can add
 //   ?view=rooms|climate|security|media
-//   ?update=v9.9.9     a signed update is available (shown to admins)
+//   ?update=v9.9.9     a signed update is available (shown to admins); ?update=none: no update sensor at all
 //   ?arr=1            TV & Movies: a made-up Sonarr and Radarr (?arr=tv or mv: one only; ?arr=401: wrong key); &arrfast=1 shortens the waits
 //                     ?arr=big: about 120 titles per tab (search, A–Z); more flags at the top of src/dev/arr-mock.ts
 //                     &preview=slow|error|offline|real  the Preview button on a movie: a local stub that never answers (slow), reports an error, a browser
@@ -21,15 +24,15 @@
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
-//   ?playing=1         sample media playing on two players
+//   ?playing=1         sample media playing on two players: the first TV and the first speaker that is not a group
 //   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline; ?art=real: the real providers (&artsrc=auto|cma|aic|met)
 //   ?people=4          that many invented people (no logins), instead of the house's list
 //   ?intl=1            people named Zoë, Łukasz, Дарья, Søren (font fallback)
 //   ?sysdata=0         Home Assistant without system data (older versions): settings are read-only, YAML applies
-//   ?tv=on|unavailable|offon   the living-room TV: on with no app; unavailable; off but able to turn on
+//   ?tv=on|unavailable|offon   the first TV (device_class tv, "Sample TV"): on with no app; unavailable; off but able to turn on
 //   ?sidebar=hidden    the user hides HA's sidebar (the wall tablet): shows the Exit hold
-//   ?air=1             sample air-quality readings in two rooms
-//   ?busy=1            five extra sample lights in the living room (room card shows "+N more")
+//   ?air=1             sample air-quality readings in two rooms (the first area that has a light)
+//   ?busy=1            five extra sample lights in that area (its room card shows "+N more")
 //   ?served=v9.9.9     the server has a newer dash.js installed (the screen reloads when idle)
 //   ?adult=1           start in adult mode as the first adult (2 = second); window.dash.adult(i) does it later
 //   ?setadults=0       settingsAdults names nobody (adult mode, but read-only Settings)
@@ -39,7 +42,7 @@
 import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
-import { adults } from '../model';
+import { adults, mediaKind } from '../model';
 import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
 import { arrMock } from './arr-mock';
@@ -55,11 +58,14 @@ const sysData = (): Record<string, unknown> => { try { return JSON.parse(localSt
 const sysSubs = new Set<() => void>();
 const userSubs = new Set<() => void>();
 window.addEventListener('storage', (e) => { if (e.key === SYS_DATA) sysSubs.forEach((f) => f()); });
-// Your own settings if present (house.config.json is never committed), else the example.
-const settings = import.meta.glob(['../../house.config.json', '../../house.example.json'], { eager: true, import: 'default' });
-const house = settings['../../house.config.json'] ?? settings['../../house.example.json'];
-
 const q = new URLSearchParams(location.search);
+// ?house=sample: the made-up house, so the checks run on any snapshot. Otherwise your own settings if present
+// (house.config.json is never committed), else the example.
+const settings = import.meta.glob(['../../house.config.json', '../../house.example.json', './house.sample.json'], { eager: true, import: 'default' });
+const house = q.get('house') === 'sample' ? settings['./house.sample.json']
+  : settings['../../house.config.json'] ?? settings['../../house.example.json'];
+/** The kid-safe tablet's own name: the first kidSafeUsers entry (so no house-specific id is written here). */
+const KID_NAME = String((house as { kidSafeUsers?: string[] } | undefined)?.kidSafeUsers?.[0] ?? 'Kiosk').toLowerCase();
 
 // ---------- cameras: fake WebRTC and HLS with a canvas test pattern; counters for the checks ----------
 const cams = q.get('cams');
@@ -200,13 +206,32 @@ function sampleFamilyEvents() {
   ];
 }
 
+/** Two made-up chore events on the Chores calendar; the first is the multi-item text tidySummary shortens. */
+function sampleChoreEvents() {
+  const day = (off: number) => dayKey(new Date(NOW.getTime() + off * 86_400_000), TZ);
+  const next = (off: number) => dayKey(new Date(NOW.getTime() + (off + 1) * 86_400_000), TZ);
+  const ev = (off: number, summary: string) => ({ summary, uid: `chore-${off}`, start: { date: day(off) }, end: { date: next(off) } });
+  return [ev(0, 'Compost cart, trash cart, and recycling'), ev(7, 'Yard waste')];
+}
+
 async function boot() {
   const list = await json<HassEntity[]>('/fixtures/states.json', []);
   const states: Record<string, HassEntity> = Object.fromEntries(list.map((e) => [e.entity_id, e]));
-  if (q.get('update')) states['sensor.family_dash_latest'] = { entity_id: 'sensor.family_dash_latest', state: q.get('update')!, attributes: {}, last_changed: '', last_updated: '' };
+  if (q.get('update') === 'none') delete states['sensor.family_dash_latest']; // a house without the signed-update sensor, whatever the snapshot has
+  else if (q.get('update')) states['sensor.family_dash_latest'] = { entity_id: 'sensor.family_dash_latest', state: q.get('update')!, attributes: {}, last_changed: '', last_updated: '' };
   if (q.get('sun')) states['sun.sun'] = { ...states['sun.sun'], state: q.get('sun') === 'up' ? 'above_horizon' : 'below_horizon' };
   const sample = q.get('sample') === '1';
-  if (sample) states['calendar.family'] = { ...states['calendar.family'], state: 'off' };
+  // Made-up calendars. The entity id of Chores says "trash" because discover.ts marks chore calendars by that kind of word.
+  const FAMILY = 'calendar.family_example', CHORES = 'calendar.chores_trash_example';
+  if (sample) {
+    // Only the made-up calendars, so a check never meets the snapshot's own (and a name like "Family" is not there twice)
+    for (const id of Object.keys(states)) if (id.startsWith('calendar.')) delete states[id];
+    const mk = (id: string, name: string, supported_features: number) => {
+      states[id] = { entity_id: id, state: 'off', attributes: { friendly_name: name, supported_features }, last_changed: '', last_updated: '' };
+    };
+    mk(FAMILY, 'Family', q.get('calfeat') ? Number(q.get('calfeat')) : 3);
+    mk(CHORES, 'Chores', 1); // a second calendar that can take new events (last-calendar checks)
+  }
   if (q.get('batteries') === 'long') { // three low batteries with long names: the strip chip's detail must stay inside it
     const names = ['Sample phone with a long name', 'Laundry room leak sensor downstairs', 'Back garden weather station sensor'];
     Object.keys(states).filter((id) => states[id].attributes.device_class === 'battery').slice(0, 3).forEach((id, i) => {
@@ -217,35 +242,43 @@ async function boot() {
     const { user_id: _u, ...attributes } = states[id].attributes;
     states[id] = { ...states[id], attributes };
   }
+  const personNamed = (n: string) => Object.keys(states).find((id) => id.startsWith('person.') && String(states[id].attributes.friendly_name ?? '').toLowerCase() === n);
+  if (q.get('nologin') === '1') { // the last person who is not the kid-safe tablet loses their login
+    const ids = Object.keys(states).filter((id) => id.startsWith('person.') && id !== personNamed(KID_NAME));
+    const last = ids[ids.length - 1];
+    if (last) { const { user_id: _u, ...attributes } = states[last].attributes; states[last] = { ...states[last], attributes }; }
+  }
   if (cams === 'snapshot') for (const id of Object.keys(states)) if (id.startsWith('camera.')) {
     const { access_token: _gone, ...attributes } = states[id].attributes;
     states[id] = { ...states[id], attributes };
   }
-  if (q.get('calfeat')) {
-    const feat = (id: string, n: number) => { states[id] = { ...states[id], attributes: { ...states[id].attributes, supported_features: n } }; };
-    feat('calendar.family', Number(q.get('calfeat')));
-    feat('calendar.garbage_schedule', 1); // a second calendar that can take new events (last-calendar checks)
-  }
+  // The players the flags below work on, picked by what they are and not by name, so any snapshot works.
+  // The TV is the first media_player with device_class tv; the speaker is the first other one that mediaKind says is a speaker.
+  const players = Object.keys(states).filter((id) => id.startsWith('media_player.'));
+  const tvId = players.find((id) => states[id].attributes.device_class === 'tv');
+  const speakerId = players.find((id) => id !== tvId && mediaKind(states[id], String(states[id].attributes.friendly_name ?? id)) === 'speaker');
   if (q.get('playing') === '1') {
-    const lr = states['media_player.living_room_tv'];
-    states['media_player.living_room_tv'] = { ...lr, state: 'playing', attributes: { ...lr.attributes, media_title: 'Sample show', media_series_title: 'Season 2 · Episode 4', app_name: 'Sample app', volume_level: 0.32, supported_features: 24381 | 1 | 16384 } };
-    const pr = states['media_player.playroom'];
-    states['media_player.playroom'] = { ...pr, state: 'paused', attributes: { ...pr.attributes, media_title: 'Sample song', media_artist: 'Sample artist', app_name: 'Spotify', volume_level: 0.4 } };
+    if (tvId) {
+      const lr = states[tvId];
+      states[tvId] = { ...lr, state: 'playing', attributes: { ...lr.attributes, friendly_name: 'Sample TV', media_title: 'Sample show', media_series_title: 'Season 2 · Episode 4', app_name: 'Sample app', volume_level: 0.32, supported_features: 24381 | 1 | 16384 } };
+    }
+    if (speakerId) {
+      const pr = states[speakerId];
+      states[speakerId] = { ...pr, state: 'paused', attributes: { ...pr.attributes, friendly_name: 'Sample speaker', media_title: 'Sample song', media_artist: 'Sample artist', app_name: 'Spotify', volume_level: 0.4 } };
+    }
   }
 
-  if (q.get('tv')) {
-    const lr = states['media_player.living_room_tv'];
+  if (q.get('tv') && tvId) {
+    const lr = states[tvId];
     const v = q.get('tv');
     const f = 24381 | (v === 'offon' ? 128 : 0); // a real TV's features (no turn_on) and the variant that has it
-    states['media_player.living_room_tv'] = { ...lr, state: v === 'on' ? 'on' : v === 'unavailable' ? 'unavailable' : 'off',
-      attributes: { friendly_name: lr.attributes.friendly_name, device_class: 'tv', supported_features: f, ...(v === 'on' ? { volume_level: 0.2 } : {}) } };
+    states[tvId] = { ...lr, state: v === 'on' ? 'on' : v === 'unavailable' ? 'unavailable' : 'off',
+      attributes: { friendly_name: 'Sample TV', device_class: 'tv', supported_features: f, ...(v === 'on' ? { volume_level: 0.2 } : {}) } };
   }
 
-  const cal: Record<string, unknown[]> = {
-    'calendar.garbage_schedule': await json('/fixtures/cal_garbage_schedule.json', []),
-    'calendar.automation_calendar': await json('/fixtures/cal_automation_calendar.json', []),
-    'calendar.family': sample ? sampleFamilyEvents() : [],
-  };
+  const cal: Record<string, unknown[]> = {};
+  for (const id of Object.keys(states)) if (id.startsWith('calendar.')) cal[id] = await json(`/fixtures/cal_${id.slice('calendar.'.length)}.json`, []);
+  if (sample) { cal[FAMILY] = sampleFamilyEvents(); cal[CHORES] = sampleChoreEvents(); }
   let hourly = await forecast('hourly');
   let daily = await forecast('daily');
   if (q.get('rain') === '1') { // sample amounts across every drop band
@@ -260,6 +293,8 @@ async function boot() {
   }
   const reg = q.get('rooms') === '0' ? {} : registries(await json<RegFixture | null>('/fixtures/registry.json', null));
 
+  // The first area that has a light, for the sample sensors and lights below.
+  const lightArea = Object.entries(reg.entities ?? {}).find(([id, e]) => id.startsWith('light.') && e.area_id)?.[1].area_id ?? 'sample_area';
   if (q.get('air') === '1') {
     const aq = (id: string, device_class: string, state: string, unit: string) => {
       states[id] = { entity_id: id, state, attributes: { device_class, unit_of_measurement: unit, friendly_name: id }, last_changed: '', last_updated: '' };
@@ -267,15 +302,15 @@ async function boot() {
     aq('sensor.sample_living_pm25', 'pm25', '7', 'µg/m³');
     aq('sensor.sample_living_voc', 'volatile_organic_compounds_parts', '310', 'ppb');
     if (reg.entities) {
-      reg.entities['sensor.sample_living_pm25'] = { entity_id: 'sensor.sample_living_pm25', area_id: 'living_room' };
-      reg.entities['sensor.sample_living_voc'] = { entity_id: 'sensor.sample_living_voc', area_id: 'living_room' };
+      reg.entities['sensor.sample_living_pm25'] = { entity_id: 'sensor.sample_living_pm25', area_id: lightArea };
+      reg.entities['sensor.sample_living_voc'] = { entity_id: 'sensor.sample_living_voc', area_id: lightArea };
     }
   }
   if (q.get('busy') === '1' && reg.entities) {
     for (let i = 1; i <= 5; i++) {
       const id = `light.sample_living_${i}`;
       states[id] = { entity_id: id, state: i % 2 ? 'on' : 'off', attributes: { friendly_name: `Sample light ${i}`, supported_color_modes: ['brightness'], brightness: 128 }, last_changed: '', last_updated: '' };
-      reg.entities[id] = { entity_id: id, area_id: 'living_room' };
+      reg.entities[id] = { entity_id: id, area_id: lightArea };
     }
   }
   if (q.get('appliances') === '1' && reg.entities && reg.devices && reg.areas && reg.floors) {
@@ -340,6 +375,8 @@ async function boot() {
 
   const arr = q.get('arr') ? arrMock(q.get('arr')!, NOW) : null;
   if (arr) for (const [id, state] of Object.entries({ 'input_text.family_dash_sonarr_url': '', 'input_text.family_dash_radarr_url': '', ...arr.urls })) states[id] = { entity_id: id, state, attributes: { max: 255 }, last_changed: '', last_updated: '' };
+  // &arrtwins=0 is a package from before the _insecure twins: a snapshot of a house that has them must not show their switches
+  if (arr && q.get('arrtwins') === '0') for (const id of Object.keys(states)) if (/^input_boolean\.family_dash_\w+_insecure$/.test(id)) delete states[id];
   if (arr) for (const [id, state] of Object.entries(arr.insecure)) states[id] = { entity_id: id, state, attributes: {}, last_changed: '', last_updated: '' };
   if (q.get('arrfast')) Object.assign(window, { __DASH_ARR_WAIT_MS__: 800, __DASH_ARR_ALL_MS__: 2000, __DASH_ARR_Q_MS__: 1000 });
   if (arr) { // Preview (v0.23): the stub stands in for YouTube. slow wins over arrfast, so "didn't load" shows before the stub's `load`.
@@ -356,7 +393,7 @@ async function boot() {
     dockedSidebar: q.get('sidebar') === 'hidden' ? 'always_hidden' : 'docked',
     user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false }
       // a user whose name isn't on the list, linked to person.kiosk (the person's name is)
-      : q.get('user') === 'tablet' ? { id: String(states['person.kiosk']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
+      : q.get('user') === 'tablet' ? { id: String(states[personNamed(KID_NAME) ?? '']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
       : { id: 'd', name: 'Admin', is_admin: true },
     config: { time_zone: TZ, unit_system: { temperature: '°C' } },
     async callService(domain, service, data = {}) {

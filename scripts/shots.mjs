@@ -1,4 +1,6 @@
 // Screenshots of the dev harness (fixtures from the house). Run `npm run dev` first.
+// Every row runs on the sample house (house=sample), and picks lights and rooms by position, so any snapshot works.
+// Save the PNGs in hass-dash-ops (rounds/vX.Y.Z/shots/), never in a public repo: they show the house.
 // node scripts/shots.mjs [scale] -> shots/*.png
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -132,7 +134,7 @@ const sheets = {
   month: (p) => p.getByRole('tab', { name: 'Month' }).click(),
   add: (p) => p.getByRole('button', { name: 'Add event' }).first().click(),
   edit: async (p, page) => { await sheets.event(p); await page.waitForTimeout(400); await p.locator('dash-modal button.editbtn').click(); },
-  room: (p) => p.locator('section.room', { hasText: 'Living room' }).locator('button.rhead').click(),
+  room: (p) => p.locator('section.room button.rhead').first().click(), // the first room card
   dishwasher: (p) => p.locator('button.tile.appl', { hasText: 'Dishwasher' }).first().click(),
   notices: (p) => p.locator('.strip .smore').click(),
   pin: async (p) => { await p.locator('.grown .gbtn').first().click(); if (await p.locator('dash-modal .adult').count()) await p.locator('dash-modal .adult').first().click(); },
@@ -182,12 +184,12 @@ const sheets = {
   thermostat: async (p) => { const c = p.locator('.warm button.wcell').first(); await c.scrollIntoViewIfNeeded(); await c.click(); },
   // Mid-slide: the live level and the big %, finger still down.
   dimming: async (p, page) => {
-    const b = await p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' }).boundingBox();
+    const b = await p.locator('.lights-grid button.tile.light:has(small.num)').first().boundingBox(); // the first dimmable light that is on
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
     for (let i = 1; i <= 6; i++) { await page.mouse.move(b.x + b.width / 2 - i * 8, b.y + b.height / 2); await page.waitForTimeout(30); }
   },
   device: async (p, page) => {
-    const t = p.locator('.lights-grid button.tile', { hasText: 'Living room lamp' });
+    const t = p.locator('.lights-grid button.tile.light:has(small.num)').first();
     await t.scrollIntoViewIfNeeded();
     const b = await t.boundingBox();
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -204,7 +206,7 @@ for (const [name, w, h, qs, sheet] of shots) {
   // Made-up posters for the made-up library (?arr=1): plain colour fields.
   await page.route('https://posters.example/**', (r) => { const n = Number(/(\d+)\.svg/.exec(r.request().url())?.[1] ?? 0);
     r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="hsl(${(n * 47) % 360} 30% 42%)"/><circle cx="100" cy="120" r="54" fill="hsl(${(n * 47 + 160) % 360} 40% 70%)"/></svg>` }); });
-  await page.goto(base + qs, { waitUntil: 'networkidle' });
+  await page.goto(base + qs + (qs.includes('house=') ? '' : '&house=sample'), { waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(700);
   if (sheet) { await sheets[sheet](page.locator('family-dash-panel'), page); await page.waitForTimeout(qs.includes('cams=') ? 1500 : 700); }
