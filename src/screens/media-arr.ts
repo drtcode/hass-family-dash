@@ -1,15 +1,16 @@
 // Sonarr and Radarr from the media screen: loading and health, search, delete, the Add sheet, quality and the Add popover, as functions of the panel.
 import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
-import { mdiHomeOutline, mdiLockOutline, mdiCheck, mdiMagnify } from '@mdi/js';
+import { mdiHomeOutline, mdiLockOutline, mdiCheck, mdiMagnify, mdiPlay, mdiVideoOffOutline } from '@mdi/js';
 import { config } from '../config';
+import { previewBelongs, previewNeedsPin, previewOf, PREVIEW_LABEL } from '../preview';
 import { people } from '../model';
 import {
   ArrError, addedSince, listOf, nextHealth, folderFor, namedTags, personKey, TAG_CMD, type Tag, ADD_CMDS, addData, addDefaults,
   addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, MONITORS, profileFor, WHENS, chipTags, defaultTier, QUALITY_LABEL,
   tagsToSend, tiersFor, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
   arrTabs, movieMissing, movieVMs, records, seriesVMs, DEL_CMDS, deleteTagId, deletedIds, hideDeleted, newDeleteTag,
-  visibleFound, type ArrApp, type ArrTab, type Episode, type Movie, type Profile, type Series, type ShowVM,
+  visibleFound, isDown, type ArrApp, type ArrTab, type Episode, type Movie, type Profile, type Series, type ShowVM,
 } from '../arr';
 import { openPad } from './kidsafe';
 import { icon, posterImg } from './shared';
@@ -317,7 +318,31 @@ export function sheetArrAdd(host: FamilyDashPanel, tab: ArrTab): TemplateResult 
       ${f?.busy && !f.list ? html`<p class="muted">Searching…</p>` : f?.list && !f.list.length ? html`<p class="muted">Nothing found. Try fewer words.</p>` : nothing}
       <div class="found">${(f?.list ?? []).map((x) => foundRow(host, tab, x))}</div>
       ${host.arrPop?.tab === tab ? addPop(host, host.arrPop) : nothing}
+      ${host.preview && previewBelongs(host.preview.key, { kind: 'arradd', tab }) ? html`<dash-preview open .src=${host.preview.src} .label=${host.preview.title} @previewclose=${host.closePreview}></dash-preview>` : nothing}
     </div>`;
+}
+
+/**
+ * The Preview button, on a movie's page and on an Add result (v0.29): the same states and icons in both. Movies only,
+ * and only while the house hasn't turned previews off. `hideNone`: an Add row with no valid trailer shows no button, so a
+ * list of results has no row of "No preview". The lock and the PIN are the Add rule (previewNeedsPin); after a PIN,
+ * `reopen(true)` puts the sheet back before the window opens. `data-pv` is how closePreview finds the tapped button again.
+ */
+export function previewBtn(host: FamilyDashPanel, o: { key: string; title: string; trailerId?: string; cert?: string; reopen: (pinned: boolean) => void; before?: () => void; hideNone?: boolean }): TemplateResult | typeof nothing {
+  if (config.arr?.preview === false) return nothing;
+  const p = previewOf({ trailerId: o.trailerId, online: host.online, down: isDown(host.arrHealth.radarr), origin: location.origin, base: import.meta.env.DEV ? window.__DASH_PREVIEW_BASE__ : undefined });
+  if (p.state === 'none' && o.hideNone) return nothing;
+  const locked = p.state === 'ready' && previewNeedsPin({ kidSafe: host.kidSafe, cert: o.cert, kids: config.kids });
+  const ic = p.state === 'ready' ? (locked ? mdiLockOutline : mdiPlay) : p.state === 'offline' ? mdiVideoOffOutline : null;
+  const tap = (e: Event) => {
+    if (p.state !== 'ready') return;
+    o.before?.();
+    gate(host, locked, (pinned) => {
+      o.reopen(pinned);
+      host.preview = { key: o.key, src: p.src, title: o.title, since: host.now.getTime(), sinceReal: Date.now() };
+    }, e);
+  };
+  return html`<button class="previewbtn ${p.state}${locked ? ' locked' : ''}" data-pv=${o.key} ?disabled=${p.state !== 'ready'} @click=${tap}>${ic ? icon(ic) : nothing}${PREVIEW_LABEL[p.state]}</button>`;
 }
 
 export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): TemplateResult {
@@ -331,8 +356,12 @@ export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): Templa
       <span class="pimg tiny">${posterImg(x)}</span>
       <div class="ftxt"><b>${x.title}</b><small class="muted">${[x.year, x.sub].filter(Boolean).join(' · ')}</small>
         ${a?.state === 'err' ? html`<small class="ferr" role="status">${a.msg}</small>` : nothing}</div>
-      <span class="rating ${x.cert ? '' : 'nr'}">${x.cert || 'Unrated'}</span>
-      ${act}
+      <div class="fbar">
+        <span class="rating ${x.cert ? '' : 'nr'}">${x.cert || 'Unrated'}</span>
+        ${tab === 'mv' ? previewBtn(host, { key: `add${x.key}`, title: x.title, trailerId: x.trailer, cert: x.cert, hideNone: true,
+          before: () => closePop(host, false), reopen: (pinned) => { if (pinned) openArrAdd(host, tab, undefined, true); } }) : nothing}
+        ${act}
+      </div>
     </div>`;
 }
 

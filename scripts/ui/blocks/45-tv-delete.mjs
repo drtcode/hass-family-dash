@@ -37,7 +37,7 @@ export default async function () {
     await base0.close();
     const page = await lib('?sun=up&arr=1&arrdel=1');
     const p = panel(page);
-    check('Delete: a title tagged "delete" is not in the TV list', await until(async () => !(await posters(page)).some((t) => /Backyard Rangers/.test(t)) && (await posters(page)).length === 11));
+    check('Delete: a title tagged "delete" is not in the TV list', await until(async () => !(await posters(page)).some((t) => /Backyard Rangers/.test(t)) && (await posters(page)).length === 9)); // 12 shows, 1 deleted, the 2 the app doesn't watch off the default list
     check('Delete: the TV tab count drops by one', await until(async () => baseTv.endsWith('12') && (await tvTab(page)).endsWith('11')), `${baseTv} → ${await tvTab(page)}`);
     check('Delete: Downloading, Missing and the lists name nothing hidden', !(await p.locator('main').innerText()).includes('Backyard Rangers'));
     await p.locator('input.libq').fill('backyard'); await settled(page);

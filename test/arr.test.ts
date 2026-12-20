@@ -216,7 +216,7 @@ test('seasons: have/total, aired only counts as missing, next episode', () => {
 });
 
 test('a show with nothing typed stays typed', () => {
-  const s: ShowVM = { kind: 'tv', id: 1, title: 'x', sub: '', poster: '', mono: 'X', missing: 0, downloading: false, soon: false, unwatched: false };
+  const s: ShowVM = { kind: 'tv', id: 1, title: 'x', sub: '', poster: '', mono: 'X', missing: 0, downloading: false, soon: false, unwatched: false, monitored: true };
   assert.equal(chipOf(s, true).label, 'All here');
 });
 
@@ -572,4 +572,54 @@ test('Delete calls: the package has both; the browser never sends a bad tag id',
   assert.equal(calls.length, 0);
   await arrCall(h2, DEL_CMDS.sonarr.mark, { series_id: 3, tag_id: 9 });
   assert.equal(calls.length, 1);
+});
+
+// ---------- v0.29: the Watching switch and Preview on Add ----------
+
+test('Watching: monitored comes from the series or movie flag; a missing flag counts as watched', () => {
+  const tv = seriesVMs([
+    { id: 1, title: 'On', monitored: true }, { id: 2, title: 'Off', monitored: false }, { id: 3, title: 'Unsaid' },
+  ] as Series[], [], [], 'Etc/GMT');
+  assert.deepEqual(tv.map((v) => v.monitored), [true, false, true]);
+  const mv = movieVMs([{ id: 1, title: 'On', monitored: true }, { id: 2, title: 'Off', monitored: false }, { id: 3, title: 'Unsaid' }], []);
+  assert.deepEqual(mv.map((v) => v.monitored), [true, false, true]);
+});
+
+test('Watching: the filter reads monitored, not the chip’s unwatched flag', () => {
+  // an unmonitored movie with its file: no chip ("All here"), but not watched; a monitored show with a season off has the chip, but is watched
+  const film = movieVMs([{ id: 1, title: 'Kept', monitored: false, hasFile: true, isAvailable: true }], [])[0];
+  assert.equal(film.unwatched, false);
+  assert.equal(chipOf(film, false).label, 'All here');
+  assert.equal(film.monitored, false);
+  const show = seriesVMs([{ id: 2, title: 'Gap', monitored: true, seasons: [
+    { seasonNumber: 1, monitored: false, statistics: { previousAiring: '2020-01-01T00:00:00Z', episodeFileCount: 1, totalEpisodeCount: 6 } },
+  ] }] as Series[], [], [], 'Etc/GMT')[0];
+  assert.equal(show.unwatched, true);
+  assert.equal(chipOf(show, false).label, 'Not watching');
+  assert.equal(show.monitored, true);
+  assert.deepEqual(sortShows([film, show], false, 'todo', true).map((v) => v.title), ['Gap']);
+  assert.deepEqual(sortShows([film, show], false, 'todo', false).map((v) => v.title), ['Kept']);
+});
+
+test('Watching: true keeps watched titles, false the others; with and without Missing only; before sorting', () => {
+  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: 1, title, sub: '', poster: '', mono: 'X', missing, downloading: false, soon: false, unwatched: !monitored, monitored, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
+  const list = [mk('Beta', true, 0), mk('Alpha', true, 2), mk('Delta', false, 0), mk('Gamma', false, 3)];
+  const names = (v: ShowVM[]) => v.map((x) => x.title);
+  assert.deepEqual(names(sortShows(list, false, 'todo', true)), ['Alpha', 'Beta']);
+  assert.deepEqual(names(sortShows(list, false, 'todo', false)), ['Gamma', 'Delta']);
+  assert.deepEqual(names(sortShows(list, true, 'todo', true)), ['Alpha']);
+  assert.deepEqual(names(sortShows(list, true, 'todo', false)), ['Gamma']);
+  assert.deepEqual(names(sortShows(list, false, 'az', true)), ['Alpha', 'Beta']);
+  assert.deepEqual(names(sortShows(list, false, 'az', false)), ['Delta', 'Gamma']);
+  assert.equal(sortShows(list).length, 4, 'no switch given: nothing is filtered');
+  assert.equal(list.length, 4, 'the list itself is not changed');
+});
+
+test('Preview on Add: a found movie carries its trailer id; a found show never does', () => {
+  const mv = foundVMs('mv', [{ tmdbId: 1, title: 'With', youTubeTrailerId: 'aaaaaaaaaa1' }, { tmdbId: 2, title: 'Empty', youTubeTrailerId: '' }, { tmdbId: 3, title: 'Without' }]);
+  assert.equal(mv[0].trailer, 'aaaaaaaaaa1');
+  assert.equal(mv[1].trailer, '');
+  assert.ok(!('trailer' in mv[2]));
+  const tv = foundVMs('tv', [{ tvdbId: 1, title: 'Show', youTubeTrailerId: 'aaaaaaaaaa1' }]);
+  assert.ok(!('trailer' in tv[0]), 'Sonarr’s lookup has no trailer, so the show row never gets one');
 });

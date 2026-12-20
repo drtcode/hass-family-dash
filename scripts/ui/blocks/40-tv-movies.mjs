@@ -147,18 +147,46 @@ export default async function () {
       check('TV & Movies: a wrong key says so', /key is wrong \(see DEPLOY\)/.test(await p.locator('.arrerr').textContent()));
       await page.close();
     }
-    { // v0.28: "Not watching" for a title Sonarr or Radarr isn't watching that isn't all here (&arrunwatched=1)
+    { // v0.28 "Not watching" chips, v0.29 the Watching switch. The filter reads Sonarr's and Radarr's `monitored` flag, never the chip's flag (&arrunwatched=1)
       const { page } = await media('?sun=up&arr=1&arrfast=1&arrunwatched=1');
       const p = panel(page);
-      const named = async (tab) => {
-        await p.locator('.mediah [role=tab]', { hasText: tab }).click(); await settled(page);
-        await until(async () => await p.locator('button.poster').count() > 0);
-        return p.locator('button.poster[aria-label$=": Not watching"]').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
-      };
-      const movies = await named('Movies');
-      check('TV & Movies: one "Not watching" movie (Sea of Lanterns)', movies.length === 1 && /Sea of Lanterns/.test(movies[0]), movies.join('|'));
-      const shows = await named('TV');
-      check('TV & Movies: two "Not watching" shows (Tiny Inventors, Kitchen Heroes)', shows.length === 2 && shows.some((t) => /Tiny Inventors/.test(t)) && shows.some((t) => /Kitchen Heroes/.test(t)), shows.join('|'));
+      const tab = async (t) => { await p.locator('.mediah [role=tab]', { hasText: t }).click(); await settled(page); await until(async () => await p.locator('button.poster').count() > 0 || await p.locator('.posters .empty').count() > 0); };
+      const titles = () => p.locator('button.poster b').allTextContents();
+      const chipOfTitle = async (t) => (await p.locator('button.poster', { hasText: t }).locator('.pchip').textContent()).trim();
+      const watching = p.locator('button.watching');
+      await tab('TV');
+      const order = await p.locator('.libbar > *').evaluateAll((els) => els.map((e) => (e.className || '').split(' ').filter((c) => ['libfind', 'libsort', 'watching', 'missonly'].includes(c)).join('')));
+      check('Watching: the bar is Find, the sort pair, Watching, Missing only', order.join(',') === 'libfind,libsort,watching,missonly', order.join(','));
+      check('Watching: it starts pressed (the library opens on what the house watches)', await watching.getAttribute('aria-pressed') === 'true');
+      let t = await titles();
+      check('Watching (TV): on lists every watched show, the one with a "Not watching" chip too, and no unwatched one', t.length === 10 && t.includes('Kitchen Heroes') && !t.includes('Tiny Inventors') && !t.includes('Paper Boats') && await chipOfTitle('Kitchen Heroes') === 'Not watching', t.join('|'));
+      await watching.click(); await settled(page);
+      t = await titles();
+      check('Watching (TV): off lists only the shows the app does not watch, with their chips', t.length === 2 && t.includes('Tiny Inventors') && t.includes('Paper Boats') && await watching.getAttribute('aria-pressed') === 'false' && await chipOfTitle('Tiny Inventors') === 'Not watching', t.join('|'));
+      await tab('Movies');
+      t = await titles();
+      check('Watching (Movies): the switch is shared, so off lists the unwatched movies, one with its file and no chip ("All here")', await watching.getAttribute('aria-pressed') === 'false' && t.length === 2 && t.includes('Sea of Lanterns') && t.includes('Quiet Harvest')
+        && await chipOfTitle('Quiet Harvest') === 'All here' && await chipOfTitle('Sea of Lanterns') === 'Not watching', t.join('|'));
+      await watching.click(); await settled(page);
+      t = await titles();
+      check('Watching (Movies): on lists the watched movies and neither unwatched one', t.length === 7 && !t.includes('Sea of Lanterns') && !t.includes('Quiet Harvest'), t.join('|'));
+      await watching.click(); await p.locator('button.missonly').click(); await settled(page);
+      check('Watching: with Missing only on too, "Nothing missing" wins the words', /^Nothing missing$/.test((await p.locator('.posters .empty b').textContent()).trim()), await p.locator('.posters .empty').textContent());
+      await p.locator('button.missonly').click(); await settled(page);
+      await p.locator('input.libq').fill('zzzz'); await settled(page);
+      check('Watching: off with Find and no match → "Nothing unwatched matches"', /Nothing unwatched matches “zzzz”/.test(await p.locator('.posters .empty').textContent()));
+      await p.locator('button.libx').click(); await settled(page);
+      await watching.click(); await p.locator('button.missonly').click(); await settled(page);
+      check('Watching: on with Missing only lists what is missing among the watched', await p.locator('button.poster .pchip').count() > 0 && (await p.locator('button.poster .pchip').allTextContents()).every((c) => /^(Missing|Downloading)$/.test(c.trim())) && !(await titles()).includes('Sea of Lanterns'));
+      await page.close();
+    }
+    {
+      const { page } = await media('?sun=up&arr=1&arrfast=1');
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
+      await until(async () => await p.locator('button.poster').count() > 0);
+      await p.locator('button.watching').click(); await settled(page);
+      check('Watching (Movies): off with every movie watched → "Everything is watched"', /^Everything is watched$/.test((await p.locator('.posters .empty b').textContent()).trim()));
       await page.close();
     }
     {
@@ -178,6 +206,13 @@ export default async function () {
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
       const w = await page.evaluate(() => document.documentElement.scrollWidth);
       check('TV & Movies (phone): same tabs, 3 across, nothing wider than the screen', await p.locator('.mediah [role=tab]').count() === 3 && w <= 390, String(w));
+      const bar = await p.locator('.libbar > *').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { c: e.className, l: r.left, r: r.right, t: r.top, b: r.bottom, h: r.height }; }));
+      const [find, sort, watch, miss] = bar;
+      const after = (x, y) => y.l >= x.r - 1 || y.t >= x.b - 1; // right of it, or below it
+      check('TV & Movies (phone): Find takes the first row alone', bar.length === 4 && sort.t >= find.b - 1 && watch.t >= find.b - 1 && miss.t >= find.b - 1 && find.r - find.l > 300, JSON.stringify(bar.map((x) => [x.c, Math.round(x.t)])));
+      check('TV & Movies (phone): the bar reads sort, Watching, Missing only', after(sort, watch) && after(watch, miss) && sort.t <= watch.t + 1, JSON.stringify(bar.map((x) => [x.c, Math.round(x.l), Math.round(x.t)])));
+      const sortBtns = await p.locator('.libsort button').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height));
+      check('TV & Movies (phone): every bar control is at least 44 px tall', watch.h >= 44 && miss.h >= 44 && find.h >= 44 && sortBtns.every((h) => h >= 44), JSON.stringify([watch.h, miss.h, find.h, sortBtns]));
       await page.close();
     }
   }
