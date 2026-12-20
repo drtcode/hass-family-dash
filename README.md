@@ -196,7 +196,7 @@ TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
 `&arrold=1|019|021|023|029` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, or v0.29 without the Replace calls),
 `&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
-`&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrreplace=fail` (both Replace calls answer 500), `&arrfast=1` (shorter waits),
+`&arrdown=1|html|sonarr|radarr` (an outage, a proxy's sign-in page, or one app down from the start), `&arrreplace=fail` (both Replace calls answer 500), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 Under `?arr=1` the Sonarr queue carries a two-episode season pack (two rows, one download); Replace removes a queue item and, a second later, a Waiting copy appears. `window.__ARR__.down = 'sonarr'|'radarr'|'1'` takes one app or both down; `window.__ARR__.queue` holds the two queue lists.
 Watching and Missing only are kept per tab in localStorage under `family-dash-library`; delete the key to start again.

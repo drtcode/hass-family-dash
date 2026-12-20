@@ -239,7 +239,7 @@ export async function arrReplace(host: FamilyDashPanel, row: QueueVM) {
   const done = { key, state: 'done' as const, title: row.title };
   host.arrRep = done;
   arrReloadSoon(host);
-  window.setTimeout(() => { if (host.arrRep === done) host.arrRep = null; }, (window as any).__DASH_ARR_REPLACE_MS__ ?? 8_000);
+  window.setTimeout(() => { if (host.arrRep === done) host.arrRep = null; }, (window as Window & { __DASH_ARR_REPLACE_MS__?: number }).__DASH_ARR_REPLACE_MS__ ?? 8_000);
 }
 
 /** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */

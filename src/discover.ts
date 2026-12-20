@@ -96,7 +96,7 @@ function keepWords(h: Hass): Set<string> {
  * The hide list as people read it, for Settings → Names and hiding → Hidden now. An entity reads as its name and room,
  * a room as "A whole room", a pattern as "Everything matching" with the pattern as written, and an entry that matches
  * nothing in Home Assistant now as "Something removed from Home Assistant". No entity id shows (D22), except inside a
- * pattern. Names and the room lookup come in as arguments so the list stays pure. Sorted by label.
+ * pattern. Names and the room lookup come in as arguments so the list stays pure, except that sentence case keeps the names in `config.people`. Sorted by label.
  */
 export function hiddenRows(h: Hass, hide: string[], names: Record<string, string>, areaOf: (id: string) => string | undefined): HiddenRow[] {
   const keep = keepWords(h);

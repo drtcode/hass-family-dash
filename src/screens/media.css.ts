@@ -127,7 +127,7 @@ export const mediaStyles = css`
   .libx svg.i { width: 22px; height: 22px; }
   .libsort button { min-height: 46px; }
   /* Find with no match (v0.30): Search for it (ink), then Clear (card with a line edge), stacked. Label 16/600, --tap tall (D10, D18). */
-  .libacts { display: flex; flex-direction: column; gap: var(--s2); margin-top: 10px; width: min(100%, 320px); }
+  .libacts { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); width: min(100%, 320px); }
   .libacts button { min-height: var(--tap); padding: 0 var(--s4); border-radius: 16px; font: inherit; font-weight: 600; font-size: 16px; }
   .libsearchfor { background: var(--ink); color: var(--bg); }
   .libclear { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
@@ -164,13 +164,13 @@ export const mediaStyles = css`
   .qbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
   .qbar .prog { flex: 1; margin: 0; } .qbar small { font-size: 13px; color: var(--muted); white-space: nowrap; }
   /* Replace on a Downloading row (v0.30): an icon button at the right, the row's text in the first column. */
-  .qrow.hasrep { display: grid; grid-template-columns: minmax(0, 1fr) var(--tap); column-gap: 10px; align-items: center; }
+  .qrow.hasrep { display: grid; grid-template-columns: minmax(0, 1fr) var(--tap); column-gap: var(--s2); align-items: center; }
   .qrow.hasrep > * { grid-column: 1; min-width: 0; }
   .qrow.hasrep > .qrepl { grid-column: 2; grid-row: 1 / span 3; }
   .qrepl { width: var(--tap); height: var(--tap); border-radius: 16px; background: var(--well); color: var(--ink); display: grid; place-items: center; }
   .qrepl svg.i { width: 22px; height: 22px; }
-  .repmsg { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
-  .repdone { margin: 0 0 var(--s2); font-size: 14px; font-weight: 600; }
+  .repmsg { margin-top: 4px; font-size: 13px; font-weight: 500; color: var(--ink); }
+  .repdone { margin: 0 0 var(--s2); font-size: 13px; font-weight: 500; }
   .qrow.reprow { gap: var(--s2); padding: var(--s3); margin: 4px 0; border-radius: 16px; background: var(--well); border-top: 0; }
   .reprow p { margin: 0; font-size: 16px; font-weight: 400; white-space: normal; }
   .repbtns { display: flex; gap: var(--s2); flex-wrap: wrap; }
