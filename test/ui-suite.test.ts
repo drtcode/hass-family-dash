@@ -1,6 +1,6 @@
 // Rules for the test:ui suite itself, so it stays honest:
 // - fixtures.sample/ (the made-up house test:ui uses when fixtures/ is absent) parses, ties together and names nothing real;
-// - every sleep left in scripts/interact.mjs, scripts/ui/helpers.mjs and scripts/ui/blocks/ says why (`// wait: <why>`), so a fixed wait never comes back by habit;
+// - every sleep left in scripts/interact.mjs and every .mjs under scripts/ui/ says why (`// wait: <why>`), so a fixed wait never comes back by habit;
 // - the block files in scripts/ui/blocks/ are named and titled alike, one per block, and `--only` picks the right ones;
 // - scripts/ui-pool.mjs (the worker pool, the block-order merge, `--workers`, `--only`, until) does what test:ui relies on.
 import { test } from 'node:test';
@@ -81,7 +81,11 @@ const BLOCKS_DIR = 'scripts/ui/blocks';
 const blockFiles = readdirSync(new URL(`../${BLOCKS_DIR}/`, import.meta.url)).sort();
 
 test('test:ui files: every waitForTimeout( line says why with "// wait:"', () => {
-  const files = ['scripts/interact.mjs', 'scripts/ui/helpers.mjs', ...blockFiles.map((f) => `${BLOCKS_DIR}/${f}`)];
+  // Every .mjs under scripts/ui/, so a new helper file can't escape the guard.
+  const uiFiles = (readdirSync(new URL('../scripts/ui/', import.meta.url), { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.mjs')).sort().map((f) => `scripts/ui/${f}`);
+  const files = ['scripts/interact.mjs', ...uiFiles];
+  assert.ok(uiFiles.includes('scripts/ui/helpers.mjs') && uiFiles.length > blockFiles.length, 'the scan finds helpers.mjs and the block files');
   const bad = files.flatMap((file) => read(file).split('\n')
     .map((line, i) => ({ line, at: `${file}:${i + 1}` }))
     .filter(({ line }) => line.includes('waitForTimeout(') && !line.includes('// wait:'))

@@ -260,7 +260,7 @@ async function shoot([name, w, h, qs, sheet]) {
   } catch (e) {
     errors.push(`${name}: ${String(e?.message ?? e).split('\n')[0]}`);
     return { line: `${name} failed`, errors };
-  } finally { await page?.close(); }
+  } finally { await page?.close().catch(() => { /* already closed */ }); }
 }
 
 console.log(`shots: fixtures ${set}, ${workers} worker${workers === 1 ? '' : 's'}, scale ${scale}`);
