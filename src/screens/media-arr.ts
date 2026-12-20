@@ -1,9 +1,9 @@
 // Sonarr and Radarr from the media screen: loading and health, search, delete, the Add sheet, quality and the Add popover, as functions of the panel.
 import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
-import { mdiHomeOutline, mdiLockOutline, mdiCheck, mdiMagnify, mdiPlay, mdiVideoOffOutline } from '@mdi/js';
+import { mdiHomeOutline, mdiLockOutline, mdiCheck, mdiMagnify, mdiPlay } from '@mdi/js';
 import { config } from '../config';
-import { previewBelongs, previewNeedsPin, previewOf, PREVIEW_LABEL } from '../preview';
+import { previewBelongs, previewNeedsPin, previewOf } from '../preview';
 import { people } from '../model';
 import {
   ArrError, addedSince, listOf, nextHealth, folderFor, namedTags, personKey, TAG_CMD, type Tag, ADD_CMDS, addData, addDefaults,
@@ -323,26 +323,25 @@ export function sheetArrAdd(host: FamilyDashPanel, tab: ArrTab): TemplateResult 
 }
 
 /**
- * The Preview button, on a movie's page and on an Add result (v0.29): the same states and icons in both. Movies only,
- * and only while the house hasn't turned previews off. `hideNone`: an Add row with no valid trailer shows no button, so a
- * list of results has no row of "No preview". The lock and the PIN are the Add rule (previewNeedsPin); after a PIN,
+ * The Preview button, on a movie's page and on an Add result (v0.29): the same look in both. Movies only, and only while
+ * the house hasn't turned previews off. It shows only when Preview can work: with no valid trailer, or with the house offline
+ * (the browser, or Radarr not answering), there is no button at all (PM call, v0.29; a departure from D22 for Preview only).
+ * The lock and the PIN are the Add rule (previewNeedsPin); after a PIN,
  * `reopen(true)` puts the sheet back before the window opens. `data-pv` is how closePreview finds the tapped button again.
  */
-export function previewBtn(host: FamilyDashPanel, o: { key: string; title: string; trailerId?: string; cert?: string; reopen: (pinned: boolean) => void; before?: () => void; hideNone?: boolean }): TemplateResult | typeof nothing {
+export function previewBtn(host: FamilyDashPanel, o: { key: string; title: string; trailerId?: string; cert?: string; reopen: (pinned: boolean) => void; before?: () => void }): TemplateResult | typeof nothing {
   if (config.arr?.preview === false) return nothing;
   const p = previewOf({ trailerId: o.trailerId, online: host.online, down: isDown(host.arrHealth.radarr), origin: location.origin, base: import.meta.env.DEV ? window.__DASH_PREVIEW_BASE__ : undefined });
-  if (p.state === 'none' && o.hideNone) return nothing;
-  const locked = p.state === 'ready' && previewNeedsPin({ kidSafe: host.kidSafe, cert: o.cert, kids: config.kids });
-  const ic = p.state === 'ready' ? (locked ? mdiLockOutline : mdiPlay) : p.state === 'offline' ? mdiVideoOffOutline : null;
+  if (p.state !== 'ready') return nothing;
+  const locked = previewNeedsPin({ kidSafe: host.kidSafe, cert: o.cert, kids: config.kids });
   const tap = (e: Event) => {
-    if (p.state !== 'ready') return;
     o.before?.();
     gate(host, locked, (pinned) => {
       o.reopen(pinned);
       host.preview = { key: o.key, src: p.src, title: o.title, since: host.now.getTime(), sinceReal: Date.now() };
     }, e);
   };
-  return html`<button class="previewbtn ${p.state}${locked ? ' locked' : ''}" data-pv=${o.key} ?disabled=${p.state !== 'ready'} @click=${tap}>${ic ? icon(ic) : nothing}${PREVIEW_LABEL[p.state]}</button>`;
+  return html`<button class="previewbtn${locked ? ' locked' : ''}" data-pv=${o.key} @click=${tap}>${icon(locked ? mdiLockOutline : mdiPlay)}Preview</button>`;
 }
 
 export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): TemplateResult {
@@ -358,7 +357,7 @@ export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): Templa
         ${a?.state === 'err' ? html`<small class="ferr" role="status">${a.msg}</small>` : nothing}</div>
       <div class="fbar">
         <span class="rating ${x.cert ? '' : 'nr'}">${x.cert || 'Unrated'}</span>
-        ${tab === 'mv' ? previewBtn(host, { key: `add${x.key}`, title: x.title, trailerId: x.trailer, cert: x.cert, hideNone: true,
+        ${tab === 'mv' ? previewBtn(host, { key: `add${x.key}`, title: x.title, trailerId: x.trailer, cert: x.cert,
           before: () => closePop(host, false), reopen: (pinned) => { if (pinned) openArrAdd(host, tab, undefined, true); } }) : nothing}
         ${act}
       </div>

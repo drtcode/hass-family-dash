@@ -23,15 +23,13 @@ export function embedUrl(id: string | undefined, origin: string, base: string = 
 
 export type Preview = { state: 'ready'; src: string } | { state: 'none' } | { state: 'offline' };
 
-/** What the button shows. Movies only. A down Radarr means a stale id, so "offline" (HA4). */
+/** Whether the button shows: only when `ready`. Movies only. A down Radarr means a stale id, so "offline" (HA4); none and offline show no button. */
 export function previewOf(o: { trailerId?: string; online: boolean; down: boolean; origin: string; base?: string }): Preview {
   const src = embedUrl(o.trailerId, o.origin, o.base);
   if (!src) return { state: 'none' };
   if (!o.online || o.down) return { state: 'offline' };
   return { state: 'ready', src };
 }
-
-export const PREVIEW_LABEL: Record<Preview['state'], string> = { ready: 'Preview', none: 'No preview', offline: 'Preview offline' };
 
 /** Kid-safe and above the kids' limit: the same rule as Add, so the two never disagree. */
 export function previewNeedsPin(o: { kidSafe: boolean; cert: string | undefined; kids: Kids }): boolean {

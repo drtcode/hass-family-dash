@@ -202,7 +202,6 @@ export const mediaStyles = css`
   .previewbtn svg.i { width: 20px; height: 20px; }
   .previewbtn:active:not(:disabled) { transform: scale(.98); }
   .previewbtn:disabled { color: var(--muted); cursor: default; }
-  .previewbtn.offline:disabled { background: transparent; border: 1px dashed var(--line); } /* the offline look (D13), as an offline tile */
   .qualrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; }
   .qualrow .qlbl { font-size: 15px; font-weight: 600; color: var(--muted); }
   .qualrow .seg button { min-height: 48px; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { embedUrl, previewOf, PREVIEW_LABEL, previewNeedsPin, playerEvent, PLAYER_HELLO, activeAt, previewBelongs, EMBED_BASE, PREVIEW_MAX_MS } from '../src/preview.ts';
+import { embedUrl, previewOf, previewNeedsPin, playerEvent, PLAYER_HELLO, activeAt, previewBelongs, EMBED_BASE, PREVIEW_MAX_MS } from '../src/preview.ts';
 import { kidsMayAdd } from '../src/arr.ts';
 
 const ORIGIN = 'https://ha.example:8123';
@@ -30,10 +30,6 @@ test('previewOf: none, offline and ready', () => {
   assert.deepEqual(previewOf({ ...up, trailerId: 'bad', online: false }), { state: 'none' }, 'no trailer wins over offline: nothing to wait for');
   assert.deepEqual(previewOf({ ...up, trailerId: GOOD }), { state: 'ready', src: embedUrl(GOOD, ORIGIN)! });
   assert.deepEqual(previewOf({ ...up, trailerId: GOOD, base: '/stub#' }), { state: 'ready', src: embedUrl(GOOD, ORIGIN, '/stub#')! });
-});
-
-test('PREVIEW_LABEL has the three words', () => {
-  assert.deepEqual(PREVIEW_LABEL, { ready: 'Preview', none: 'No preview', offline: 'Preview offline' });
 });
 
 test('previewNeedsPin: one rule with Add (kidsMayAdd)', () => {

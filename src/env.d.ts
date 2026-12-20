@@ -6,7 +6,7 @@ declare const __DASH_PUBKEY__: string;
 interface Window {
   /** Where the preview frame points instead of youtube-nocookie.com (the local stub). Read only under `npm run dev`: dash.js ignores it. */
   __DASH_PREVIEW_BASE__?: string;
-  /** Pretend the browser is offline (Preview shows "Preview offline"). */
+  /** Pretend the browser is offline (Preview shows no button). */
   __DASH_OFFLINE__?: boolean;
   /** How long the preview modal waits before "didn't load". */
   __DASH_PREVIEW_LOAD_MS__?: number;
