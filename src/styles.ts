@@ -1,8 +1,10 @@
 import { css } from 'lit';
+import { adultBarStyles, pinPadStyles } from './screens/kidsafe.css';
 
 // One system: these tokens, one card, one radius family, one button shape.
 // Day and evening grades swap the tokens; nothing else changes.
-export const styles = css`
+
+const base = css`
   :host {
     display: block; height: 100%; min-height: 100vh; container-type: inline-size;
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
@@ -52,6 +54,9 @@ export const styles = css`
   main { padding: 28px var(--s6) 24px var(--s2); display: flex; flex-direction: column; gap: var(--s4); min-height: 100vh; }
   .enter { animation: enter .5s cubic-bezier(.2, .7, .2, 1) both; }
   @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+`;
+
+const mediaStyles = css`
   /* Media: TV and Movies (Sonarr, Radarr) */
   .page-h.mediah { align-items: center; justify-content: flex-start; flex-wrap: wrap; }
   .mediah .seg button { min-height: 48px; }
@@ -274,6 +279,9 @@ export const styles = css`
   .mep span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
   .mep small { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .mep small.busy { color: var(--glow-ink); font-weight: 600; }
+`;
+
+const swipes = css`
   /* After a section swipe: the new section slides in from the side it came from. */
   main.swipe-l0 { animation: swl0 .15s ease-out both; } main.swipe-l1 { animation: swl1 .15s ease-out both; }
   main.swipe-r0 { animation: swr0 .15s ease-out both; } main.swipe-r1 { animation: swr1 .15s ease-out both; }
@@ -287,6 +295,9 @@ export const styles = css`
   .artmode.bump0 .painting { animation: bump0 .3s ease; } .artmode.bump1 .painting { animation: bump1 .3s ease; }
   @keyframes bump0 { 30% { transform: translate(calc(var(--dx) + 18px), var(--dy)); } } @keyframes bump1 { 30% { transform: translate(calc(var(--dx) + 18px), var(--dy)); } }
 
+`;
+
+const headerStyles = css`
   /* Header */
   header.top { display: flex; align-items: center; justify-content: space-between; gap: var(--s6); min-height: 80px; flex-wrap: wrap; }
   .clockrow { display: flex; align-items: flex-end; gap: 20px; }
@@ -306,29 +317,9 @@ export const styles = css`
   button.person { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 14px; }
   button.person:focus-visible { outline: 2px solid var(--lamp); outline-offset: 4px; }
   button.person:active .av { transform: scale(.94); }
-  /* Adult mode: amber bar across the top (kid-safe is the quiet default) */
-  .adultbar { display: flex; align-items: center; gap: 12px; margin-top: -28px; min-height: 52px; padding: 4px 6px 4px 18px; border-radius: 0 0 16px 16px;
-    background: var(--lamp); color: #1D1C1A; flex: none; }
-  .adultbar svg.i { width: 22px; height: 22px; flex: none; }
-  .adultbar b { font-weight: 700; font-size: 16px; white-space: nowrap; }
-  .adultbar .sub { flex: 1; font-size: 13px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .abtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 600;
-    background: rgba(29, 28, 26, .12); color: #1D1C1A; cursor: pointer; flex: none; }
-  .abtn.lock { background: #1D1C1A; color: #FBEBC4; padding: 0 20px; }
-  .abtn svg.i { width: 20px; height: 20px; }
-  .abtn:focus-visible { outline: 2px solid #1D1C1A; outline-offset: 2px; }
-  .pinhint { font-weight: 600; }
-  .pinhint code { font-size: .95em; padding: 1px 6px; border-radius: 6px; background: var(--well); }
-  .av {
-    width: 48px; height: 48px; border-radius: 50%; color: #fff; display: grid; place-items: center;
-    font-weight: 600; font-size: 19px; overflow: hidden; background-size: cover; background-position: center;
-  }
-  .person:not(.away) .av { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--ring); }
-  .person span, .person small { white-space: nowrap; max-width: 76px; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
-  .person span { font-size: 14px; font-weight: 600; color: var(--ink); }
-  .person small { font-size: 12px; color: var(--muted); margin-top: -5px; }
-  .menu { display: none; }
+`;
 
+const stripStyles = css`
   /* Attention strip */
   .strip { display: flex; gap: var(--s3); }
   .chip {
@@ -348,6 +339,9 @@ export const styles = css`
   .allclear { display: flex; align-items: center; gap: var(--s2); color: var(--muted); min-height: 24px; font-size: 15px; }
   .allclear i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .6; }
 
+`;
+
+const cards = css`
   /* Cards */
   .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px; }
   .col { display: flex; flex-direction: column; gap: var(--s4); min-height: 0; }
@@ -355,6 +349,9 @@ export const styles = css`
   .card > .hd { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
   .card > .hd span { color: var(--muted); font-size: 14px; }
 
+`;
+
+const nowStyles = css`
   /* Agenda */
   .agenda { flex: 1 1 auto; display: flex; flex-direction: column; }
   .day { font-size: 13px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; }
@@ -419,6 +416,9 @@ export const styles = css`
   .tile:not(.off-line):hover, .card.link:hover { transform: translateY(-2px); }
   .tile:not(.off-line):active { transform: scale(.97); }
 
+`;
+
+const roomsStyles = css`
   /* Rooms view */
   .seg { display: flex; gap: 6px; background: var(--well); border-radius: 999px; padding: 5px; align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .seg button { flex-shrink: 0; min-height: 46px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 500; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
@@ -473,6 +473,9 @@ export const styles = css`
   .stepper b { text-align: center; font-size: 20px; font-weight: 600; }
   .stepper small { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
 
+`;
+
+const securityStyles = css`
   /* Security view */
   .sgrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; align-items: start; }
   .door { display: flex; flex-direction: column; gap: var(--s4); }
@@ -501,11 +504,17 @@ export const styles = css`
   .gbtn svg.i { width: 20px; height: 20px; }
   .gbtn:focus-visible, .key:focus-visible, .adult:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
 
+`;
+
+const appliancesStyles = css`
   /* Appliances */
   .tile.appl.running, .tile.appl.paused { background: var(--glow); color: var(--glow-ink); box-shadow: none; }
   .tile.appl.running svg.i, .tile.appl.paused svg.i { color: var(--lamp-icon); }
   .tile.appl.attention { background: var(--alert-bg); }
   .tile.appl.attention svg.i, .tile.appl.attention small { color: var(--alert); opacity: 1; }
+`;
+
+const nowAppliancesStyles = css`
   /* Appliances on Now: one column each, like the forecast hours; each says its name, so no visible title */
   .card.appl-now > .hd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .card.appl-now { padding-top: 10px; padding-bottom: 10px; }
@@ -548,30 +557,9 @@ export const styles = css`
   .strip.col { flex-direction: column; }
   .chip.smore .d { font-size: 13px; }
 
-  /* PIN pad */
-  .pad { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
-  .pad p { margin: 0; }
-  .pad .av, .pins .av { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; font-weight: 700; flex: none; }
-  .pad-who { display: flex; align-items: center; gap: 10px; font-size: 20px; }
-  .prompt { font-size: 17px; }
-  .dots { display: flex; gap: 16px; padding: 4px 0; }
-  .dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--ink); }
-  .dots i.f { background: var(--ink); }
-  .pad .msg { min-height: 22px; color: var(--alert); font-weight: 500; }
-  .manage .msg { color: var(--muted); }
-  .keys { display: grid; grid-template-columns: repeat(3, 72px); gap: 10px; }
-  .key { height: 56px; border: 0; border-radius: 14px; background: var(--well); color: var(--ink); font: inherit; font-size: 24px; font-weight: 600; cursor: pointer; display: grid; place-items: center; }
-  .key:active { transform: scale(.96); }
-  .key:disabled { opacity: .4; cursor: default; }
-  .key svg.i { width: 26px; height: 26px; }
-  .who-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-  .adult { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 22px 0 12px; border: 0; border-radius: 16px; background: var(--well);
-    color: var(--ink); font: inherit; font-size: 18px; font-weight: 600; cursor: pointer; }
-  .pins { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 10px; }
-  .pins li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 14px; background: var(--well); text-align: left; }
-  .pins li b { flex: 1; }
-  .pins .gbtn { background: var(--card); }
+`;
 
+const mediaTailStyles = css`
   /* Media */
   .mgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); }
   .mcard { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 18px; align-items: center; }
@@ -591,9 +579,15 @@ export const styles = css`
   .mrest { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .mrest .tile.off-line { border-color: var(--line); }
 
+`;
+
+const version = css`
   /* Version, quietly, bottom right */
   .ver { position: fixed; right: 10px; bottom: 6px; z-index: 4; font-size: 11px; color: var(--muted); opacity: .4; pointer-events: none; font-variant-numeric: tabular-nums; }
 
+`;
+
+const calendarStyles = css`
   /* Calendar view */
   .hdlink { display: flex; align-items: center; gap: 2px; min-height: 32px; }
   .pgr { display: flex; align-items: center; gap: var(--s3); }
@@ -632,6 +626,9 @@ export const styles = css`
     color: var(--ink); font: inherit; font-size: 17px; font-weight: 500; resize: vertical; line-height: 1.4;
   }
   .fld textarea:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+`;
+
+const settingsStyles = css`
   /* Settings sheet */
   .setsheet { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
   .setsheet .sh { margin-top: 14px; }
@@ -676,6 +673,9 @@ export const styles = css`
   .save:disabled { opacity: .5; cursor: default; }
   hold-button.del { display: flex; margin-top: 18px; }
 
+`;
+
+const detail = css`
   /* Detail sheets (inside <dash-modal>) */
   .sh { font-family: var(--font-head); font-size: 15px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; }
   .sh:first-child { margin-top: 4px; }
@@ -723,6 +723,9 @@ export const styles = css`
   .facts.readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .showall { margin-top: 10px; }
 
+`;
+
+const nightArt = css`
   /* Night clock (wall tablet) */
   /* Art mode */
   .artmode { position: fixed; inset: 0; z-index: 20; background: #0b0b0c; display: grid; place-items: center; animation: fade 1.2s ease both; overflow: hidden; }
@@ -745,6 +748,9 @@ export const styles = css`
   .nalert { display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 10px 18px; border-radius: 14px; background: #2A130D; color: #FF8A66; font-size: 20px; font-weight: 600; }
   @keyframes fade { from { opacity: 0; } }
 
+`;
+
+const responsive = css`
   /* Phone */
   @container (max-width: 760px) {
     .lib { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'bar' 'list' 'side'; }
@@ -915,3 +921,5 @@ export const styles = css`
     *, .enter { animation: none !important; transition: none !important; }
   }
 `;
+
+export const styles = css`${base}${mediaStyles}${swipes}${headerStyles}${adultBarStyles}${stripStyles}${cards}${nowStyles}${roomsStyles}${securityStyles}${appliancesStyles}${nowAppliancesStyles}${pinPadStyles}${mediaTailStyles}${version}${calendarStyles}${settingsStyles}${detail}${nightArt}${responsive}`;
