@@ -147,6 +147,31 @@ export default async function () {
       check('TV & Movies: a wrong key says so', /key is wrong \(see DEPLOY\)/.test(await p.locator('.arrerr').textContent()));
       await page.close();
     }
+    { // v0.28: "Not watching" for a title Sonarr or Radarr isn't watching that isn't all here (&arrunwatched=1)
+      const { page } = await media('?sun=up&arr=1&arrfast=1&arrunwatched=1');
+      const p = panel(page);
+      const named = async (tab) => {
+        await p.locator('.mediah [role=tab]', { hasText: tab }).click(); await settled(page);
+        await until(async () => await p.locator('button.poster').count() > 0);
+        return p.locator('button.poster[aria-label$=": Not watching"]').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+      };
+      const movies = await named('Movies');
+      check('TV & Movies: one "Not watching" movie (Sea of Lanterns)', movies.length === 1 && /Sea of Lanterns/.test(movies[0]), movies.join('|'));
+      const shows = await named('TV');
+      check('TV & Movies: two "Not watching" shows (Tiny Inventors, Kitchen Heroes)', shows.length === 2 && shows.some((t) => /Tiny Inventors/.test(t)) && shows.some((t) => /Kitchen Heroes/.test(t)), shows.join('|'));
+      await page.close();
+    }
+    {
+      const { page } = await media('?sun=up&arr=1&arrfast=1');
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+      await until(async () => await p.locator('button.poster').count() > 0);
+      check('TV & Movies: without the flag no "Not watching" chip (shows)', await p.locator('.pchip', { hasText: 'Not watching' }).count() === 0);
+      await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
+      await until(async () => await p.locator('button.poster').count() > 0);
+      check('TV & Movies: without the flag no "Not watching" chip (movies)', await p.locator('.pchip', { hasText: 'Not watching' }).count() === 0);
+      await page.close();
+    }
     {
       const { page } = await media('?sun=up&arr=1', { width: 390, height: 844 });
       const p = panel(page);
