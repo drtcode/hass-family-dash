@@ -200,8 +200,7 @@ export const mediaStyles = css`
   .itag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--muted); color: var(--muted); font-size: 13px; font-weight: 600; }
   .previewbtn { margin-top: var(--s2, 8px); min-height: var(--tap); padding: 0 var(--s4, 16px); border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: var(--s2, 8px); background: var(--well); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; transition: transform .15s ease; }
   .previewbtn svg.i { width: 20px; height: 20px; }
-  .previewbtn:active:not(:disabled) { transform: scale(.98); }
-  .previewbtn:disabled { color: var(--muted); cursor: default; }
+  .previewbtn:active { transform: scale(.98); }
   .qualrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; }
   .qualrow .qlbl { font-size: 15px; font-weight: 600; color: var(--muted); }
   .qualrow .seg button { min-height: 48px; }

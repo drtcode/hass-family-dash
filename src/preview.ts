@@ -5,7 +5,8 @@
 // The id comes from Radarr (youTubeTrailerId). It goes into a URL only after
 // YT_ID passes, so nothing else can reach the frame.
 
-import { kidsMayAdd, type ArrTab, type Kids } from './arr.ts';
+import { kidsMayAdd, type Kids } from './arr.ts';
+import type { Sheet } from './screens/shared';
 
 /** YouTube's video id: 11 characters. Anything else is not a preview. */
 export const YT_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -41,7 +42,7 @@ export function previewNeedsPin(o: { kidSafe: boolean; cert: string | undefined;
  * `add${tab}${ext}` for a found movie. A key that belongs to another sheet would sit in state, unrendered, and come
  * back when that sheet returned, which a trailer must never do.
  */
-export function previewBelongs(key: string, sheet: { kind: string; tab?: ArrTab; id?: unknown } | null | undefined): boolean {
+export function previewBelongs(key: string, sheet: Sheet | null | undefined): boolean {
   if (!sheet) return false;
   if (sheet.kind === 'show') return key === `${sheet.tab}${sheet.id}`;
   if (sheet.kind === 'arradd') return key.startsWith(`add${sheet.tab}`);

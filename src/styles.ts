@@ -253,7 +253,7 @@ const responsive = css`
     .frow { grid-template-columns: 44px minmax(0, 1fr); }
     .frow .fbar { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; gap: 8px; } /* under the poster and the title, so rating, Preview and Add fit on one line */
     .frow .fbar > :last-child { margin-left: auto; }
-    .addbtn { min-width: 80px; }
+    .frow .addbtn { min-width: 80px; }
     .addsheet .seg button { padding: 0 10px; font-size: 14px; }
     .who { gap: 6px; }
     .wholbl { margin: 0 2px 0 0; }

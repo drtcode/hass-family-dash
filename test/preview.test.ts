@@ -86,8 +86,8 @@ test('activeAt: an open preview counts as activity for up to 10 minutes', () => 
 });
 
 test('previewBelongs: a preview stays only on its own sheet', () => {
-  const show = { kind: 'show', tab: 'mv' as const, id: 7 };
-  const add = { kind: 'arradd', tab: 'mv' as const };
+  const show = { kind: 'show' as const, tab: 'mv' as const, id: 7 };
+  const add = { kind: 'arradd' as const, tab: 'mv' as const };
   assert.equal(previewBelongs('mv7', show), true, 'a show key on its show sheet');
   assert.equal(previewBelongs('addmv7001', add), true, 'an add key on Add of its tab');
   assert.equal(previewBelongs('mv7', add), false, 'a show key on Add');

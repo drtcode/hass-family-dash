@@ -32,7 +32,7 @@ test('a timed event maps to the form and back', () => {
 });
 
 test('one-day all-day: HA end is exclusive; the form shows the same day', () => {
-  const ev: CalEvent = { calendar: 'calendar.family', summary: 'Pro-D day', allDay: true, uid: 'u2',
+  const ev: CalEvent = { calendar: 'calendar.family', summary: 'No school', allDay: true, uid: 'u2',
     start: zonedMidnight('2026-12-18', TZ), end: zonedMidnight('2026-12-19', TZ) };
   const f = eventToFields(ev, TZ);
   assert.equal(f.date, '2026-12-18');
