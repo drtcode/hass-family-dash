@@ -21,6 +21,11 @@ export const settingsStyles = css`
   .setrow input[type='text'] { flex: 1; min-width: 0; }
   .setrow input[type='color'] { width: 48px; height: 48px; border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
   .setrow .pname { flex: 1; font-weight: 600; }
+  .hidrow { min-height: 48px; }
+  .hidtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .hidlbl { font-weight: 600; overflow-wrap: anywhere; }
+  .hidsub { font-size: 13px; font-weight: 500; color: var(--muted); overflow-wrap: anywhere; }
+  .calhid { font-size: 13px; font-weight: 500; color: var(--muted); flex: none; }
   .iconbtn { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--well); color: var(--ink); }
   .iconbtn:disabled { opacity: .35; }
   .setsave { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }

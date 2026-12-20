@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, addedSince, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -76,16 +76,36 @@ const WATCH_SHAPES = [
   /^ \(monitored is sameas true\) \| to_json $/,
   /^ \[\{"seasonNumber": season \| int\(0\), "monitored": monitored is sameas true\}\] \| selectattr\("seasonNumber", ">", 0\) \| list \| to_json $/,
 ];
-test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only from secrets, nothing that deletes', () => {
+test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only from secrets, nothing deletes except Replace\'s one queue call', () => {
   const y0 = readFileSync('deploy/family_dash_arr.yaml', 'utf8');
   const s = y0.split('\n').filter((l, i, a) => !/radarr/.test(l) || /^#/.test(l)).join('\n');
   const r = y0;
   for (const y of [y0]) {
     // v0.24: Delete only tags. The one "delete" outside comments is the fixed payload {"label": "delete"} and the commands' names.
+    // v0.30: Replace's four blocks (two apps, each with an _insecure twin) are the only DELETE requests, each with this one url and no body.
     const code = y.replace(/^#.*$/gm, '');
-    assert.ok(!/method:\s*delete/i.test(code), 'no DELETE request');
+    const REPLACE_URL = '/api/v3/queue/{{ queue_id | int(0) }}?removeFromClient=true&blocklist=true&skipRedownload=false"';
+    const parts = [...code.matchAll(/^  (family_dash_\w+):\n((?:    .*\n?)*)/gm)].map((m) => [m[1], m[2]] as const);
+    const isReplace = (n: string) => /^family_dash_(sonarr|radarr)_replace(_insecure)?$/.test(n);
+    assert.equal(parts.filter(([n]) => isReplace(n)).length, 4, 'Replace: two apps, each with an _insecure twin');
+    assert.equal((code.match(/method:\s*delete/gi) ?? []).length, 4, 'DELETE only in the four Replace blocks, counted over the whole file');
+    const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let noReplace = code;
+    for (const [n, body] of parts) {
+      if (isReplace(n)) {
+        assert.match(body, /^    method: delete$/m, n);
+        const app = n.split('_')[2];
+        assert.match(body, new RegExp(`^    url: "\\{% set u = states\\('input_text\\.family_dash_${app}_url'\\)[^%]*%\\}\\{\\{ u if u is match\\('[^']+'\\) else 'invalid:' \\}\\}${esc(REPLACE_URL)}$`, 'm'), `${n}: the whole url line is the helper and the one queue url`);
+        assert.doesNotMatch(body, /payload:/, n);
+        noReplace = noReplace.replace(body, () => body.replace(/^    method: delete$/m, ''));
+      } else assert.ok(!/method:\s*delete/i.test(body), `${n}: no DELETE request`);
+    }
+    // the command names are exactly the dashboard's, each with its _insecure twin: nothing is added to the file unseen
+    const relay = code.slice(code.indexOf('\nrest_command:\n'));
+    const names = [...relay.matchAll(/^  (\w+):/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(names, [...Object.values(ARR), ...Object.values(ARR).map((c) => `${c}_insecure`)].sort(), 'rest_command names are exactly ARR and their _insecure twins');
     assert.ok(!/^\s*url: .*delete/im.test(code), 'no path that deletes');
-    assert.ok(!/delete/i.test(code.replace(/family_dash_\w+_(make_delete_tag|mark_delete)(_insecure)?:/g, '').replace(/"label": "delete"/g, '')), 'no other "delete"');
+    assert.ok(!/delete/i.test(noReplace.replace(/family_dash_\w+_(make_delete_tag|mark_delete)(_insecure)?:/g, '').replace(/"label": "delete"/g, '')), 'no other "delete"');
     for (const m of code.matchAll(/make_delete_tag(?:_insecure)?:\n((?:    .*\n)*)/g)) assert.match(m[1], /payload: '\{"label": "delete"\}'/);
     const marks = [...code.matchAll(/mark_delete(?:_insecure)?:\n((?:    .*\n)*)/g)];
     assert.equal(marks.length, 4, 'two apps, each with an _insecure twin');
@@ -622,4 +642,74 @@ test('Preview on Add: a found movie carries its trailer id; a found show never d
   assert.ok(!('trailer' in mv[2]));
   const tv = foundVMs('tv', [{ tvdbId: 1, title: 'Show', youTubeTrailerId: 'aaaaaaaaaa1' }]);
   assert.ok(!('trailer' in tv[0]), 'Sonarr’s lookup has no trailer, so the show row never gets one');
+});
+
+// ---------- v0.30: Add off while the app is down, Replace, the library's per-tab switches ----------
+
+test('addOff: down after two misses, or the screen offline; one blip is not news', () => {
+  const h = (fails: number) => ({ fails, since: 1, msg: 'Couldn’t reach Radarr', okAt: 0 });
+  assert.equal(addOff(h(0), true), false);
+  assert.equal(addOff(h(1), true), false);
+  assert.equal(addOff(h(2), true), true);
+  assert.equal(addOff(undefined, true), false, 'no health yet: on');
+  assert.equal(addOff(h(0), false), true, 'offline: off');
+  assert.equal(addOffNote(h(0), true), '');
+  assert.equal(addOffNote(h(2), true), 'Couldn’t reach Radarr. Adding is off until it’s back.');
+  assert.equal(addOffNote(h(2), false), 'This screen is offline. Adding is off until it’s back.');
+});
+
+test('replaceData: a whole number above 0 only', () => {
+  assert.deepEqual(replaceData(5), { queue_id: 5 });
+  for (const bad of [0, -1, 1.5, NaN, '5', null, undefined]) assert.equal(replaceData(bad), null, String(bad));
+});
+
+test('queueVMs carries kind, id, importing and downloadId; sameDownload counts the rows of one download', () => {
+  const q = queueVMs([
+    { id: 1, status: 'downloading', size: 100, sizeleft: 50, downloadId: 'pack', series: { title: 'A' } },
+    { id: 2, status: 'downloading', size: 100, sizeleft: 50, downloadId: 'pack', series: { title: 'A' } },
+    { id: 3, status: 'downloading', size: 100, sizeleft: 50, downloadId: 'solo', series: { title: 'B' } },
+    { id: 4, status: 'completed', trackedDownloadState: 'importPending', size: 100, sizeleft: 0, series: { title: 'C' } },
+  ], [{ id: 1, status: 'downloading', size: 100, sizeleft: 50, downloadId: 'pack', movie: { title: 'M' } }]);
+  const by = (k: string) => q.find((x) => x.key === k)!;
+  assert.deepEqual([by('tv1').kind, by('tv1').id, by('tv1').importing, by('tv1').downloadId], ['tv', 1, false, 'pack']);
+  assert.equal(by('tv4').importing, true);
+  assert.equal(by('tv4').downloadId, '', 'no downloadId from the app: empty');
+  assert.equal(sameDownload(q, by('tv1')), 2, 'a two-row pack');
+  assert.equal(sameDownload(q, by('tv3')), 1, 'a lone row');
+  assert.equal(sameDownload(q, by('tv4')), 1, 'no downloadId');
+  assert.equal(sameDownload(q, by('mv1')), 1, 'the same id on the other app is another download');
+});
+
+test('arrCanReplace: only with that app’s call in the package', () => {
+  const h = (names: string[]) => ({ services: { rest_command: Object.fromEntries(names.map((n) => [n, {}])) } }) as never;
+  assert.equal(REPLACE_CMD.sonarr, ARR.sReplace);
+  assert.equal(arrCanReplace(h([ARR.sReplace]), 'sonarr'), true);
+  assert.equal(arrCanReplace(h([ARR.sReplace]), 'radarr'), false, 'each app has its own call');
+  assert.equal(arrCanReplace(h([ARR.series]), 'sonarr'), false, 'a package from before v0.30');
+  assert.equal(arrCanReplace({} as never, 'sonarr'), false);
+});
+
+test('Replace never sends a bad queue id', async () => {
+  const sent: unknown[] = [];
+  const h = { states: {}, services: { rest_command: { [ARR.sReplace]: {} } }, callService: async (_d: string, svc: string, data: unknown) => { sent.push([svc, data]); return { response: { status: 200, content: {} } }; } } as never;
+  await assert.rejects(arrCall(h, ARR.sReplace, { queue_id: 0 }), /bad id/);
+  await assert.rejects(arrCall(h, ARR.sReplace, { queue_id: 2.5 }), /bad id/);
+  assert.equal(sent.length, 0);
+  await arrCall(h, ARR.sReplace, { queue_id: 8 });
+  assert.deepEqual(sent, [[ARR.sReplace, { queue_id: 8 }]]);
+});
+
+test('readLibView: each tab keeps its own switches; bad input falls back field by field', () => {
+  const d = LIB_DEFAULT;
+  const v = { tv: { watching: false, missOnly: false }, mv: { watching: true, missOnly: true } };
+  assert.deepEqual(readLibView(JSON.stringify(v)), v, 'round trip');
+  assert.deepEqual(readLibView(null), d);
+  assert.deepEqual(readLibView(undefined), d);
+  assert.deepEqual(readLibView('{'), d);
+  assert.deepEqual(readLibView('[1]'), d);
+  assert.deepEqual(readLibView('null'), d);
+  assert.deepEqual(readLibView('{"tv":{"watching":false}}'), { tv: { watching: false, missOnly: false }, mv: d.mv }, 'a missing field and a missing tab take their defaults');
+  assert.deepEqual(readLibView('{"mv":{"missOnly":"yes"}}'), d, 'a string is not a switch');
+  assert.deepEqual(readLibView('{"tv":5,"mv":null}'), d);
+  assert.equal(LIB_KEY, 'family-dash-library');
 });

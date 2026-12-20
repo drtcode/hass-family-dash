@@ -29,10 +29,10 @@ releases, and setting up a Windows wall tablet.
 | View | What it does |
 |---|---|
 | **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; appliances at a glance (time left, done, problems in red); forecast with rain drops (more drops, more rain; the chance of rain only when no amount is forecast); scenes and lights (as many as fit, **N more** for the rest). Tap an appliance, batteries, the forecast or an event for details |
-| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size; tap a room's name or **+N more** for everything in it |
+| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size. On the tablet a card shows one row of controls (two at most, plus a media line when there are one or two controls); the rest are under **+N more**. While a leak sensor in the room is wet, the card shows only Water detected and **+N more**. Tap a room's name or **+N more** for everything in it. Phone cards show up to four controls |
 | **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up enters their PIN |
 | **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen; a calendar hidden in Settings (Names and hiding) is hidden everywhere: Now, chore reminders and the Calendar view). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
-| **Security** | Front door lock (hold to lock or unlock), door contact, a Water card (every leak sensor: Dry, Wet or Offline, with its battery), camera snapshots; tap one for live video, nearly full screen: WebRTC or HLS the way Home Assistant's own player does it, else the MJPEG stream, else a snapshot every 10 s. The badge says **Live** or **Snapshot**; the stream stops when the sheet closes or the screen sleeps |
+| **Security** | Front door lock (hold to lock or unlock), door contact, a Leaks card (every leak sensor: Dry, Wet or Offline, with its battery), camera snapshots; tap one for live video, nearly full screen: WebRTC or HLS the way Home Assistant's own player does it, else the MJPEG stream, else a snapshot every 10 s. The badge says **Live** or **Snapshot**; the stream stops when the sheet closes or the screen sleeps |
 | **Media** | **Playing · TV · Movies** (TV and Movies with Sonarr/Radarr set up: see [TV & Movies](#tv--movies) below). Playing: anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups. A TV that is on gets play/pause; **Turn on** only where the TV supports it |
 
 Also built in:
@@ -65,6 +65,7 @@ Also built in:
   tablet, reset); **Updates** (what runs, Check now). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
+  **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
   Where each setting is stored: [DEPLOY → Where settings are stored](DEPLOY.md#where-settings-are-stored).
 
   | Timer | Default | Where |
@@ -101,16 +102,17 @@ Also built in:
 ## TV & Movies
 
 Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach Sonarr and/or Radarr through a small
-package of fixed calls (nothing is ever deleted; the API keys stay in HA's `secrets.yaml`).
+package of fixed calls (no show, movie or file in the library is ever deleted; **Replace** drops one download from the download client; the API keys stay in HA's `secrets.yaml`).
 - **Set up** in 3 steps (DEPLOY §3b): run the installer line with `--arr`, paste the keys into `secrets.yaml`,
   then enter each address in Settings → Movies & TV and tap **Test**.
 - **The library:** posters say what's missing, downloading, not out yet or not watching; **Find all missing**; ↻ **Refresh**.
   **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Watching** and
   **Missing only** sit beside them. **Watching** starts on and shows only the titles Sonarr or Radarr watches (monitors);
   turn it off to see only the ones they don't. It never shows both at once. **Missing only** shows what's missing.
-  Both switches work on the TV and Movies tabs together, combine with Find, and start again (Watching on) when the page reloads. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
+  Each tab (TV, Movies) remembers its own **Watching** and **Missing only** on this screen (the browser keeps them, so another tablet or phone starts with Watching on), and both combine with Find. **Nothing found:** when no title on the tab matches your words, **Search for it** opens Add with your words already searched; **Clear** empties Find. If the title is in the library but **Watching** or **Missing only** hides it, only **Clear** shows. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
 - **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
   episodes (or when, for a movie), SD | HD | 4K and tags. The sheet remembers your picks until it closes.
+- **Add is off while Sonarr or Radarr isn't answering** (two misses in a row) or the screen is offline: the header button, Search, every result's Add and **Search for it** fade, and the Add sheet says why. They come back by themselves when the app answers.
 - **A show's page:** when it airs, whose folder it's in and its tags; the quality switch; its seasons (newest
   first, what's coming up on top) with the missing episodes and **Find missing**. Each season (and each movie) has a
   **Watching** switch: off, Sonarr stops looking for that season, as with Sonarr's own season switch.
@@ -118,13 +120,14 @@ package of fixed calls (nothing is ever deleted; the API keys stay in HA's `secr
   **delete** in Sonarr or Radarr and hides it everywhere on the dashboard (the lists, the counts, search, Downloading, the missing
   total, Add's results). Nothing is deleted: a grown-up removes it for good in Sonarr or Radarr. Anything tagged **delete** there
   hides too, and removing the tag brings it back at the next refresh. Delete is off while that app can't be reached.
+- **Replace (v0.30):** each **Downloading** row has a button at its right (not on a download that is done, and not with an older package: run the installer line again). A tap asks "Drop this download and look for another copy?"; hold **Hold to replace** (1.2 s, red). That removes the download from the download client, blocklists that copy and has the app search for another. Nothing in the library is deleted. A season pack is one download shown as one row per episode: the question says "This drops the whole download: N episodes" and every row of the pack goes. The card then says "Looking for another copy of …" for a few seconds. On the kid-safe tablet the button shows a lock and asks a grown-up's PIN first. Each row follows its own app: with Radarr down, a movie row's Replace is off and a show row's is not.
 - **Preview (movies):** a movie's page has a **Preview** button under its title, and so does each movie in Add's results. It plays the movie's
   trailer in a big window over the page; close it, or let the trailer end, to get back. With no trailer, or with no connection or Radarr not
   answering, there is no Preview button at all. Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
   dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
 - **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
-  other than the default, Watching, Delete, and Find missing (if turned off) ask for a grown-up's PIN.
+  other than the default, Watching, Delete, Replace, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
 ## Development
@@ -182,7 +185,7 @@ Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?
 `?calfeat=7` (the made-up Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media on the first TV and the first speaker), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered; `none`: no update sensor), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality in the first area that has a light), `?busy=1` (that room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
-`?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`),
+`?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`), `?hidelist=1` (the house settings name two calendars, two scenes and two lights of the made-up house, and the stored settings hide one of each, plus a room, a pattern and an entity that is gone; implies `?sample=1`),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
 `?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
@@ -191,10 +194,12 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
-`&arrold=1|019|021|023` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, or v0.23 without the Delete calls),
+`&arrold=1|019|021|023|029` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, or v0.29 without the Replace calls),
 `&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
-`&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits),
+`&arrdown=1|html|sonarr|radarr` (an outage, a proxy's sign-in page, or one app down from the start), `&arrreplace=fail` (both Replace calls answer 500), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
+Under `?arr=1` the Sonarr queue carries a two-episode season pack (two rows, one download); Replace removes a queue item and, a second later, a Waiting copy appears. `window.__ARR__.down = 'sonarr'|'radarr'|'1'` takes one app or both down; `window.__ARR__.queue` holds the two queue lists.
+Watching and Missing only are kept per tab in localStorage under `family-dash-library`; delete the key to start again.
 
 ## Where things live
 
@@ -238,7 +243,7 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 | `frontDoor` | the first lock, plus its device's door and jam sensors | `{ lock, contact, jammed, battery }` |
 | `weather` | the first `weather.*` | an entity id |
 | `names` | HA's names in sentence case; room names dropped inside rooms ("Lamp") | `{ "entity_or_area_id": "Name" }` |
-| `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group` |
+| `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group`. Wins over every list, also lists you name; a hidden leak sensor raises no Water detected alert |
 | `night`, `grownUpSeconds`, `lowBattery` | 21–6 h after 3 idle min; 120 s; 40 % | numbers (`grownUpSeconds`: adult mode ends after this long without a touch) |
 | `appliances` | devices that look like appliances (by name, model and integration) | `[{ "device": "…", "kind": "dryer", "name": "Dryer" }]` to add or rename one (`entity` works in place of `device`); `hide` takes a device id |
 | `fridgeDoorMinutes`, `cooktopAlertMinutes` | 2; 120 | when an open fridge door or an oven left on raises an alert |

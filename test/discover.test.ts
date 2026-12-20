@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
-import { house, sentence } from '../src/discover.ts';
+import { areaLookup, hiddenRows, house, sentence } from '../src/discover.ts';
 import { eventShown } from '../src/model.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
 
@@ -70,10 +70,12 @@ test('discovers the house with no settings', () => {
 });
 
 test('settings pick, rename and hide', () => {
-  applyConfig({ lights: ['switch.kettle'], names: { 'switch.kettle': 'Kettle!' }, hide: ['kitchen'] });
+  applyConfig({ lights: ['switch.kettle'], names: { 'switch.kettle': 'Kettle!' }, hide: ['den'] });
   const H = house(hass());
   assert.deepEqual(H.lights.map((l) => [l.entity, l.name]), [['switch.kettle', 'Kettle!']]);
-  assert.ok(!H.floors[0].rooms.some((r) => r.area === 'kitchen')); // hidden by area
+  assert.ok(!H.floors[0].rooms.some((r) => r.area === 'den')); // hidden by area
+  applyConfig({ lights: ['switch.kettle'], hide: ['kitchen'] });
+  assert.equal(house(hass()).lights.length, 0); // Hide wins over the named list (v0.30.0)
   applyConfig({ hide: ['light.*'] });
   assert.equal(house(hass()).lights.length, 0);
   applyConfig(undefined);
@@ -212,4 +214,92 @@ test('eventShown: a calendar the house lists and the filter keeps; a hidden or u
   assert.equal(eventShown(ev('calendar.family_example'), listed, ['calendar.family_example']), false, 'in the filter\'s hidden list');
   assert.equal(eventShown(ev('calendar.hidden_example'), listed, []), false, 'not in the house list (hidden in Settings)');
   assert.equal(eventShown(ev('calendar.family_example'), [], []), false, 'no calendars listed');
+});
+
+// ---- I-008 hiddenRows, I-039 Hide wins over named lists ----
+
+function hideHass(): Hass {
+  const h = hass();
+  for (const [id, name, state] of [
+    ['scene.evening_example', 'Evening Glow', 'scening'], ['scene.morning_example', 'Morning Bright', 'scening'],
+    ['light.porch_example', 'Porch Lamp', 'on'], ['camera.drive_example', 'Drive Camera', 'idle'],
+    ['calendar.school_example', 'School Terms', 'off'], ['binary_sensor.cellar_leak_example', 'Cellar Leak', 'off'],
+  ]) h.states[id] = st(id, state, { friendly_name: name, ...(id.startsWith('binary_sensor') ? { device_class: 'moisture' } : {}) });
+  h.entities!['light.porch_example'] = { entity_id: 'light.porch_example', area_id: 'kitchen' };
+  h.entities!['binary_sensor.cellar_leak_example'] = { entity_id: 'binary_sensor.cellar_leak_example', area_id: 'den' };
+  return h;
+}
+
+test('hiddenRows: one row of each kind, no entity id on any row, sorted by label', () => {
+  const h = hideHass();
+  const rows = hiddenRows(h, ['light.*', 'light.gone_example', 'den', 'light.porch_example', 'switch.kettle'], {}, areaLookup(h));
+  assert.deepEqual(rows.map((r) => [r.kind, r.label, r.sub]), [
+    ['room', 'Den', 'A whole room'],
+    ['pattern', 'Everything matching', 'light.*'],
+    ['entity', 'Kitchen kettle', 'Kitchen'],
+    ['entity', 'Porch lamp', 'Kitchen'],
+    ['gone', 'Something removed from Home Assistant', 'Not in Home Assistant now'],
+  ]);
+  assert.deepEqual(rows.map((r) => r.label), [...rows.map((r) => r.label)].sort((a, b) => a.localeCompare(b)));
+  // D22: an id shows only inside a pattern
+  for (const r of rows.filter((x) => x.kind !== 'pattern')) assert.ok(!/\w+\.\w+/.test(r.label + ' ' + r.sub) || /Home Assistant/.test(r.label + r.sub), `${r.key} leaks an id`);
+  assert.ok(!rows.find((r) => r.kind === 'gone')!.label.includes('gone_example'));
+});
+
+test('hiddenRows: a renamed entity or room uses the new name; an entity with no room says so; empty list gives []', () => {
+  const h = hideHass();
+  const rows = hiddenRows(h, ['light.hub_led', 'light.porch_example', 'den'], { 'light.porch_example': 'Front step', den: 'Snug' }, areaLookup(h));
+  assert.deepEqual(rows.map((r) => [r.label, r.sub]), [['Front step', 'Kitchen'], ['Hub LED', 'No room'], ['Snug', 'A whole room']]);
+  assert.deepEqual(hiddenRows(h, [], {}, areaLookup(h)), []);
+});
+
+test('hide wins over every named list', () => {
+  const h = hideHass();
+  applyConfig({
+    scenes: ['scene.evening_example', 'scene.morning_example'], lights: ['light.den_lamp', 'light.porch_example'],
+    cameras: ['camera.drive_example'], leaks: ['binary_sensor.cellar_leak_example'],
+    hide: ['scene.evening_example', 'camera.drive_example', 'light.porch_example', 'binary_sensor.cellar_leak_example'],
+  });
+  const H = house(h);
+  assert.deepEqual(H.scenes.map((s) => s.entity), ['scene.morning_example']);
+  assert.deepEqual(H.lights.map((l) => l.entity), ['light.den_lamp']);
+  assert.equal(H.cameras.length, 0);
+  assert.equal(H.leaks.length, 0);
+  applyConfig(undefined);
+});
+
+test('hide wins over a named list by room and by pattern', () => {
+  const h = hideHass();
+  applyConfig({ lights: ['light.den_lamp', 'light.porch_example'], hide: ['den'] });
+  assert.deepEqual(house(h).lights.map((l) => l.entity), ['light.porch_example']); // the room hides its light
+  applyConfig({ lights: ['light.den_lamp', 'light.porch_example'], hide: ['light.den_*'] });
+  assert.deepEqual(house(h).lights.map((l) => l.entity), ['light.porch_example']);
+  applyConfig(undefined);
+});
+
+test('a configured entity with the registry hidden flag still shows (the house named it)', () => {
+  const h = hideHass();
+  h.entities!['light.den_lamp'] = { ...h.entities!['light.den_lamp'], hidden: true } as never;
+  applyConfig({ lights: ['light.den_lamp'] });
+  assert.deepEqual(house(h).lights.map((l) => l.entity), ['light.den_lamp']);
+  applyConfig(undefined);
+});
+
+test('calendarsAll keeps a hidden calendar and every calendar keeps its colour', () => {
+  const h = hideHass();
+  applyConfig({ calendars: [{ entity: 'calendar.school_example' }, { entity: 'calendar.garbage' }, { entity: 'calendar.other_example' }], hide: [] });
+  const colours = house(h).calendars.map((c) => c.color);
+  applyConfig({ calendars: [{ entity: 'calendar.school_example' }, { entity: 'calendar.garbage' }, { entity: 'calendar.other_example' }], hide: ['calendar.school_example'] });
+  const H = house(h);
+  assert.deepEqual(H.calendars.map((c) => c.entity), ['calendar.garbage', 'calendar.other_example']);
+  assert.deepEqual(H.calendarsAll.map((c) => c.entity), ['calendar.school_example', 'calendar.garbage', 'calendar.other_example']);
+  assert.deepEqual(H.calendars.map((c) => c.color), colours.slice(1), 'the next calendars keep their colours');
+  // Discovered: hidden stays in calendarsAll, with the colour it had; the next one does not shift
+  applyConfig({ hide: [] });
+  const before = house(h).calendarsAll.map((c) => [c.entity, c.color]);
+  applyConfig({ hide: ['calendar.school_example'] });
+  const after = house(h);
+  assert.deepEqual(after.calendarsAll.map((c) => [c.entity, c.color]), before);
+  assert.ok(!after.calendars.some((c) => c.entity === 'calendar.school_example'));
+  applyConfig(undefined);
 });

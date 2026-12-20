@@ -10,7 +10,8 @@ import {
   addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, MONITORS, profileFor, WHENS, chipTags, defaultTier, QUALITY_LABEL,
   tagsToSend, tiersFor, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
   arrTabs, movieMissing, movieVMs, records, seriesVMs, DEL_CMDS, deleteTagId, deletedIds, hideDeleted, newDeleteTag,
-  visibleFound, isDown, type ArrApp, type ArrTab, type Episode, type Movie, type Profile, type Series, type ShowVM,
+  visibleFound, addOff, addOffNote, REPLACE_CMD, replaceData, LIB_KEY, type LibView, type QueueVM, type ArrApp, type ArrTab, type Episode, type Movie,
+  type Profile, type Series, type ShowVM, isDown,
 } from '../arr';
 import { openPad } from './kidsafe';
 import { icon, posterImg } from './shared';
@@ -137,6 +138,21 @@ export async function arrSearchAll(host: FamilyDashPanel) {
   window.setTimeout(() => { host.arrAll = 'idle'; }, (window as any).__DASH_ARR_ALL_MS__ ?? 60_000);
 }
 
+/** Watching or Missing only on one tab: set now, and remembered on this screen (private mode: only for now). */
+export function setLibView(host: FamilyDashPanel, tab: ArrTab, patch: Partial<LibView>) {
+  host.libView = { ...host.libView, [tab]: { ...host.libView[tab], ...patch } };
+  try { localStorage.setItem(LIB_KEY, JSON.stringify(host.libView)); } catch { /* private mode */ }
+}
+
+/** Find found nothing: open Add for this tab with the words typed and look them up now (no PIN: Add opens as ever; adding a result keeps its own lock). */
+export function searchFor(host: FamilyDashPanel, tab: ArrTab, term: string, e: Event) {
+  if (addOff(host.arrHealth[appOf(tab)], host.online)) return;
+  openArrAdd(host, tab, e);
+  host.arrFound = null; // an earlier search's list must not show while this one runs
+  host.arrAddQ = term.trim().slice(0, 100);
+  arrLookup(host, tab);
+}
+
 export function openShow(host: FamilyDashPanel, vm: ShowVM, e: Event) {
   host.openSheet({ kind: 'show', tab: vm.kind, id: vm.id }, e);
   const key = `${vm.kind}${vm.id}`;
@@ -205,6 +221,27 @@ export async function arrDelete(host: FamilyDashPanel, vm: ShowVM) {
   arrReloadSoon(host); // the truth from the app, in a moment
 }
 
+/**
+ * Replace on a Downloading row: the app removes that download from the download client, blocklists the copy and looks for another.
+ * Sent only with a whole-number queue id. A season pack is one row per episode and one download, so every row of it goes at the next
+ * queue load. Success: "Looking for another copy" shows for a while, then the state is cleared (only if it is still this one).
+ */
+export async function arrReplace(host: FamilyDashPanel, row: QueueVM) {
+  const app = appOf(row.kind);
+  const data = replaceData(row.id);
+  const key = row.key;
+  if (!data) return;
+  host.arrRep = { key, state: 'busy', title: row.title };
+  try { await arrCall(host.hass!, REPLACE_CMD[app], data); } catch (e) {
+    if (host.arrRep?.key === key) host.arrRep = { key, state: 'err', msg: arrMessage(app, e), title: row.title };
+    return;
+  }
+  const done = { key, state: 'done' as const, title: row.title };
+  host.arrRep = done;
+  arrReloadSoon(host);
+  window.setTimeout(() => { if (host.arrRep === done) host.arrRep = null; }, (window as Window & { __DASH_ARR_REPLACE_MS__?: number }).__DASH_ARR_REPLACE_MS__ ?? 8_000);
+}
+
 /** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */
 export function gate(host: FamilyDashPanel, locked: boolean, then: (pinned: boolean) => void, e?: Event) {
   if (!locked || !host.kidSafe) { then(false); return; }
@@ -236,7 +273,7 @@ export function openArrAdd(host: FamilyDashPanel, tab: ArrTab, e?: Event, resume
 
 export async function arrLookup(host: FamilyDashPanel, tab: ArrTab) {
   const term = host.arrAddQ.trim().slice(0, 100);
-  if (!term) return;
+  if (!term || addOff(host.arrHealth[appOf(tab)], host.online)) return; // HA4: nothing is sent while the app is down or the screen is offline
   closePop(host, false);
   host.arrFound = { tab, list: host.arrFound?.tab === tab ? host.arrFound.list : null, busy: true, err: '' };
   try {
@@ -308,12 +345,15 @@ export function arrDefaultPerson(host: FamilyDashPanel): string {
 
 export function sheetArrAdd(host: FamilyDashPanel, tab: ArrTab): TemplateResult {
   const f = host.arrFound?.tab === tab ? host.arrFound : null;
+  const off = addOff(host.arrHealth[appOf(tab)], host.online);
+  const note = addOffNote(host.arrHealth[appOf(tab)], host.online);
   return html`<div class="addsheet">
       <form class="addsearch" role="search" @submit=${(e: Event) => { e.preventDefault(); arrLookup(host, tab); }}>
         <input class="arrq" type="search" enterkeyhint="search" maxlength="100" aria-label=${tab === 'tv' ? 'Find a show' : 'Find a movie'}
           placeholder=${tab === 'tv' ? 'Find a show' : 'Find a movie'} .value=${host.arrAddQ} @input=${(e: Event) => { host.arrAddQ = (e.target as HTMLInputElement).value; }}>
-        <button class="sbtn" type="submit" ?disabled=${!!f?.busy || !host.arrAddQ.trim()}>${icon(mdiMagnify)}Search</button>
+        <button class="sbtn" type="submit" ?disabled=${off || !!f?.busy || !host.arrAddQ.trim()}>${icon(mdiMagnify)}Search</button>
       </form>
+      ${note ? html`<p class="note addoffnote" role="status">${note}</p>` : nothing}
       ${f?.err ? html`<p class="note" role="status">${f.err}</p>` : nothing}
       ${f?.busy && !f.list ? html`<p class="muted">Searching…</p>` : f?.list && !f.list.length ? html`<p class="muted">Nothing found. Try fewer words.</p>` : nothing}
       <div class="found">${(f?.list ?? []).map((x) => foundRow(host, tab, x))}</div>
@@ -349,7 +389,7 @@ export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): Templa
   const locked = host.kidSafe && !kidsMayAdd(x.cert, config.kids);
   const act = x.inLib ? html`<span class="tag">In library</span>`
     : a?.state === 'added' ? html`<span class="tag added">Added ✓</span>`
-    : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding'} aria-haspopup="dialog"
+    : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding' || addOff(host.arrHealth[appOf(tab)], host.online)} aria-haspopup="dialog"
           @click=${(e: Event) => openArrPop(host, tab, x, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>`;
   return html`<div class="frow">
       <span class="pimg tiny">${posterImg(x)}</span>
@@ -421,7 +461,7 @@ export function placePop(host: FamilyDashPanel) {
 /** Add in the popover: the lock is worked out now (adult mode may have ended), the picks are remembered, the popover goes, then the gate. */
 export function popAdd(host: FamilyDashPanel, e: Event) {
   const pop = host.arrPop;
-  if (!pop) return;
+  if (!pop || addOff(host.arrHealth[appOf(pop.tab)], host.online)) return;
   const { tab, f, opt } = pop;
   const cfg = config.arr?.[appOf(tab)];
   const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: config.kids, quality: opt.quality, dflt: defaultTier(config.arr?.quality, cfg) });
@@ -453,7 +493,7 @@ export function addPop(host: FamilyDashPanel, pop: NonNullable<FamilyDashPanel['
           @click=${() => set({ tags: on.has(t.id) ? opt.tags.filter((x) => x !== t.id) : [...opt.tags, t.id] })}>${on.has(t.id) ? icon(mdiCheck) : nothing}${t.name}</button>`)}</div>` : nothing}
         <div class="popfoot">
           <button class="popcancel" @click=${() => closePop(host, true)}>Cancel</button>
-          <button class="popadd ${locked ? 'locked' : ''}" @click=${(e: Event) => popAdd(host, e)}>${locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>
+          <button class="popadd ${locked ? 'locked' : ''}" ?disabled=${addOff(host.arrHealth[app], host.online)} @click=${(e: Event) => popAdd(host, e)}>${locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>
         </div>
       </div>`;
 }

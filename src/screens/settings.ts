@@ -3,7 +3,7 @@ import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
 import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
 import { config, type DashConfig } from '../config';
-import { house } from '../discover';
+import { areaLookup, hiddenRows, house } from '../discover';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
@@ -38,7 +38,7 @@ export function draftSettings(host: FamilyDashPanel) {
   host.setDraft = {
     night: { ...config.night }, lowBattery: config.lowBattery, fridgeDoorMinutes: config.fridgeDoorMinutes,
     cooktopAlertMinutes: config.cooktopAlertMinutes, grownUpSeconds: config.grownUpSeconds,
-    calendars: H.calendars.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
+    calendars: H.calendarsAll.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
     people: (config.people ?? H.people.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
     names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
     kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS),
@@ -335,11 +335,15 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
     : !host.sysOk ? 'This Home Assistant can’t store dashboard settings, so the YAML settings apply.'
     : 'Ask an admin to change these.';
 
-  // Names and hiding: search any entity by id or name.
+  // Calendars the settings hide still show here (muted "Hidden"), so saving this list keeps them and unhiding brings them back.
+  const shownCals = new Set(house(h).calendars.map((c) => c.entity));
+
+  // Names and hiding: what is hidden now (the applied list; the checkboxes edit the draft), then search any entity by id or name.
   const q = host.setFind.trim().toLowerCase();
   const found = q.length < 2 ? [] : Object.values(h.states)
     .filter((e) => e.entity_id.includes(q) || String(e.attributes.friendly_name ?? '').toLowerCase().includes(q)).slice(0, 25);
   const hidden = new Set(d.hide ?? []);
+  const hiddenNow = hiddenRows(h, config.hide, config.names, areaLookup(h));
 
   // People: order and colour (who is an adult stays in the YAML).
   const ppl = d.people ?? [];
@@ -406,6 +410,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
             <input type="color" aria-label=${`Colour of ${c.label ?? c.entity}`} ?disabled=${ro} .value=${hex(c.color)} @change=${(e: Event) => set({ color: (e.target as HTMLInputElement).value })}>
             <input type="text" aria-label=${`Label of ${c.entity}`} maxlength="40" ?disabled=${ro} .value=${c.label ?? ''} placeholder=${c.entity} @change=${(e: Event) => set({ label: (e.target as HTMLInputElement).value || undefined })}>
             <label class="chk"><input type="checkbox" ?disabled=${ro} .checked=${!!c.chore} @change=${(e: Event) => set({ chore: (e.target as HTMLInputElement).checked })}>Chore</label>
+            ${shownCals.has(c.entity) ? nothing : html`<span class="calhid">Hidden</span>`}
           </div>`;
       })}
       </div>
@@ -427,6 +432,14 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       ${save(['people'])}
 
       <h3 class="sh">Names and hiding</h3>
+      <h4 class="sub hidhead">Hidden now (${hiddenNow.length})</h4>
+      <div class="setlist hidlist">
+        ${hiddenNow.map((r) => html`<div class="setrow hidrow" data-kind=${r.kind}>
+            <div class="hidtxt"><span class="hidlbl">${r.label}</span>${r.kind === 'pattern' ? html`<code class="hidsub">${r.sub}</code>` : html`<span class="hidsub">${r.sub}</span>`}</div>
+            <label class="chk"><input type="checkbox" aria-label=${`Hide ${r.label}`} ?disabled=${ro} .checked=${hidden.has(r.key)} @change=${(ev: Event) => { const on = (ev.target as HTMLInputElement).checked; upd({ hide: on ? [...(d.hide ?? []).filter((x) => x !== r.key), r.key] : (d.hide ?? []).filter((x) => x !== r.key) }); }}>Hide</label>
+          </div>`)}
+        ${hiddenNow.length ? nothing : html`<p class="muted small hidnone">Nothing is hidden.</p>`}
+      </div>
       <label class="fld"><span>Find a device or room</span><input type="text" .value=${host.setFind} placeholder="porch, light.kitchen…" @input=${(e: Event) => { host.setFind = (e.target as HTMLInputElement).value; }}></label>
       <div class="setlist">
         ${found.map((e) => {

@@ -4,7 +4,7 @@ import { html, nothing, type TemplateResult } from 'lit';
 import {
   mdiPause, mdiPlay, mdiPower, mdiSkipNext, mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiPlus as mdiAdd, mdiTelevision,
   mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiTelevisionOff,
-  mdiRefresh, mdiClose, mdiDeleteOutline,
+  mdiRefresh, mdiClose, mdiDeleteOutline, mdiFindReplace,
 } from '@mdi/js';
 import { config } from '../config';
 import { mediaKind, media, type MediaKind, type MediaVM } from '../model';
@@ -12,11 +12,11 @@ import { openSettings } from './settings';
 import {
   isDown, namedTags, appOf, arrCanAdd, qualityOf, tiersFor, ARR, arrCall, arrMessage, arrSetup, arrTabs, chipOf, queueVMs,
   records, seasonsVM, sortShows, airMeta, arrCanWatch, chunks, itemTags, movieMeta, ownerOf, arrCanDelete, AZ, bucket,
-  filterShows, letters, type SortMode, type ArrTab, type Episode, type ShowVM,
+  filterShows, letters, addOff, arrCanReplace, sameDownload, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
 } from '../arr';
 import {
-  arrCfgEff, arrDelete, arrMissing, arrRefresh, arrSearchAll, arrSearchShow, arrSetQuality, arrVMs, gate, openArrAdd, openShow,
-  previewBtn, qualSeg, whoAv,
+  arrCfgEff, arrDelete, arrMissing, arrRefresh, arrReplace, arrSearchAll, arrSearchShow, arrSetQuality, arrVMs, gate, openArrAdd, openShow,
+  previewBtn, qualSeg, searchFor, setLibView, whoAv,
 } from './media-arr';
 import { atTime, icon, posterImg } from './shared';
 
@@ -66,18 +66,25 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
   const all = arrVMs(host, tab);
   const mode = host.arrSort[tab];
   const term = host.arrQ[tab];
-  const list = filterShows(sortShows(all, host.missOnly, mode, host.watching), term);
+  const lv = host.libView[tab];
+  const list = filterShows(sortShows(all, lv.missOnly, mode, lv.watching), term);
   const strip = all.length >= 20;
   const q = queueVMs(a.sQueue ?? [], a.mQueue ?? []);
   const waiting = q.filter((x) => x.waiting).length;
   const miss = arrMissing(host);
   const seen = new Set<string>();
   // Missing only wins the words; else the Watching switch says which half is empty (v0.29)
-  const half = host.watching ? 'watched' : 'unwatched';
+  const half = lv.watching ? 'watched' : 'unwatched';
+  // Find matches no title on this tab at all (Watching and Missing only set aside): Search for it opens Add where Add is offered (v0.30)
+  const nowhere = !!term.trim() && !filterShows(all, term).length;
+  const canSearch = nowhere && arrCanAdd(host.hass!, app);
   const empty = term.trim()
-    ? html`<div class="empty"><b>${host.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing ${half} matches “${term.trim()}”`}</b>
-          <button class="sbtn libclear" @click=${() => libClear(host, tab)}>Clear</button></div>`
-    : html`<div class="empty"><b>${host.missOnly ? 'Nothing missing' : !all.length ? 'Nothing here yet' : host.watching ? 'Nothing watched' : 'Everything is watched'}</b><span>${host.missOnly ? 'Everything is here.' : ''}</span></div>`;
+    ? html`<div class="empty"><b>${nowhere ? `Nothing in ${tab === 'tv' ? 'TV' : 'Movies'} matches “${term.trim()}”` : lv.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing ${half} matches “${term.trim()}”`}</b>
+          <div class="libacts">
+            ${canSearch ? html`<button class="libsearchfor" ?disabled=${addOff(hl, host.online)} @click=${(e: Event) => searchFor(host, tab, term, e)}>Search for it</button>` : nothing}
+            <button class="libclear" @click=${() => libClear(host, tab)}>Clear</button>
+          </div></div>`
+    : html`<div class="empty"><b>${lv.missOnly ? 'Nothing missing' : !all.length ? 'Nothing here yet' : lv.watching ? 'Nothing watched' : 'Everything is watched'}</b><span>${lv.missOnly ? 'Everything is here.' : ''}</span></div>`;
   return html`${isDown(hl) ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span><b>${hl!.msg}.</b> Showing what was here at ${atTime(hl!.okAt, host.hass!.config.time_zone)}.</span>${retry}</div>` : nothing}
       <div class="lib ${strip ? 'az' : ''}">
         <div class="libbar">
@@ -92,8 +99,8 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
             ${([['todo', 'To do first'], ['az', 'A–Z']] as Array<[SortMode, string]>).map(([m, l]) => html`<button aria-pressed=${mode === m ? 'true' : 'false'}
               @click=${() => { host.arrSort = { ...host.arrSort, [tab]: m }; }}>${l}</button>`)}
           </div>
-          <button class="libtoggle watching" aria-pressed=${host.watching ? 'true' : 'false'} @click=${() => { host.watching = !host.watching; }}>Watching</button>
-          <button class="libtoggle missonly" aria-pressed=${host.missOnly ? 'true' : 'false'} @click=${() => { host.missOnly = !host.missOnly; }}>Missing only</button>
+          <button class="libtoggle watching" aria-pressed=${lv.watching ? 'true' : 'false'} @click=${() => setLibView(host, tab, { watching: !lv.watching })}>Watching</button>
+          <button class="libtoggle missonly" aria-pressed=${lv.missOnly ? 'true' : 'false'} @click=${() => setLibView(host, tab, { missOnly: !lv.missOnly })}>Missing only</button>
         </div>
         <section class="posters" aria-label="Library">
           ${!loaded ? html`<p class="muted">Loading…</p>` : !list.length ? empty : nothing}
@@ -110,10 +117,8 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
         <aside class="libside">
           <section class="card dlq" aria-labelledby="dlq">
             <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${q.length ? `${q.length - waiting} active${waiting ? ` · ${waiting} waiting` : ''}` : ''}</span></div>
-            ${q.length ? q.map((x) => html`<div class="qrow">
-              <b>${x.title}</b><span class="muted">${x.what}</span>
-              <div class="qbar"><span class="prog" role="progressbar" aria-valuenow=${x.pct} aria-valuemin="0" aria-valuemax="100" aria-label=${`${x.title} downloaded`}><i style="width:${x.pct}%" class=${x.pct >= 100 ? 'done' : ''}></i></span><small class="num">${x.left}</small></div>
-            </div>`) : html`<p class="muted">Nothing downloading.</p>`}
+            ${host.arrRep?.state === 'done' ? html`<p class="repdone" role="status">Looking for another copy of ${host.arrRep.title}.</p>` : nothing}
+            ${q.length ? q.map((x) => queueRow(host, x, q)) : html`<p class="muted">Nothing downloading.</p>`}
           </section>
           <section class="card missbox" aria-label="Missing">
             <p><b class="num">${miss.total} missing</b> <span class="muted">${miss.total ? `across ${miss.titles} ${miss.titles === 1 ? 'show or movie' : 'shows and movies'}` : ''}</span></p>
@@ -122,6 +127,42 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
           </section>
         </aside>
       </div>`;
+}
+
+/**
+ * One Downloading row, with Replace at its right. The button is absent when the package lacks that app's call and on a download that is
+ * done (being added). Grown-up: a tap swaps the row for a confirm row (Cancel, Hold to replace). Kid-safe: a lock, the PIN, then the same
+ * confirm row, shown only in adult mode, as Delete's. Each row follows its own app's health (HA4): the card lists both apps' downloads.
+ */
+function queueRow(host: FamilyDashPanel, x: QueueVM, all: QueueVM[]): TemplateResult {
+  const app = appOf(x.kind);
+  const rep = host.arrRep?.key === x.key ? host.arrRep : null;
+  const off = addOff(host.arrHealth[app], host.online);
+  const busy = rep?.state === 'busy';
+  const setRep = (state: 'confirm' | undefined, focus: string) => {
+    host.arrRep = state ? { key: x.key, state, title: x.title } : null;
+    host.updateComplete.then(() => requestAnimationFrame(() => host.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped
+  };
+  if (rep && (rep.state === 'confirm' || busy) && (!host.kidSafe || busy)) {
+    const n = sameDownload(all, x);
+    return html`<div class="qrow reprow" role="group" aria-label=${`Replace ${x.title}`}>
+        <b>${x.title}</b>
+        <p>${busy ? 'Replacing…' : n > 1 ? `This drops the whole download: ${n} episodes. Look for another copy?` : 'Drop this download and look for another copy?'}</p>
+        <div class="repbtns">
+          <button class="repcancel" ?disabled=${busy} @click=${() => setRep(undefined, `.qrepl[data-rep="${x.key}"]`)}>Cancel</button>
+          <hold-button class="rephold" ?disabled=${off || busy} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${busy ? 'Replacing…' : 'Hold to replace'}
+            spoken=${`Replace ${x.title}, hold`} duration="1200" @confirm=${() => (host.kidSafe ? setRep(undefined, `.qrepl[data-rep="${x.key}"]`) : arrReplace(host, x))}></hold-button>
+        </div>
+      </div>`;
+  }
+  const canReplace = arrCanReplace(host.hass!, app) && !x.importing;
+  return html`<div class="qrow ${canReplace ? 'hasrep' : ''}">
+      <b>${x.title}</b><span class="muted">${x.what}</span>
+      <div class="qbar"><span class="prog" role="progressbar" aria-valuenow=${x.pct} aria-valuemin="0" aria-valuemax="100" aria-label=${`${x.title} downloaded`}><i style="width:${x.pct}%" class=${x.pct >= 100 ? 'done' : ''}></i></span><small class="num">${x.left}</small></div>
+      ${rep?.state === 'err' ? html`<small class="repmsg" role="status">${rep.msg}</small>` : nothing}
+      ${canReplace ? html`<button class="qrepl" data-rep=${x.key} aria-label=${`Replace ${x.title}`} ?disabled=${off || !!host.arrRep && host.arrRep.state === 'busy'}
+        @click=${(e: Event) => gate(host, true, () => setRep('confirm', '.repcancel'), e)}>${icon(host.kidSafe ? mdiLockOutline : mdiFindReplace)}</button>` : nothing}
+    </div>`;
 }
 
 export function libClear(host: FamilyDashPanel, tab: ArrTab) {
@@ -280,7 +321,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
     host.arrShow = { ...(st ?? { key, state: 'idle' as const }), del };
     host.updateComplete.then(() => requestAnimationFrame(() => host.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped in
   };
-  const delOff = isDown(host.arrHealth[app]) || !host.online; // HA4: also while the confirm row is open
+  const delOff = addOff(host.arrHealth[app], host.online); // HA4: also while the confirm row is open
   // The row shows only in adult mode (it ends after grownUpSeconds idle; the PIN opened it, not the screen's mode now), or while a
   // delete that was authorised is in flight. Otherwise the locked Delete button is back and the next tap asks for the PIN again.
   const deleteBlock = !item || !arrCanDelete(h, app) ? nothing
@@ -354,7 +395,7 @@ export function renderMedia(host: FamilyDashPanel): TemplateResult {
         ${tab !== 'play' ? html`<button class=${`arrrefresh ${host.arrRefreshing ? 'busy' : ''}`} aria-label=${tab === 'tv' ? 'Refresh TV' : 'Refresh movies'} title="Refresh"
           ?disabled=${host.arrRefreshing} @click=${() => arrRefresh(host)}>${icon(mdiRefresh)}</button>` : nothing}
         ${tab !== 'play' && arrCanAdd(host.hass!, appOf(tab)) && arrSetup(host.hass!)[appOf(tab)] === 'ready'
-        ? html`<button class="arradd" @click=${(e: Event) => openArrAdd(host, tab, e)}>${icon(mdiAdd)}${tab === 'tv' ? 'Add a show' : 'Add a movie'}</button>` : nothing}
+        ? html`<button class="arradd" ?disabled=${addOff(host.arrHealth[appOf(tab)], host.online)} @click=${(e: Event) => openArrAdd(host, tab, e)}>${icon(mdiAdd)}${tab === 'tv' ? 'Add a show' : 'Add a movie'}</button>` : nothing}
       </div>
       ${tab === 'play' ? renderPlaying(host, false) : renderLibrary(host, tab)}`;
 }
