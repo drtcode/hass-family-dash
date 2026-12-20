@@ -246,16 +246,18 @@ It:
 1. Pulls main and stops unless your copy is clean and the same as GitHub's.
 2. Checks that `package.json` says 0.13.0 and `CHANGELOG.md` has a `## v0.13.0` section.
 3. Shows that section and the commits since the last tag, then asks y/N.
-4. Tags main and pushes the tag. If the tag already exists (for example, Claude tagged it), it checks that the
-   tagged commit has the right version and is on main, and skips tagging.
+4. Tags main and pushes the tag. If the tag already exists (usually the Release workflow tagged it when the
+   release PR merged), it checks that the tagged commit has the right version and is on main, and skips tagging.
 5. Waits for GitHub Actions to build the release (about 2 minutes). It stops early if the build fails.
 6. Asks for the passphrase (hidden), signs, and uploads `dash.js.sig`.
 
 `--dry-run` runs the checks only. `--yes` skips the y/N question (it's needed outside a terminal). The
 passphrase is only ever typed into the hidden prompt: never in arguments, environment variables or files.
 
-**Who does what:** Claude may tag a release through the GitHub API. It never signs. Only you sign, on your
-computer.
+**Who does what:** when a PR that bumps `package.json`'s version merges to main, the Release workflow builds and
+tests that commit, tags it and publishes the release (a failed build leaves no tag; it shows as a red Release run
+on main). You can also start it from Actions > Release > Run workflow, with a commit on main. Claude never tags
+or signs. Only you sign, on your computer.
 
 **By hand, if you prefer:**
 1. `git pull`, then `git tag v0.3.0 && git push origin v0.3.0`.
