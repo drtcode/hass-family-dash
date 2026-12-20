@@ -4,11 +4,11 @@ import {
   mdiCctv, mdiFire, mdiHomeOutline, mdiLightbulb, mdiLightbulbOutline, mdiLock, mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus,
   mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight, mdiWeatherSunny, mdiMusicNote, mdiPause, mdiPlay, mdiPower,
   mdiSkipNext, mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiUpdate, mdiPalette, mdiExitToApp, mdiPowerSleep, mdiBlur,
-  mdiMolecule, mdiChevronRight, mdiChevronLeft, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy,
-  mdiBatteryOutline, mdiMapMarkerOutline, mdiCalendarOutline, mdiPencilOutline, mdiWater, mdiSofaOutline,
-  mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiVolumeHigh, mdiVolumeMinus,
-  mdiVolumePlus, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiBellOutline, mdiChevronDown, mdiCogOutline,
-  mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh, mdiClose, mdiVideoOffOutline, mdiDeleteOutline,
+  mdiMolecule, mdiChevronRight, mdiCalendarMonthOutline, mdiPlus as mdiAdd, mdiWaterOutline, mdiWeatherWindy,
+  mdiBatteryOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent,
+  mdiTelevision, mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify,
+  mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiArrowUp, mdiArrowDown, mdiTelevisionOff, mdiRefresh, mdiClose,
+  mdiVideoOffOutline, mdiDeleteOutline,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -26,8 +26,8 @@ import { lockedFor, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, ty
 import {
   adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries,
   calendarsAvailable, deviceBattery, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates,
-  toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes, eventTitle, weatherInfo, createData,
-  eventToFields, fieldsError, updateMessage, NOTES_MAX, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
+  toggle as toggleVM, isUnavailable, lights, media, people, round, scenes, eventTitle, weatherInfo, type AirVM, type ClimateVM,
+  type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
@@ -47,10 +47,7 @@ import {
   type ArrApp, type ArrTab, type Episode, type Movie, type Profile, type Series, type ShowVM,
 } from './arr';
 import { styles } from './styles';
-import {
-  addDays, clock, dayKey, dayLabel, dayOffset, hour24, longDate, monthLabel, monthStart, rangeDays, shortDay, shortHour, since,
-  zonedMidnight, type CalRange,
-} from './time';
+import { clock, dayLabel, dayOffset, hour24, longDate, shortHour, since, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
 import {
   type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, atTime, icon, kidUser, posterImg,
@@ -58,14 +55,10 @@ import {
 import {
   loadPins, onPinAdmin, openPad, pinAdminWrite, renderAdultBar, renderGrownUp, savePins, sheetPin, tapPerson,
 } from './screens/kidsafe';
+import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 
-/** Calendar view state, remembered on this screen. */
-const CAL_KEY = 'family-dash-calendar';
 const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
 const SOURCE_SAYS: Record<ArtSource, string> = { auto: 'the Cleveland Museum of Art, the Art Institute of Chicago or The Met (the first that answers)', cma: 'the Cleveland Museum of Art', aic: 'the Art Institute of Chicago', met: 'The Met' };
-const CAL_RANGES: Array<[CalRange, string]> = [['today', 'Today'], ['3days', '3 days'], ['week', 'Week'], ['month', 'Month']];
-/** HA calendar features: create and delete events. */
-const CAN_CREATE = 1, CAN_DELETE = 2, CAN_UPDATE = 4;
 
 /** Idle limits (one clock: lastTouch). */
 const SHEET_IDLE_MS = 2 * 60_000;
@@ -88,13 +81,13 @@ export class FamilyDashPanel extends LitElement {
   @property({ attribute: false }) panel?: { config?: Partial<DashConfig> };
   @property({ reflect: true }) grade: Grade = 'day';
 
-  @state() private view: View = 'now';
+  @state() view: View = 'now';
   @state() private floor = '';
-  @state() private now = new Date();
+  @state() now = new Date();
   @state() private gradeOverride: Grade | null = null;
   @state() private hourly: Forecast[] | null = null;
   @state() private daily: Forecast[] | null = null;
-  @state() private events: CalEvent[] = [];
+  @state() events: CalEvent[] = [];
   /** Adult mode on the kid-safe tablet: '' after a grown-up's hold, else the adult's person id. */
   @state() adultBy: string | null = null;
   @state() pins: PinRecord | null = null;
@@ -104,11 +97,11 @@ export class FamilyDashPanel extends LitElement {
   pinSeq = 0;
   @state() private pending: Record<string, string> = {};
   @state() private targets: Record<string, number> = {};
-  @state() private error = '';
+  @state() error = '';
   @state() private camTick = 0;
   @state() private updating = '';
   @state() private loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
-  @state() private phone = false;
+  @state() phone = false;
   @state() private lastTouch = Date.now();
   /** A trailer open over a movie's sheet. `since` is on the `now` clock (lastTouch's), `sinceReal` on Date.now() (lastReal's). */
   @state() private preview: { key: string; src: string; title: string; since: number; sinceReal: number } | null = null;
@@ -118,7 +111,7 @@ export class FamilyDashPanel extends LitElement {
   @state() private sleepNow = false;
   /** Settings sheet: Custom… picked, text not typed yet. */
   @state() private artCustom = false;
-  @state() private sheet: Sheet | null = null;
+  @state() sheet: Sheet | null = null;
   @state() private sliding: Record<string, number> = {};
   @state() private showAll = false;
   /** Rows of scenes and lights that fit in Now's right column (the wall tablet is short); null = all. */
@@ -148,15 +141,15 @@ export class FamilyDashPanel extends LitElement {
   private camStream?: LiveStream;
   private camGen = 0;
   private visTimer = 0;
-  @state() private calRange: CalRange = 'week';
-  @state() private calHidden: string[] = [];
-  @state() private calMonth = 0;
-  @state() private calDay = '';
-  @state() private calEvents: CalEvent[] | null = null;
-  @state() private draft: Draft | null = null;
+  @state() calRange: CalRange = 'week';
+  @state() calHidden: string[] = [];
+  @state() calMonth = 0;
+  @state() calDay = '';
+  @state() calEvents: CalEvent[] | null = null;
+  @state() draft: Draft | null = null;
   /** The calendar the last event was added to: the next form starts there. */
-  private calLast = '';
-  private calLoaded = '';
+  calLast = '';
+  calLoaded = '';
   private newer = '';
   /** Real time of the last touch (the dev harness may freeze `now`). */
   lastReal = Date.now();
@@ -267,7 +260,7 @@ export class FamilyDashPanel extends LitElement {
     this.lastTouch = this.now.getTime() - (t ? 86_400_000 : 0);
     this.timers.push(window.setInterval(tick, 5_000));
     this.timers.push(window.setInterval(() => { if (this.view === 'security' || this.sheet?.kind === 'camera') this.camTick++; }, 10_000));
-    this.timers.push(window.setInterval(() => this.loadEvents(), 15 * 60_000));
+    this.timers.push(window.setInterval(() => loadEvents(this), 15 * 60_000));
     this.timers.push(window.setInterval(() => this.idleTick(), 5_000));
     this.timers.push(window.setInterval(() => {
       if ((this.sheet?.kind === 'pin' && this.pins && lockedFor(this.pins, Date.now())) || this.setupWin.until) this.requestUpdate();
@@ -398,7 +391,7 @@ export class FamilyDashPanel extends LitElement {
     if (changed.has('panel')) this.applyEffective();
     if (!this.hass) return;
     if (changed.has('hass')) {
-      if (!this.started) { this.started = true; this.subscribe(); this.subscribeSettings(); this.loadEvents(); loadPins(this); }
+      if (!this.started) { this.started = true; this.subscribe(); this.subscribeSettings(); loadEvents(this); loadPins(this); }
       // Drop optimistic states once HA agrees (or after they go stale)
       const p = { ...this.pending };
       let dirty = false;
@@ -409,7 +402,7 @@ export class FamilyDashPanel extends LitElement {
     }
     if (this.sheet && (this.sleeping || this.artOn)) { this.sheet = null; this.preview = null; }
     if (this.preview && this.sheet?.kind !== 'show') this.preview = null; // whatever swapped the sheet, no trailer starts on its own later
-    if (changed.has('view') && this.view === 'calendar') this.loadCalendar();
+    if (changed.has('view') && this.view === 'calendar') loadCalendar(this);
     const sun = this.hass.states['sun.sun']?.state;
     this.grade = this.gradeOverride ?? (sun === 'below_horizon' ? 'evening' : 'day');
   }
@@ -542,53 +535,7 @@ export class FamilyDashPanel extends LitElement {
     } catch { this.setMsg = 'Not reset: Home Assistant refused the change.'; }
   }
 
-  /** Events from every calendar that's online, between two days of the house's calendar (end exclusive). */
-  private async fetchEvents(from: string, to: string): Promise<CalEvent[]> {
-    const h = this.hass!;
-    const tz = h.config.time_zone;
-    const start = zonedMidnight(from, tz);
-    const end = zonedMidnight(to, tz);
-    const { ok } = calendarsAvailable(h);
-    const lists = await Promise.all(ok.map(async (id) => {
-      try {
-        const raw = await h.callApi<any[]>('GET', `calendars/${id}?start=${start.toISOString()}&end=${end.toISOString()}`);
-        return parseEvents(id, raw, (d) => zonedMidnight(d, tz));
-      } catch { return []; }
-    }));
-    return lists.flat().sort((a, b) => a.start.getTime() - b.start.getTime() || Number(b.allDay) - Number(a.allDay));
-  }
-
-  private async loadEvents() {
-    if (!this.hass) return;
-    const today = dayKey(this.now, this.hass.config.time_zone);
-    this.events = await this.fetchEvents(today, addDays(today, 8));
-    if (this.view === 'calendar') this.loadCalendar(true);
-  }
-
-  /** The Calendar view's days: fetched when the range changes, and after every change to a calendar. */
-  private async loadCalendar(force = false) {
-    if (!this.hass) return;
-    const days = rangeDays(this.calRange, dayKey(this.now, this.hass.config.time_zone), this.calMonth);
-    const last = days[days.length - 1];
-    const key = `${days[0]}|${last}`;
-    if (!force && key === this.calLoaded && this.calEvents) return;
-    this.calLoaded = key;
-    if (!force) this.calEvents = null;
-    const list = await this.fetchEvents(days[0], addDays(last, 1));
-    if (this.calLoaded === key) this.calEvents = list;
-  }
-
-  private setCal(patch: { range?: CalRange; hidden?: string[]; month?: number }) {
-    if (patch.range) { this.calRange = patch.range; this.calMonth = 0; this.calDay = ''; }
-    if (patch.hidden) this.calHidden = patch.hidden;
-    if (patch.month != null) { this.calMonth = patch.month; this.calDay = ''; }
-    this.saveCal();
-    this.loadCalendar();
-  }
-
-  private saveCal() {
-    try { localStorage.setItem(CAL_KEY, JSON.stringify({ range: this.calRange, hidden: this.calHidden, last: this.calLast })); } catch { /* ignore */ }
-  }
+  setCal(patch: { range?: CalRange; hidden?: string[]; month?: number }) { return setCal(this, patch); }
 
   // ---------- actions ----------
 
@@ -879,82 +826,11 @@ export class FamilyDashPanel extends LitElement {
   }
 
   /** Grown-ups (and anyone not on the kid-safe profile) can add and delete events. */
-  private get canWrite(): boolean { return !this.kidSafe; }
+  get canWrite(): boolean { return !this.kidSafe; }
 
-  private writable(flag: number) {
+  writable(flag: number) {
     const h = this.hass!;
     return house(h).calendars.filter((c) => !isUnavailable(h.states[c.entity]) && (Number(h.states[c.entity]?.attributes.supported_features ?? 0) & flag));
-  }
-
-  private openAdd(e?: Event) {
-    const h = this.hass!;
-    const tz = h.config.time_zone;
-    const today = dayKey(this.now, tz);
-    const hr = Math.min(22, hour24(this.now, tz) + 1);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const cals = this.writable(CAN_CREATE);
-    const date = this.calDay && this.calDay >= today ? this.calDay : today;
-    this.draft = {
-      title: '', calendar: (cals.find((c) => c.entity === this.calLast) ?? cals[0])?.entity ?? '', allDay: false, date, endDate: date,
-      start: `${pad(hr)}:00`, end: `${pad(hr + 1)}:00`, location: '', notes: '', error: '', busy: false,
-    };
-    this.openSheet({ kind: 'add' }, e);
-  }
-
-  private canEdit(ev: CalEvent): boolean {
-    return this.canWrite && !!ev.uid && this.writable(CAN_UPDATE).some((c) => c.entity === ev.calendar);
-  }
-
-  private openEdit(ev: CalEvent, e?: Event) {
-    this.draft = { ...eventToFields(ev, this.hass!.config.time_zone), error: '', busy: false, editing: ev };
-    this.openSheet({ kind: 'add' }, e);
-  }
-
-  private async saveDraft() {
-    const d = this.draft!;
-    const fail = (error: string) => { this.draft = { ...d, error, busy: false }; };
-    const bad = fieldsError(d);
-    if (bad) return fail(bad);
-    const h = this.hass!;
-    const ev = d.editing;
-    this.draft = { ...d, busy: true, error: '' };
-    try {
-      if (ev) await h.callWS(updateMessage(ev, d, h.config.time_zone));
-      else {
-        await h.callService('calendar', 'create_event', { entity_id: d.calendar, ...createData(d) });
-        this.calLast = d.calendar;
-        this.saveCal();
-      }
-    } catch (err) {
-      return fail(`Couldn’t ${ev ? 'save' : 'add'} it: ${String((err as { message?: string })?.message ?? 'Home Assistant refused').slice(0, 100)}`);
-    }
-    this.draft = null;
-    this.closeSheet();
-    this.loadCalendar(true);
-    await this.loadEvents();
-    if (ev) this.reopenEdited(ev, d);
-  }
-
-  /** After an edit: show the event again, as it is now, if it's still in the days we have. */
-  private async reopenEdited(ev: CalEvent, d: Draft) {
-    const tz = this.hass!.config.time_zone;
-    const from = d.date;
-    const list = await this.fetchEvents(from, addDays(d.endDate, 1)).catch(() => [] as CalEvent[]);
-    const same = (x: CalEvent) => x.calendar === ev.calendar && x.uid === ev.uid && (!ev.recurrenceId || dayKey(x.start, tz) === from);
-    const now = list.find(same);
-    if (now && !this.sheet) this.openSheet({ kind: 'event', ev: now });
-  }
-
-  private async deleteEvent(ev: CalEvent) {
-    try {
-      await this.hass!.callWS({ type: 'calendar/event/delete', entity_id: ev.calendar, uid: ev.uid, ...(ev.recurrenceId ? { recurrence_id: ev.recurrenceId } : {}) });
-      this.closeSheet();
-      this.loadEvents();
-      this.loadCalendar(true);
-    } catch {
-      this.closeSheet();
-      this.error = `Couldn’t delete “${eventTitle(this.hass!, ev)}”`;
-    }
   }
 
   /** Dimming by slide: show the level at once, send at most ~4 a second, and always the last. */
@@ -1050,7 +926,7 @@ export class FamilyDashPanel extends LitElement {
       <main class="enter ${this.view} ${this.swipeIn} ${this.kidSafe || !kidUser(this.hass) ? '' : 'is-adult'}">
         ${renderAdultBar(this)}
         ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate()
-          : this.view === 'calendar' ? this.renderCalendar() : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
+          : this.view === 'calendar' ? renderCalendar(this) : this.view === 'media' ? this.renderMedia() : this.renderSecurity()}
       </main>
       <div class="ver" aria-hidden="true">${__DASH_VERSION__}</div>
       ${this.sleeping ? this.renderNight() : this.artOn ? this.renderArt() : nothing}
@@ -1209,7 +1085,7 @@ export class FamilyDashPanel extends LitElement {
   }
 
   /** Calendars hidden in the Calendar view (this screen only) are hidden on Now and in the strip too. */
-  private shownCal = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
+  shownCal = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
   private get shownEvents(): CalEvent[] { return this.events.filter(this.shownCal); }
 
   private renderAgenda(): TemplateResult {
@@ -1484,124 +1360,6 @@ export class FamilyDashPanel extends LitElement {
         : stepper('Target', target)}`;
   }
 
-  // ---------- calendar ----------
-
-  private renderCalendar(): TemplateResult {
-    const h = this.hass!;
-    const tz = h.config.time_zone;
-    const today = dayKey(this.now, tz);
-    const cals = house(h).calendars;
-    const list = (this.calEvents ?? []).filter(this.shownCal);
-    const days = rangeDays(this.calRange, today, this.calMonth);
-    /** Events on a day, including ones that started earlier and run into it (end is exclusive). */
-    const onDay = (key: string) => list.filter((e) =>
-      dayKey(e.start, tz) <= key && key <= dayKey(new Date(Math.max(e.start.getTime(), e.end.getTime() - 1)), tz));
-    const color = (id: string) => cals.find((c) => c.entity === id)?.color ?? 'var(--muted)';
-    const toggleCal = (id: string) => {
-      const hidden = this.calHidden.includes(id) ? this.calHidden.filter((x) => x !== id) : [...this.calHidden, id];
-      this.setCal({ hidden: hidden.length >= cals.length ? [] : hidden });
-    };
-    const add = this.canWrite && this.writable(CAN_CREATE).length
-      ? html`<button class="addbtn" @click=${(e: Event) => this.openAdd(e)}>${icon(mdiAdd)}Add event</button>` : nothing;
-
-    const row = (e: CalEvent, key: string) => {
-      const t = clock(e.start, tz);
-      const cont = !e.allDay && dayKey(e.start, tz) < key;
-      return html`<button class="ev" @click=${(ev: Event) => this.openSheet({ kind: 'event', ev: e }, ev)}>
-        ${e.allDay ? html`<div class="when allday">All day</div>` : cont ? html`<div class="when allday">Cont.</div>` : html`<div class="when num">${t.time}<small>${t.ampm}</small></div>`}
-        <div class="what"><b>${eventTitle(h, e)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
-        <span class="dot" style="background:${color(e.calendar)}"></span>
-      </button>`;
-    };
-    const dayList = (keys: string[], emptyDays: boolean) => {
-      const groups = keys.map((k) => [k, onDay(k)] as const).filter(([, evs]) => emptyDays || evs.length);
-      if (!groups.length) return html`<div class="empty"><b>Nothing on the calendar</b><span>${this.calHidden.length ? 'Some calendars are hidden.' : 'Enjoy the quiet.'}</span></div>`;
-      return html`${groups.map(([k, evs]) => html`<div class="day">${k === today ? 'Today' : k === addDays(today, 1) ? 'Tomorrow' : shortDay(k)}</div>
-        ${evs.length ? evs.map((e) => row(e, k)) : html`<p class="muted nothing">Nothing planned</p>`}`)}`;
-    };
-
-    let body: TemplateResult;
-    if (this.calEvents === null) body = html`<section class="card calbody"><p class="muted">Loading…</p></section>`;
-    else if (this.calRange !== 'month') body = html`<section class="card calbody agenda">${dayList(days, this.calRange !== 'week')}</section>`;
-    else {
-      const first = monthStart(today, this.calMonth);
-      const sel = this.calDay || (this.calMonth === 0 ? today : first);
-      const inMonth = (k: string) => k.slice(0, 7) === first.slice(0, 7);
-      const nav = html`<div class="monthnav">
-        <button aria-label="Previous month" @click=${() => this.setCal({ month: this.calMonth - 1 })}>${icon(mdiChevronLeft)}</button>
-        <b>${monthLabel(first)}</b>
-        <button aria-label="Next month" @click=${() => this.setCal({ month: this.calMonth + 1 })}>${icon(mdiChevronRight)}</button></div>`;
-      body = this.phone
-        ? html`<section class="card calbody agenda">${nav}${dayList(days.filter(inMonth), false)}</section>`
-        : html`<div class="monthwrap">
-          <section class="card month">${nav}
-            <div class="mgrid7" role="grid" aria-label=${monthLabel(first)}>
-              ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => html`<span class="wd" aria-hidden="true">${d}</span>`)}
-              ${days.map((k) => {
-                const evs = onDay(k);
-                return html`<button role="gridcell" class="mday ${inMonth(k) ? '' : 'out'} ${k === today ? 'today' : ''}" aria-selected=${k === sel ? 'true' : 'false'}
-                  aria-label=${`${shortDay(k)}: ${evs.length ? `${evs.length} event${evs.length > 1 ? 's' : ''}` : 'nothing'}`} @click=${() => { this.calDay = k; }}>
-                  <span class="num">${Number(k.slice(8))}</span>
-                  <span class="dots">${evs.slice(0, 3).map((e) => html`<i style="background:${color(e.calendar)}"></i>`)}</span>
-                </button>`;
-              })}
-            </div>
-          </section>
-          <section class="card calbody agenda">${dayList([sel], true)}</section>
-        </div>`;
-    }
-
-    return html`<div class="page-h"><h1>Calendar</h1><div class="pgr">${renderGrownUp(this)}${add}</div></div>
-      <div class="calbar">
-        <div class="seg" role="tablist" aria-label="Range">${CAL_RANGES.map(([r, label]) => html`<button role="tab" aria-selected=${this.calRange === r ? 'true' : 'false'}
-          @click=${() => this.setCal({ range: r })}>${label}</button>`)}</div>
-        ${cals.length > 1 ? html`<div class="calchips" role="group" aria-label="Calendars">
-          <button class="cchip" aria-pressed=${this.calHidden.length ? 'false' : 'true'} @click=${() => this.setCal({ hidden: [] })}>All</button>
-          ${cals.map((c) => html`<button class="cchip" aria-pressed=${this.calHidden.length && !this.calHidden.includes(c.entity) ? 'true' : 'false'}
-            @click=${() => (this.calHidden.length ? toggleCal(c.entity) : this.setCal({ hidden: cals.filter((x) => x.entity !== c.entity).map((x) => x.entity) }))}>
-            <i style="background:${c.color}"></i>${c.label}</button>`)}
-        </div>` : nothing}
-      </div>
-      ${body}`;
-  }
-
-  private sheetAdd(): TemplateResult {
-    const d = this.draft;
-    if (!d) return html``;
-    const set = (patch: Partial<Draft>) => {
-      const next = { ...this.draft!, ...patch, error: '' };
-      if (patch.date && next.endDate < patch.date) next.endDate = patch.date; // moving the day carries the end along
-      this.draft = next;
-    };
-    const val = (e: Event) => (e.target as HTMLInputElement).value;
-    const editing = !!d.editing;
-    const cals = editing ? house(this.hass!).calendars.filter((c) => c.entity === d.calendar) : this.writable(CAN_CREATE);
-    if (!cals.length) return html`<p class="muted">None of the calendars here can take new events.</p>`;
-    const spans = d.endDate !== d.date;
-    return html`<form class="addform" @submit=${(e: Event) => { e.preventDefault(); this.saveDraft(); }}>
-      <label class="fld"><span>What</span><input type="text" maxlength="120" .value=${d.title} placeholder="Swim lessons" @input=${(e: Event) => set({ title: val(e) })}></label>
-      ${editing ? html`<div class="fld"><span>Calendar</span><p class="calfixed"><i style="background:${cals[0].color}"></i>${cals[0].label}</p></div>`
-        : cals.length > 1 ? html`<div class="fld"><span>Calendar</span><div class="calchips">${cals.map((c) => html`<button type="button" class="cchip" aria-pressed=${d.calendar === c.entity ? 'true' : 'false'}
-        @click=${() => set({ calendar: c.entity })}><i style="background:${c.color}"></i>${c.label}</button>`)}</div></div>` : nothing}
-      <div class="row2">
-        <label class="fld"><span>${d.allDay && spans ? 'First day' : 'Day'}</span><input type="date" .value=${d.date} @input=${(e: Event) => set({ date: val(e) })}></label>
-        <label class="fld chk"><input type="checkbox" .checked=${d.allDay} @change=${(e: Event) => set({ allDay: (e.target as HTMLInputElement).checked })}><span>All day</span></label>
-      </div>
-      ${d.allDay ? html`<label class="fld"><span>Last day <small>(for more than one day)</small></span><input type="date" name="enddate" .value=${d.endDate} min=${d.date} @input=${(e: Event) => set({ endDate: val(e) })}></label>`
-        : html`<div class="row2">
-        <label class="fld"><span>Starts</span><input type="time" .value=${d.start} @input=${(e: Event) => set({ start: val(e) })}></label>
-        <label class="fld"><span>Ends</span><input type="time" .value=${d.end} @input=${(e: Event) => set({ end: val(e) })}></label>
-      </div>
-      ${spans ? html`<label class="fld"><span>Ends on</span><input type="date" name="enddate" .value=${d.endDate} min=${d.date} @input=${(e: Event) => set({ endDate: val(e) })}></label>` : nothing}`}
-      <label class="fld"><span>Where <small>(optional)</small></span><input type="text" maxlength="120" .value=${d.location} @input=${(e: Event) => set({ location: val(e) })}></label>
-      <label class="fld"><span>Notes <small>(optional)</small></span><textarea name="notes" rows="3" maxlength=${NOTES_MAX} .value=${d.notes} @input=${(e: Event) => set({ notes: val(e) })}></textarea></label>
-      <div class="formfoot">
-        ${d.error ? html`<p class="ferr" role="alert">${d.error}</p>` : nothing}
-        <button class="save" type="submit" ?disabled=${d.busy}>${editing ? (d.busy ? 'Saving…' : 'Save changes') : d.busy ? 'Adding…' : 'Add event'}</button>
-      </div>
-    </form>`;
-  }
-
   // ---------- detail sheets ----------
 
   private renderSheet(): TemplateResult | typeof nothing {
@@ -1613,8 +1371,8 @@ export class FamilyDashPanel extends LitElement {
       case 'batteries': label = 'Batteries'; body = this.sheetBatteries(); break;
       case 'forecast': label = 'Forecast'; body = this.sheetForecast(); break;
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
-      case 'event': label = eventTitle(this.hass!, s.ev); body = this.sheetEvent(s.ev); break;
-      case 'add': label = this.draft?.editing ? 'Edit event' : 'New event'; body = this.sheetAdd(); break;
+      case 'event': label = eventTitle(this.hass!, s.ev); body = sheetEvent(this, s.ev); break;
+      case 'add': label = this.draft?.editing ? 'Edit event' : 'New event'; body = sheetAdd(this); break;
       case 'settings': label = 'Settings'; body = this.sheetSettings(); break;
       case 'scenes': label = 'Scenes'; body = this.renderScenes(true); break;
       case 'lights': label = 'Lights'; body = this.renderLights(true); break;
@@ -2122,29 +1880,6 @@ export class FamilyDashPanel extends LitElement {
         <span class="cbadge ${live ? 'live' : ''}">${badge}</span>
         ${!live && this.camMode === 'mjpeg' ? html`<p class="cnote">Live view unavailable: showing a snapshot every 10 seconds.</p>` : nothing}
       </div>
-    </div>`;
-  }
-
-  private sheetEvent(ev: CalEvent): TemplateResult {
-    const h = this.hass!;
-    const tz = h.config.time_zone;
-    const cal = house(h).calendars.find((c) => c.entity === ev.calendar);
-    const day = (d: Date) => `${dayLabel(d, this.now, tz)}, ${longDate(d, tz)}`.replace(/^(Today|Tomorrow), (.*)$/, '$1 · $2');
-    const t = (d: Date) => { const c = clock(d, tz); return `${c.time} ${c.ampm}`; };
-    const lastDay = new Date(ev.end.getTime() - (ev.allDay ? 1 : 0));
-    const sameDay = dayKey(ev.start, tz) === dayKey(lastDay, tz);
-    const when = ev.allDay ? (sameDay ? `${day(ev.start)} · All day` : `${day(ev.start)} to ${day(lastDay)}`)
-      : sameDay ? `${day(ev.start)} · ${t(ev.start)} to ${t(ev.end)}` : `${day(ev.start)} ${t(ev.start)} to ${day(ev.end)} ${t(ev.end)}`;
-    return html`<div class="evsheet">
-      <p class="erow">${icon(mdiCalendarOutline)}<span>${when}</span></p>
-      ${cal ? html`<p class="erow"><span class="dot" style="background:${cal.color}"></span><span>${cal.label}</span></p>` : nothing}
-      ${ev.location ? html`<p class="erow">${icon(mdiMapMarkerOutline)}<span>${ev.location}</span></p>` : nothing}
-      ${ev.description ? html`<p class="edesc">${ev.description}</p>` : nothing}
-      ${this.canEdit(ev) ? html`<button class="editbtn" @click=${(e: Event) => this.openEdit(ev, e)}>${icon(mdiPencilOutline)}Edit${ev.recurrenceId ? ' this time' : ''}</button>` : nothing}
-      ${this.canWrite && ev.uid && this.writable(CAN_DELETE).some((c) => c.entity === ev.calendar)
-        ? html`<hold-button class="del" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold to delete"
-            spoken=${`Delete ${eventTitle(h, ev)}${ev.recurrenceId ? ', this time only' : ''}, hold`} duration="1200" @confirm=${() => this.deleteEvent(ev)}></hold-button>
-          ${ev.recurrenceId ? html`<p class="muted note">Deletes this one only; the rest of the series stays.</p>` : nothing}` : nothing}
     </div>`;
   }
 
