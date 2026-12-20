@@ -163,8 +163,8 @@ export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<st
 interface Img { coverType?: string; remoteUrl?: string }
 export interface Series {
   id: number; title: string; sortTitle?: string; year?: number; status?: string; network?: string; monitored?: boolean; nextAiring?: string;
-  previousAiring?: string; qualityProfileId?: number; images?: Img[]; statistics?: { seasonCount?: number; episodeCount?: number; episodeFileCount?: number };
-  seasons?: Array<{ seasonNumber: number; monitored?: boolean }>; rootFolderPath?: string; path?: string; tags?: number[];
+  previousAiring?: string; qualityProfileId?: number; images?: Img[]; statistics?: { seasonCount?: number; episodeCount?: number; episodeFileCount?: number; totalEpisodeCount?: number };
+  seasons?: Array<{ seasonNumber: number; monitored?: boolean; statistics?: { previousAiring?: string; episodeFileCount?: number; totalEpisodeCount?: number } }>; rootFolderPath?: string; path?: string; tags?: number[];
 }
 export interface Episode { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title?: string; airDateUtc?: string; hasFile?: boolean; monitored?: boolean }
 export interface Missing { id: number; seriesId: number; seasonNumber?: number; episodeNumber?: number; title?: string; airDateUtc?: string }
@@ -196,6 +196,8 @@ export const records = <T>(x: unknown): T[] => (Array.isArray(x) ? x : Array.isA
 export interface ShowVM {
   kind: ArrTab; id: number; title: string; sub: string; poster: string; mono: string;
   missing: number; downloading: boolean; soon: boolean;
+  /** Not watched by Sonarr or Radarr, and not everything is here (v0.28): the chip says "Not watching", not "All here". */
+  unwatched: boolean;
   /** A–Z: the sort key (sortKey(title)); search: the folded title and the app's own sortTitle. */
   key: string; fold: string; alt: string;
 }
@@ -242,6 +244,33 @@ export const mono = (t: string) => t.replace(/^the\s+/i, '').split(/\s+/).filter
 
 const shortDay = (iso: string, tz: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric' }).format(new Date(iso));
 
+/**
+ * True when a show has a gap that Sonarr isn't filling because it isn't watched. "Missing" counts only watched
+ * episodes, so without this a show with holes reads "All here" (v0.28).
+ * - Show not watched: some regular episode has no file. Season 0 (specials) never counts. Sums the per-season counts
+ *   when Sonarr sends them; else the series totals.
+ * - Show watched: a regular season is not watched, has aired and lacks files.
+ * A reply without these fields (older Sonarr) gives false, so the chip stays as before.
+ */
+export function notWatchedGap(s: Series): boolean {
+  const regular = (s.seasons ?? []).filter((x) => x.seasonNumber >= 1);
+  if (s.monitored === false) {
+    const withStats = regular.filter((x) => x.statistics);
+    if (withStats.length) {
+      let have = 0, total = 0;
+      for (const x of withStats) { have += x.statistics!.episodeFileCount ?? 0; total += x.statistics!.totalEpisodeCount ?? 0; }
+      return have < total;
+    }
+    const st = s.statistics;
+    const total = st?.totalEpisodeCount ?? st?.episodeCount;
+    return st?.episodeFileCount !== undefined && total !== undefined && st.episodeFileCount < total;
+  }
+  return regular.some((x) => {
+    const t = x.statistics;
+    return x.monitored === false && !!t?.previousAiring && t.episodeFileCount !== undefined && t.totalEpisodeCount !== undefined && t.episodeFileCount < t.totalEpisodeCount;
+  });
+}
+
 export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem[], tz: string): ShowVM[] {
   const miss = new Map<number, number>();
   for (const m of missing) miss.set(m.seriesId, (miss.get(m.seriesId) ?? 0) + 1);
@@ -252,7 +281,7 @@ export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem
     const sub = [seasons ? `Season ${seasons}` : '', ended ? 'ended' : s.nextAiring ? shortDay(s.nextAiring, tz) : s.network ?? ''].filter(Boolean).join(' · ');
     return {
       kind: 'tv' as const, id: s.id, title: s.title, sub, poster: posterOf(s.images), mono: mono(s.title), ...vmText(s.title, s.sortTitle),
-      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended),
+      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended), unwatched: notWatchedGap(s),
     };
   });
 }
@@ -265,7 +294,7 @@ export function movieVMs(movies: Movie[], queue: QueueItem[]): ShowVM[] {
     const soon = !m.hasFile && !m.isAvailable;
     const rt = m.runtime ? `${Math.floor(m.runtime / 60) ? `${Math.floor(m.runtime / 60)} h ` : ''}${String(m.runtime % 60).padStart(2, '0')}` : '';
     const sub = [m.year ? String(m.year) : '', soon ? (m.status === 'inCinemas' ? 'in cinemas' : 'not out yet') : rt].filter(Boolean).join(' · ');
-    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon };
+    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon, unwatched: m.monitored === false && !m.hasFile };
   });
 }
 
@@ -281,12 +310,13 @@ export function sortShows(list: ShowVM[], missingOnly = false, mode: SortMode = 
     .sort(mode === 'az' ? byKey : (a, b) => Number(b.downloading) - Number(a.downloading) || b.missing - a.missing || a.title.localeCompare(b.title));
 }
 
-export type ChipKind = 'dl' | 'search' | 'miss' | 'soon' | 'ok';
+export type ChipKind = 'dl' | 'search' | 'miss' | 'soon' | 'off' | 'ok';
 export function chipOf(s: ShowVM, searching: boolean): { kind: ChipKind; label: string } {
   if (s.downloading) return { kind: 'dl', label: 'Downloading' };
   if (s.missing && searching) return { kind: 'search', label: 'Searching…' };
   if (s.missing) return { kind: 'miss', label: s.kind === 'mv' ? 'Missing' : `${s.missing} missing` };
   if (s.soon) return { kind: 'soon', label: 'Not out yet' };
+  if (s.unwatched) return { kind: 'off', label: 'Not watching' };
   return { kind: 'ok', label: 'All here' };
 }
 
