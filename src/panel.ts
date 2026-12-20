@@ -24,8 +24,10 @@ import {
   setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord, type SetupWindow,
 } from './pin';
 import {
-  adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries, calendarsAvailable, deviceBattery, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes,
-  eventTitle, weatherInfo, createData, eventToFields, fieldsError, updateMessage, NOTES_MAX, type EventFields, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
+  adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries,
+  calendarsAvailable, deviceBattery, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates,
+  toggle as toggleVM, isUnavailable, lights, media, parseEvents, people, round, scenes, eventTitle, weatherInfo, createData,
+  eventToFields, fieldsError, updateMessage, NOTES_MAX, type AirVM, type ClimateVM, type MediaKind, type MediaVM,
 } from './model';
 import { rain, type RainPer } from './rain';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
@@ -50,27 +52,12 @@ import {
   zonedMidnight, type CalRange,
 } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
-
-type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
-/** What the detail sheet shows: one at a time. */
-type Sheet =
-  | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
-  | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
-  | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
-  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' } | { kind: 'show'; tab: ArrTab; id: number } | { kind: 'arradd'; tab: ArrTab };
-
-/** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
-interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
-
-/** "3:12 PM": a moment as the house's clock shows it. */
-const atTime = (ms: number, tz: string) => { const c = clock(new Date(ms), tz); return `${c.time}${c.ampm ? ` ${c.ampm}` : ''}`; };
-
-/** The add-event form. */
-interface Draft extends EventFields { error: string; busy: boolean; editing?: CalEvent }
+import {
+  type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, atTime, icon, kidUser, posterImg,
+} from './screens/shared';
 
 /** Calendar view state, remembered on this screen. */
 const CAL_KEY = 'family-dash-calendar';
-const LOADER_HINT_KEY = 'family-dash-loader-hint';
 const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
 const SOURCE_SAYS: Record<ArtSource, string> = { auto: 'the Cleveland Museum of Art, the Art Institute of Chicago or The Met (the first that answers)', cma: 'the Cleveland Museum of Art', aic: 'the Art Institute of Chicago', met: 'The Met' };
 const CAL_RANGES: Array<[CalRange, string]> = [['today', 'Today'], ['3days', '3 days'], ['week', 'Week'], ['month', 'Month']];
@@ -87,34 +74,6 @@ const ROOM_TOGGLES = 4;
 const SWATCHES: Array<[string, number, number]> = [
   ['Red', 0, 85], ['Orange', 28, 90], ['Yellow', 50, 80], ['Green', 120, 70], ['Blue', 220, 80], ['Purple', 280, 70],
 ];
-type Grade = 'day' | 'evening';
-
-/** Kid-safe users, matched without regard to case ("Kiosk" or "kiosk"). */
-/**
- * The signed-in user is on the kid-safe list: by their user name, or by the name or id of the person
- * linked to their login (HA's user name and person name can differ, e.g. "Kiosk" vs "Kiosk tablet").
- */
-const kidMemo = new WeakMap<object, boolean>();
-const kidUser = (h?: Hass) => {
-  if (!h?.user) return false;
-  const hit = kidMemo.get(h.states);
-  if (hit !== undefined) return hit;
-  const r = isKid(h);
-  kidMemo.set(h.states, r);
-  return r;
-};
-const isKid = (h: Hass) => {
-  const list = new Set(config.kidSafeUsers.map((u) => u.trim().toLowerCase()));
-  if (!h.user || !list.size) return false;
-  const names = [h.user.name];
-  const uid = h.user.id;
-  for (const e of Object.values(h.states)) {
-    if (uid && e.entity_id.startsWith('person.') && e.attributes.user_id === uid) names.push(String(e.attributes.friendly_name ?? ''), e.entity_id.slice(7));
-  }
-  return names.some((n) => !!n && list.has(n.trim().toLowerCase()));
-};
-
-const icon = (d: string, cls = 'i') => html`<svg class=${cls} viewBox="0 0 24 24" aria-hidden="true"><path d=${d}></path></svg>`;
 
 @customElement('family-dash-panel')
 export class FamilyDashPanel extends LitElement {
@@ -2778,7 +2737,7 @@ export class FamilyDashPanel extends LitElement {
       : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding'} aria-haspopup="dialog"
           @click=${(e: Event) => this.openArrPop(tab, x, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>`;
     return html`<div class="frow">
-      <span class="pimg tiny">${this.posterImg(x)}</span>
+      <span class="pimg tiny">${posterImg(x)}</span>
       <div class="ftxt"><b>${x.title}</b><small class="muted">${[x.year, x.sub].filter(Boolean).join(' · ')}</small>
         ${a?.state === 'err' ? html`<small class="ferr" role="status">${a.msg}</small>` : nothing}</div>
       <span class="rating ${x.cert ? '' : 'nr'}">${x.cert || 'Unrated'}</span>
@@ -2890,11 +2849,6 @@ export class FamilyDashPanel extends LitElement {
       </div>`;
   }
 
-  private posterImg(vm: { mono: string; poster: string }): TemplateResult {
-    return html`<span class="pmono" aria-hidden="true">${vm.mono}</span>${vm.poster ? html`<img alt="" src=${vm.poster} loading="lazy" referrerpolicy="no-referrer"
-      @error=${(e: Event) => { (e.target as HTMLElement).style.display = 'none'; }}>` : nothing}`;
-  }
-
   private renderLibrary(tab: ArrTab): TemplateResult {
     if (arrSetup(this.hass!)[tab === 'tv' ? 'sonarr' : 'radarr'] !== 'ready') {
       return html`<div class="card empty arrsetup"><b>Not set up</b><span>Add the ${tab === 'tv' ? 'Sonarr' : 'Radarr'} address in Settings → Movies &amp; TV.</span>
@@ -2945,7 +2899,7 @@ export class FamilyDashPanel extends LitElement {
             const b = bucket(vm.key);
             const first = mode === 'az' && !seen.has(b) && !!seen.add(b);
             return html`<button class="poster" data-az=${first ? b : nothing} aria-label=${`${vm.title}: ${c.label}`} @click=${(e: Event) => this.openShow(vm, e)}>
-              <span class="pimg">${this.posterImg(vm)}<span class="pchip ${c.kind}"><i aria-hidden="true"></i>${c.label}</span></span>
+              <span class="pimg">${posterImg(vm)}<span class="pchip ${c.kind}"><i aria-hidden="true"></i>${c.label}</span></span>
               <b>${vm.title}</b><small>${vm.sub}</small></button>`;
           })}
         </section>
@@ -3154,7 +3108,7 @@ export class FamilyDashPanel extends LitElement {
     };
     return html`<div class="showsheet">
       <div class="showhead">
-        <span class="pimg hd">${this.posterImg(vm)}</span>
+        <span class="pimg hd">${posterImg(vm)}</span>
         <div class="shtxt">
           <h2>${vm.title}</h2>
           ${meta ? html`<p class="muted">${meta}</p>` : nothing}
