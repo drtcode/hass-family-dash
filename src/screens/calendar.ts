@@ -43,7 +43,10 @@ export async function fetchEvents(host: FamilyDashPanel, from: string, to: strin
 export async function loadEvents(host: FamilyDashPanel) {
   if (!host.hass) return;
   const today = dayKey(host.now, host.hass.config.time_zone);
-  host.events = await fetchEvents(host, today, addDays(today, 8));
+  const call = ++host.eventsCall;
+  const events = await fetchEvents(host, today, addDays(today, 8));
+  if (call !== host.eventsCall) return; // a newer call has run since: a slow first fetch must not overwrite its answer
+  host.events = events;
   if (host.view === 'calendar') loadCalendar(host, true);
 }
 

@@ -33,6 +33,7 @@
 //   ?sidebar=hidden    the user hides HA's sidebar (the wall tablet): shows the Exit hold
 //   ?air=1             sample air-quality readings in two rooms (the first area that has a light)
 //   ?busy=1            five extra sample lights in that area (its room card shows "+N more")
+//   ?hidecal=1         the house settings hide the made-up Family calendar (with ?sample=1), and they arrive 0.4 s after the first events load, as on a tablet
 //   ?scenes=N&lights=N Now keeps the first N scenes and N lights of the made-up house (up to 5 and 9), to fit its right column at odd counts
 //   ?served=v9.9.9     the server has a newer dash.js installed (the screen reloads when idle)
 //   ?adult=1           start in adult mode as the first adult (2 = second); window.dash.adult(i) does it later
@@ -121,6 +122,10 @@ function clip(): Promise<string> {
     rec.start();
     setTimeout(() => rec.stop(), 1500);
   }));
+}
+if (q.get('hidecal') === '1') {
+  const data = sysData();
+  localStorage.setItem(SYS_DATA, JSON.stringify({ ...data, 'family-dash-settings': { ...(data['family-dash-settings'] as object | undefined), hide: ['calendar.family_example'] } }));
 }
 if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
 // The real loader.js sets this; ?oldloader=1 acts like an install from before v0.10.0.
@@ -506,7 +511,7 @@ async function boot() {
           if (sys && q.get('sysdata') === '0') throw new Error('unknown command');
           const push = () => cb({ value: (sys ? sysData() : userData())[String(msg.key)] ?? null } as T);
           (sys ? sysSubs : userSubs).add(push);
-          setTimeout(push, 10);
+          setTimeout(push, sys && msg.key === 'family-dash-settings' && q.get('hidecal') === '1' ? 400 : 10); // hidecal: the settings come after the first events
           return async () => { (sys ? sysSubs : userSubs).delete(push); };
         }
         if (msg.type === 'weather/subscribe_forecast') {

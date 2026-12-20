@@ -24,7 +24,7 @@ import { activeAt } from './preview';
 import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import { lockedFor, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, type SetupWindow } from './pin';
-import { adults, alerts, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
+import { adults, alerts, eventShown, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
 import { normalizeStyle } from './art-styles';
 import { type ArtSource, editMode, effective, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
@@ -132,6 +132,8 @@ export class FamilyDashPanel extends LitElement {
   /** The calendar the last event was added to: the next form starts there. */
   calLast = '';
   calLoaded = '';
+  /** The number of the last loadEvents call, so a reply that is older than it is dropped. */
+  eventsCall = 0;
   private newer = '';
   /** Real time of the last touch (the dev harness may freeze `now`). */
   lastReal = Date.now();
@@ -414,9 +416,15 @@ export class FamilyDashPanel extends LitElement {
 
   /** defaults ← YAML ← house ← tablet; discovery rebuilds when settings change. */
   applyEffective() {
+    const before = this.started ? this.calendarIds().join('|') : '';
     applyConfig(effective(this.panel?.config as Partial<DashConfig> | undefined, this.houseLayer, this.tabletLayer) as Partial<DashConfig>);
+    // A calendar shown or hidden in Settings changes which calendars Now reads: fetch again now, not at the next 15 minutes.
+    if (this.started && this.calendarIds().join('|') !== before) loadEvents(this);
     this.requestUpdate();
   }
+
+  /** The calendars the house lists (hidden ones are left out by discovery). */
+  private calendarIds(): string[] { return this.hass ? house(this.hass).calendars.map((c) => c.entity) : []; }
 
   /** Live: a change saved on one screen applies on every other at once. */
   private async subscribeSettings() {
@@ -882,7 +890,7 @@ export class FamilyDashPanel extends LitElement {
   stripItems() { return stripItems(this); }
 
   /** Calendars hidden in the Calendar view (this screen only) are hidden on Now and in the strip too. */
-  shownCal = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
+  shownCal = (ev: CalEvent) => eventShown(ev, this.calendarIds(), this.calHidden);
   get shownEvents() { return shownEvents(this); }
 
   // ---------- detail sheets ----------
