@@ -29,8 +29,8 @@ hass-dash-ops repo, never here.
   short-lived build/vX.Y.Z-<part> branches that merge into build/vX.Y.Z before the PR.
 - Follow DEPLOY.md > Release checklist: version bump, CHANGELOG section (Changed / --arr line),
   README and DEPLOY for every user-visible change.
-- Claude never tags or signs. The PM runs npm run release -- vX.Y.Z, which tags, waits for the
-  build and signs.
+- Claude never tags or signs. Merging a PR that bumps the version tags it and builds the release
+  (.github/workflows/release.yml); the PM then runs npm run release -- vX.Y.Z, which waits for the build and signs.
 
 ## Chat with the PM
 - Fewest words that keep it accurate. Lead with the point.

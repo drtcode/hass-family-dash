@@ -1,35 +1,93 @@
 name: Release
 
-# Push a tag like v0.2.0 -> builds dash.js and attaches it, with loader.js and a SHA-256
-# fingerprint (dash.js.sha256), to a GitHub release. HA installs it only after the owner signs it
-# (npm run sign -- vX.Y.Z on their own computer, which uploads dash.js.sig). Actions are pinned to commits, not tags.
+# Builds dash.js and attaches it, with loader.js and a SHA-256 fingerprint (dash.js.sha256), to a GitHub
+# release named for the version tag (vX.Y.Z). HA installs it only after the owner signs it (npm run release,
+# or npm run sign -- vX.Y.Z, on their own computer, which uploads dash.js.sig). Actions are pinned to commits, not tags.
+#
+# Three ways in:
+# - A push to main whose package.json version has no tag yet (a release PR merged): this run builds and
+#   tests that commit, then tags it vX.Y.Z and publishes. A tag pushed with the workflow's own token starts
+#   no second run, so this run does it all. A push whose version is already tagged does nothing.
+# - The owner pushing a tag (npm run release on their computer, or by hand): builds that tag, as before.
+# - Run workflow (Actions > Release), optionally with a commit on main: the same as a push to main.
 on:
   push:
+    branches: [main]
+    paths-ignore: ['.github/**']
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Commit on main to release (empty = main)'
+        required: false
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 0
+      - name: Pick the version
+        id: pick
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = tag ]; then
+            { echo "tag=$REF_NAME"; echo "push=false"; echo "go=true"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$(git rev-parse --short HEAD) is not on main"; exit 1; }
+          tag="v$(node -p "require('./package.json').version")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "$tag is already tagged: nothing to release."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          grep -qxF "## $tag" CHANGELOG.md || grep -qF "## $tag " CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $tag' section"; exit 1; }
+          { echo "tag=$tag"; echo "push=true"; echo "go=true"; } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.pick.outputs.go == 'true'
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run build
+      - if: steps.pick.outputs.go == 'true'
+        run: npm ci
+      - if: steps.pick.outputs.go == 'true'
+        run: npm run build
         env:
-          DASH_VERSION: ${{ github.ref_name }}
-      - run: npm test
+          DASH_VERSION: ${{ steps.pick.outputs.tag }}
+      - if: steps.pick.outputs.go == 'true'
+        run: npm test
       - name: Fingerprint
+        if: steps.pick.outputs.go == 'true'
         run: cd dist && sha256sum dash.js > dash.js.sha256 && cat dash.js.sha256
+      - name: Tag the commit
+        # Only after the build and tests pass, so a failed build leaves no tag behind.
+        if: steps.pick.outputs.go == 'true' && steps.pick.outputs.push == 'true'
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "refs/tags/$TAG"
       - name: Publish release
+        if: steps.pick.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pick.outputs.tag }}
         run: >-
-          gh release create "$GITHUB_REF_NAME" dist/dash.js dist/loader.js dist/dash.js.sha256
-          --title "$GITHUB_REF_NAME"
+          gh release create "$TAG" dist/dash.js dist/loader.js dist/dash.js.sha256
+          --title "$TAG"
           --notes "Fingerprint (SHA-256) of dash.js: $(cut -d' ' -f1 dist/dash.js.sha256)"
