@@ -1,0 +1,455 @@
+// The settings sheet: open, edit, save and reset the settings, the PIN, update, media and Sonarr/Radarr sections, as functions of the panel.
+import type { FamilyDashPanel } from '../panel';
+import { html, nothing, type TemplateResult } from 'lit';
+import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
+import { config, type DashConfig } from '../config';
+import { house } from '../discover';
+import { duration } from '../appliances';
+import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
+import {
+  ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode,
+  type KidsCfg, type ArtCfg, type ArtSource, effective, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
+} from '../settings';
+import {
+  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, arrCanWatch, arrCanDelete, isDeleteTag,
+  type ArrApp,
+} from '../arr';
+import { pinAdminWrite } from './kidsafe';
+import { icon, kidUser } from './shared';
+
+export const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
+
+export const SOURCE_SAYS: Record<ArtSource, string> = { auto: 'the Cleveland Museum of Art, the Art Institute of Chicago or The Met (the first that answers)', cma: 'the Cleveland Museum of Art', aic: 'the Art Institute of Chicago', met: 'The Met' };
+
+export function openSettings(host: FamilyDashPanel, e: Event) {
+  draftSettings(host);
+  host.setMsg = '';
+  host.artCustom = false;
+  host.setFind = '';
+  host.openSheet({ kind: 'settings' }, e);
+  if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) host.loadArrMeta(app);
+}
+
+/** What the sheet edits: the settings in force now, for the keys the sheet knows. */
+export function draftSettings(host: FamilyDashPanel) {
+  const h = host.hass!;
+  const H = house(h);
+  host.setDraft = {
+    night: { ...config.night }, lowBattery: config.lowBattery, fridgeDoorMinutes: config.fridgeDoorMinutes,
+    cooktopAlertMinutes: config.cooktopAlertMinutes, grownUpSeconds: config.grownUpSeconds,
+    calendars: H.calendars.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
+    people: (config.people ?? H.people.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
+    names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
+    kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS),
+  };
+}
+
+/** Saves one section: read the latest, replace the section, write the whole key (set_* replaces it). */
+export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stored>) {
+  const h = host.hass!;
+  const mode = host.settingsMode;
+  if (!host.setDraft || (mode !== 'house' && mode !== 'tablet')) return;
+  const patch: Stored = {};
+  for (const k of keys) (patch as Record<string, unknown>)[k] = host.setDraft[k];
+  const sys = mode === 'house';
+  if (!sys && patch.art) {
+    // The tablet keeps only what differs from the house, so later house changes (say, the picture fit) still reach it.
+    const house = { ...ART_DEFAULTS, ...(effective(host.panel?.config as Partial<DashConfig> | undefined, host.houseLayer, {}).art ?? {}) };
+    patch.art = { ...Object.fromEntries(Object.entries(patch.art).filter(([k, v]) => house[k as keyof ArtCfg] !== v)), diff: true };
+  }
+  if (!sys && patch.kids) {
+    const house = { ...KIDS_DEFAULTS, ...(effective(host.panel?.config as Partial<DashConfig> | undefined, host.houseLayer, {}).kids ?? {}) };
+    patch.kids = Object.fromEntries(Object.entries(patch.kids).filter(([k, v]) => house[k as keyof KidsCfg] !== v));
+  }
+  host.setMsgAt = keys[0];
+  try {
+    const got = await h.callWS<{ value?: unknown } | null>({ type: sys ? 'frontend/get_system_data' : 'frontend/get_user_data', key: SETTINGS_KEY });
+    const value = mergeSection(got?.value, patch, mode);
+    await h.callWS({ type: sys ? 'frontend/set_system_data' : 'frontend/set_user_data', key: SETTINGS_KEY, value });
+    if (sys) host.houseLayer = value; else host.tabletLayer = value;
+    host.applyEffective();
+    host.setMsg = sys ? 'Saved for every screen.' : 'Saved for this tablet login.';
+  } catch {
+    host.setMsg = 'Not saved: Home Assistant refused the change.';
+  }
+}
+
+/** Admins: clear the house layer. Tablet: drop its own layer and follow the house settings. */
+export async function resetSettings(host: FamilyDashPanel) {
+  const h = host.hass!;
+  const sys = host.settingsMode === 'house';
+  host.setMsgAt = '';
+  try {
+    await h.callWS({ type: sys ? 'frontend/set_system_data' : 'frontend/set_user_data', key: SETTINGS_KEY, value: null });
+    if (sys) host.houseLayer = {}; else host.tabletLayer = {};
+    host.applyEffective();
+    draftSettings(host);
+    host.setMsg = sys ? 'Back to the YAML settings.' : 'This tablet follows the house settings again.';
+  } catch { host.setMsg = 'Not reset: Home Assistant refused the change.'; }
+}
+
+// ---------- the ⚙ sheet ----------
+
+/** Admins only (house settings): PIN setup on the tablet, and a reset. The tablet carries these out. */
+export function settingsPins(host: FamilyDashPanel): TemplateResult {
+  const s = host.pinAdmin.setup;
+  const left = s && s.forMs > 0 ? Math.ceil((s.at + s.forMs - Date.now()) / 60_000) : 0;
+  return html`<h3 class="sh">PINs</h3>
+      <p class="muted small">The kid-safe tablet only takes new PINs while you allow it. ${left > 0 ? html`<b>Open now, about ${left} min left.</b>` : 'Closed.'}</p>
+      <div class="setrow pinadmin">
+        <button class="sbtn" @click=${() => pinAdminWrite(host, 'open')}>Allow PIN setup on the tablet for 10 min</button>
+        ${left > 0 ? html`<button class="sbtn" @click=${() => pinAdminWrite(host, 'close')}>Close PIN setup now</button>` : nothing}
+        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
+      </div>
+      ${host.setMsg && host.setMsgAt === 'pins' ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}`;
+}
+
+/** Admins only: which version runs, the newest signed one, and a check right now (the sensor polls every 6 hours). */
+export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
+  const h = host.hass!;
+  const sensor = h.states[config.updateSensor];
+  if (!sensor) return html`<h3 class="sh">Updates</h3><p class="muted small updhint">You have ${__DASH_VERSION__}. Signed updates aren’t set up (see DEPLOY).</p>`;
+  const up = host.availableUpdate;
+  const at = Date.parse(sensor.last_updated);
+  const checked = host.updCheck === 'done' ? 'checked just now' : Number.isFinite(at) ? `checked ${Date.now() - at < 60_000 ? 'just now' : `${duration(Math.round((Date.now() - at) / 60_000))} ago`}` : '';
+  const latest = /^v\d/.test(sensor.state) ? sensor.state : 'not known yet';
+  return html`<h3 class="sh">Updates</h3>
+      <p class="muted small updinfo">You have <b>${__DASH_VERSION__}</b> · newest signed: <b>${latest}</b>${checked ? html` · ${checked}` : nothing}</p>
+      <div class="setrow updrow">
+        ${host.updating ? html`<p class="setmsg" role="status">${host.updating}</p>`
+        : up ? html`<p class="setmsg upready" role="status">Update ${up} ready</p><hold-button label="Hold to update" @confirm=${() => host.applyUpdate(up)}></hold-button>`
+        : host.updCheck === 'done' ? html`<p class="setmsg" role="status">You’re up to date · checked just now</p>`
+        : host.updCheck === 'error' ? html`<p class="setmsg" role="status">Couldn’t check. Try again</p>` : nothing}
+        ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking'} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
+      </div>`;
+}
+
+/** Admins: where Sonarr and Radarr live (input_text helpers), and a Test per app. Keys stay in secrets.yaml. */
+export function settingsArr(host: FamilyDashPanel): TemplateResult {
+  const h = host.hass!;
+  const setup = arrSetup(h);
+  const cmd = arrInstallCmd(host);
+  if (setup.sonarr === 'missing' && setup.radarr === 'missing') {
+    return html`<h3 class="sh">Movies &amp; TV</h3>
+        <p class="muted small">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
+        <pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>`;
+  }
+  const row = (app: ArrApp) => {
+    if (setup[app] === 'missing') return nothing;
+    const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+    const saved = h.states[ARR_URL[app]]?.state ?? '';
+    const draft = host.arrUrlDraft[app] ?? saved;
+    const st = host.arrTest[app] ?? (setup[app] === 'ready' ? '' : 'Not set up');
+    return html`<div class="arrconn">
+        <div class="arrline">
+          <label class="fld arrlbl"><span>${name} address</span><input type="url" class=${`arrurl ${app}`} inputmode="url" maxlength="255" placeholder=${app === 'sonarr' ? 'http://nas.local:8989' : 'http://nas.local:7878'}
+            .value=${draft} @input=${(e: Event) => { host.arrUrlDraft = { ...host.arrUrlDraft, [app]: (e.target as HTMLInputElement).value }; }}></label>
+          <button class="sbtn arrsave" ?disabled=${draft === saved} @click=${() => saveArrUrl(host, app, draft)}>Save</button>
+          <button class="sbtn arrtest" ?disabled=${!arrUrl(saved) || st === 'Testing…'} @click=${() => testArr(host, app)}>Test</button>
+        </div>
+        ${st ? html`<span class=${`arrst ${/✓/.test(st) ? 'ok' : st !== 'Testing…' ? 'bad' : ''}`} role="status">${st}</span>` : html`<span class="arrst" role="status"></span>`}
+        ${h.states[ARR_INSECURE[app]]
+        ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
+              @change=${(e: Event) => setArrInsecure(host, app, (e.target as HTMLInputElement).checked)}><span>Accept self-signed certificate</span></label>`
+        : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}
+      </div>`;
+  };
+  const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a)));
+  return html`<h3 class="sh">Movies &amp; TV</h3>
+      ${row('sonarr')}${row('radarr')}
+      <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>
+      ${old ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}`;
+}
+
+/** The one-time (and after-a-change) TV & Movies installer line, for this release. */
+export function arrInstallCmd(host: FamilyDashPanel): string {
+  const tag = __DASH_VERSION__.replace(/-dev$/, '');
+  return `curl -fsSL https://raw.githubusercontent.com/${__DASH_REPO__}/${tag}/install.sh | bash -s -- --arr ${__DASH_REPO__} ${__DASH_PUBKEY__} ${tag}`;
+}
+
+/** Movies & TV for kids (house or this tablet), then HD / 4K and library folders (admins). */
+export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored) => void, ro: boolean, mode: EditMode, save: (keys: Array<keyof Stored>) => TemplateResult | typeof nothing): TemplateResult | typeof nothing {
+  const h = host.hass!;
+  const setup = arrSetup(h);
+  const apps = (['sonarr', 'radarr'] as ArrApp[]).filter((a) => setup[a] !== 'missing');
+  if (!apps.length) return nothing;
+  const kids: KidsCfg = { ...KIDS_DEFAULTS, ...d.kids };
+  const arr: ArrCfg = d.arr ?? ARR_DEFAULTS;
+  const chk = (e: Event) => (e.target as HTMLInputElement).checked;
+  const admin = mode === 'house';
+  const addApps = apps.filter((a) => arrCanAdd(h, a));
+  const pick = (app: ArrApp, k: 'sd' | 'hd' | 'uhd' | 'root', v: string) => {
+    const cur = { ...arr[app] };
+    if (k === 'root') { if (v) cur.root = v; else delete cur.root; } else { const n = Number(v); if (n > 0) cur[k] = n; else delete cur[k]; }
+    upd({ arr: { ...arr, [app]: cur } });
+  };
+  const setFolder = (app: ArrApp, person: string, v: string) => {
+    if (!person) { pick(app, 'root', v); return; }
+    const folders = { ...arr[app].folders };
+    if (v) folders[person] = v; else delete folders[person];
+    upd({ arr: { ...arr, [app]: { ...arr[app], folders } } });
+  };
+  const setTag = (app: ArrApp, id: number, v: string, mode?: TagMode) => {
+    const tags = { ...arr[app].tags };
+    const k = String(id);
+    if (v.trim()) tags[k] = { name: v.trim().slice(0, 30), mode: mode ?? tags[k]?.mode ?? 'optional' }; else delete tags[k];
+    upd({ arr: { ...arr, [app]: { ...arr[app], tags } } });
+  };
+  // Its own block, so an older --arr package (no Quality table) still has the switch (P3). One Save for `arr`: the last one on the page.
+  const previews = admin && apps.includes('radarr') ? html`<h4 class="sub">Movie previews</h4>
+      <label class="fld chk"><input class="arrpreview" type="checkbox" .checked=${arr.preview !== false} @change=${(e: Event) => upd({ arr: { ...arr, preview: chk(e) } })}><span>Movie previews (trailers from YouTube)</span></label>
+      <p class="muted small">Adds a Preview button to a movie’s page. The tablet then asks YouTube for the trailer and sends it the trailer’s id and this dashboard’s address. Turn it off to stop that.</p>` : nothing;
+  const TIERS: Array<[QualityTier, 'sd' | 'hd' | 'uhd', string]> = [['4k', 'uhd', '4K'], ['hd', 'hd', 'HD'], ['sd', 'sd', 'SD']];
+  return html`${h.user?.is_admin ? nothing : html`<h3 class="sh">Movies &amp; TV</h3>`}
+      <h4 class="sub">What kids can do</h4>
+      <div class="setgrid">
+        <label class="fld"><span>Kids can add or preview up to</span><select class="kidlimit" ?disabled=${ro} @change=${(e: Event) => upd({ kids: { ...kids, limit: Number((e.target as HTMLSelectElement).value) } })}>
+          ${LIMITS.map((l, i) => html`<option value=${i} ?selected=${kids.limit === i}>${l}</option>`)}</select></label>
+        <label class="fld chk"><input class="kidfind" type="checkbox" ?disabled=${ro} .checked=${kids.find} @change=${(e: Event) => upd({ kids: { ...kids, find: chk(e) } })}><span>Kids can find missing</span></label>
+        <label class="fld chk"><input class="kidunrated" type="checkbox" ?disabled=${ro} .checked=${kids.unrated} @change=${(e: Event) => upd({ kids: { ...kids, unrated: chk(e) } })}><span>Kids can add or preview unrated</span></label>
+      </div>
+      <p class="muted small">Anything above the limit asks for a grown-up’s PIN. This is the dashboard’s rule; Home Assistant doesn’t enforce it.</p>
+      ${save(['kids'])}
+      ${admin && addApps.length ? html`<h4 class="sub">Quality</h4>
+        <p class="muted small">What SD, HD and 4K mean in each app. ✓ Default: what new shows and movies get. If an app doesn’t offer this tier, it uses the nearest one.</p>
+        <div class="tabwrap"><table class="foldtab qualtab">
+          <thead><tr><th scope="col">Shown as</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr profile (TV)' : 'Radarr profile (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
+          <tbody>${TIERS.map(([tier, k, label]) => {
+          const offered = tier === 'hd' || addApps.some((app) => arr[app][k]);
+          const isDef = (arr.quality ?? 'hd') === tier;
+          return html`<tr>
+            <th scope="row">${label}</th>
+            ${addApps.map((app) => {
+            const profiles = host.arrProfiles[app] ?? [];
+            const c = arr[app];
+            return html`<td><select class=${`arr${k} ${app}`} aria-label=${`${label}: ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} profile`} @change=${(e: Event) => pick(app, k, (e.target as HTMLSelectElement).value)}>
+                <option value="" ?selected=${!c[k]}>${k === 'hd' ? 'The first profile' : 'Not offered'}</option>
+                ${profiles.map((p) => html`<option value=${p.id} ?selected=${c[k] === p.id}>${p.name}</option>`)}</select></td>`;
+          })}
+            <td>${isDef
+            ? html`<button class=${`arrdefq q${tier} on`} aria-pressed="true" aria-label=${`${label} is the default`}>${icon(mdiCheck)}Default</button>`
+            : html`<button class=${`arrdefq q${tier}`} aria-pressed="false" aria-label=${`Make ${label} the default`} ?disabled=${!offered} @click=${() => upd({ arr: { ...arr, quality: tier } })}>Make default</button>`}</td>
+          </tr>`;
+        })}</tbody>
+        </table></div>
+        <h4 class="sub">Folders</h4>
+        <p class="muted small">Where each person’s additions go. Someone without a folder uses Family’s. Default: who’s picked when Add opens.</p>
+        <div class="tabwrap"><table class="foldtab">
+          <thead><tr><th scope="col">For</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder (TV)' : 'Radarr folder (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
+          <tbody>${host.whoList().map((r) => html`<tr>
+            <th scope="row"><span class="who1">${host.whoAv(r)}${r.name}</span></th>
+            ${addApps.map((app) => {
+            const roots = host.arrRoots[app] ?? [];
+            const c = arr[app];
+            const cur = r.key ? c.folders?.[r.key] ?? '' : c.root ?? '';
+            return html`<td><select class=${`arrfold ${app}`} data-person=${r.key || 'everyone'} aria-label=${`${r.name}: ${app === 'sonarr' ? 'Sonarr' : 'Radarr'} folder`}
+                @change=${(e: Event) => setFolder(app, r.key, (e.target as HTMLSelectElement).value)}>
+                <option value="" ?selected=${!cur}>${r.key ? 'Same as Family' : roots[0] ? `The first (${roots[0].path})` : 'The first'}</option>
+                ${roots.map((x) => html`<option value=${x.path} ?selected=${cur === x.path}>${x.path}</option>`)}</select></td>`;
+          })}
+            <td>${(arr.person ?? '') === r.key
+            ? html`<button class="arrdefp on" aria-pressed="true" aria-label=${`${r.name} is the default`}>${icon(mdiCheck)}Default</button>`
+            : html`<button class="arrdefp" aria-pressed="false" aria-label=${`Make ${r.name} the default`} @click=${() => upd({ arr: { ...arr, person: r.key || undefined } })}>Make default</button>`}</td>
+          </tr>`)}</tbody>
+        </table></div>
+        <h4 class="sub">Tags on Add</h4>
+        <p class="muted small">Name a tag to use it when adding (say “autostart” → “Auto Download”). Optional: a chip that starts off. Pre-selected: starts on. Always: no chip, always sent. Tags without a name stay hidden.</p>
+        ${addApps.map((app) => {
+        const tags = host.arrTags[app]?.filter((t) => !isDeleteTag(t)); // Delete's own tag can't be named, pre-selected or always
+        const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+        return html`<div class="tagnames"><b>${name}</b>
+            ${!tags ? html`<span class="muted small">${h.services?.rest_command?.[TAG_CMD[app]] ? 'Loading…' : 'Run the installer line again to use tags.'}</span>`
+            : !tags.length ? html`<span class="muted small">No tags in ${name}.</span>`
+            : tags.map((t) => {
+              const c = arr[app].tags?.[String(t.id)];
+              return html`<div class="tagrow"><label class="fld"><span><code>${t.label}</code></span><input type="text" class=${`arrtag ${app}`} data-tag=${t.id} maxlength="30" placeholder="Hidden"
+                  .value=${c?.name ?? ''} @change=${(e: Event) => setTag(app, t.id, (e.target as HTMLInputElement).value)}></label>
+                  <div class=${`seg tagmode ${app}`} data-tag=${t.id} role="group" aria-label=${`${t.label}: on Add`}>${TAG_MODES.map((m) => html`<button class=${`m-${m}`} ?disabled=${!c}
+                    aria-pressed=${(c?.mode ?? 'optional') === m && c ? 'true' : 'false'} @click=${() => c && setTag(app, t.id, c.name, m)}>${TAG_MODE_LABEL[m]}</button>`)}</div></div>`;
+            })}
+          </div>`;
+      })}
+        ${previews}${save(['arr'])}` : previews === nothing ? nothing : html`${previews}${save(['arr'])}`}`;
+}
+
+export async function saveArrUrl(host: FamilyDashPanel, app: ArrApp, raw: string) {
+  const u = raw.trim() === '' ? '' : arrUrl(raw);
+  if (u === null) { host.arrTest = { ...host.arrTest, [app]: 'Use http://host:port (or https), with an optional path' }; return; }
+  try {
+    await host.hass!.callService('input_text', 'set_value', { entity_id: ARR_URL[app], value: u });
+    host.arrUrlDraft = { ...host.arrUrlDraft, [app]: undefined };
+    host.arrTest = { ...host.arrTest, [app]: u ? 'Saved. Testing…' : 'Not set up' };
+    if (u) window.setTimeout(() => testArr(host, app), 600); // let the new address reach HA's state first
+    host.arrLibAt = 0;
+  } catch { host.arrTest = { ...host.arrTest, [app]: 'Couldn’t save' }; }
+}
+
+export async function setArrInsecure(host: FamilyDashPanel, app: ArrApp, on: boolean) {
+  try {
+    await host.hass!.callService('input_boolean', on ? 'turn_on' : 'turn_off', { entity_id: ARR_INSECURE[app] });
+    host.arrLibAt = 0;
+    window.setTimeout(() => testArr(host, app), 600); // let the switch reach HA's state first
+  } catch { host.arrTest = { ...host.arrTest, [app]: 'Couldn’t save' }; }
+}
+
+export async function testArr(host: FamilyDashPanel, app: ArrApp) {
+  host.arrTest = { ...host.arrTest, [app]: 'Testing…' };
+  const st = await arrStatus(host.hass!, app);
+  host.arrTest = { ...host.arrTest, [app]: st };
+}
+
+/** Ask Home Assistant to refresh the updater's sensor now; the call returns once it has. */
+export async function checkUpdate(host: FamilyDashPanel) {
+  host.updCheck = 'checking';
+  const ms = (window as any).__DASH_CHECK_MS__ ?? 30_000; // dev harness can shorten it
+  let t = 0;
+  try {
+    await Promise.race([
+      host.hass!.callService('homeassistant', 'update_entity', { entity_id: config.updateSensor }),
+      new Promise((_, no) => { t = window.setTimeout(() => no(new Error('timeout')), ms); }),
+    ]);
+    host.updCheck = 'done';
+  } catch { host.updCheck = 'error'; } finally { clearTimeout(t); }
+}
+
+export function sheetSettings(host: FamilyDashPanel): TemplateResult {
+  const h = host.hass!;
+  const d = host.setDraft;
+  if (!d) return html``;
+  const mode = host.settingsMode;
+  const ro = mode !== 'house' && mode !== 'tablet';
+  const upd = (patch: Stored) => { host.setDraft = { ...d, ...patch }; host.setMsg = ''; };
+  const num = (e: Event) => Number((e.target as HTMLInputElement).value);
+  const save = (keys: Array<keyof Stored>, label = 'Save') => ro ? nothing
+    : html`<div class="setsave">${host.setMsg && host.setMsgAt === keys[0] ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}<button class=${`sbtn save-${keys[0]}`} @click=${() => saveSettings(host, keys)}>${label}</button></div>`;
+  const hours = Array.from({ length: 24 }, (_, i) => i);
+  const hourSel = (v: number, set: (n: number) => void) => html`<select ?disabled=${ro} @change=${(e: Event) => set(num(e))}>
+      ${hours.map((n) => html`<option value=${n} ?selected=${n === v}>${String(n).padStart(2, '0')}:00</option>`)}</select>`;
+  const hex = (c?: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : '#888888');
+  const night = d.night!, art: ArtCfg = { ...ART_DEFAULTS, ...d.art };
+
+  const note = mode === 'house' ? (host.sysOk ? 'Changes apply to every screen at once.' : '')
+    : mode === 'tablet' ? 'Saved for this tablet login. Edit from your phone to apply everywhere.'
+    : kidUser(h) ? 'Only a grown-up with a settings PIN can change these here.'
+    : !host.sysOk ? 'This Home Assistant can’t store dashboard settings, so the YAML settings apply.'
+    : 'Ask an admin to change these.';
+
+  // Names and hiding: search any entity by id or name.
+  const q = host.setFind.trim().toLowerCase();
+  const found = q.length < 2 ? [] : Object.values(h.states)
+    .filter((e) => e.entity_id.includes(q) || String(e.attributes.friendly_name ?? '').toLowerCase().includes(q)).slice(0, 25);
+  const hidden = new Set(d.hide ?? []);
+
+  // People: order and colour (who is an adult stays in the YAML).
+  const ppl = d.people ?? [];
+  const move = (i: number, by: number) => {
+    const list = [...ppl];
+    const [x] = list.splice(i, 1);
+    list.splice(Math.max(0, Math.min(list.length, i + by)), 0, x);
+    upd({ people: list });
+  };
+
+  return html`<div class="setsheet ${ro ? 'ro' : ''}">
+      ${note ? html`<p class="pinhint">${note}</p>` : nothing}
+      ${host.setMsg && !host.setMsgAt ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}
+      ${h.user?.is_admin ? settingsUpdates(host) : nothing}
+
+      <h3 class="sh">Display</h3>
+      <div class="setgrid">
+        <label class="fld"><span>Night clock from</span>${hourSel(night.fromHour, (n) => upd({ night: { ...night, fromHour: n } }))}</label>
+        <label class="fld"><span>until</span>${hourSel(night.toHour, (n) => upd({ night: { ...night, toHour: n } }))}</label>
+        <label class="fld"><span>after idle <small>(min)</small></span><input type="number" min="1" max="120" ?disabled=${ro} .value=${String(night.idleMinutes)} @change=${(e: Event) => upd({ night: { ...night, idleMinutes: num(e) } })}></label>
+        <label class="fld"><span>Low battery below <small>(%)</small></span><input type="number" min="5" max="90" ?disabled=${ro} .value=${String(d.lowBattery)} @change=${(e: Event) => upd({ lowBattery: num(e) })}></label>
+        ${mode === 'house' || (ro && !kidUser(h)) ? html`<label class="fld"><span>Adult mode lasts <small>(min idle)</small></span><input type="number" min="1" max="30" ?disabled=${ro} .value=${String(Math.round((d.grownUpSeconds ?? 120) / 60))} @change=${(e: Event) => upd({ grownUpSeconds: num(e) * 60 })}></label>` : nothing}
+      </div>
+      ${save(mode === 'house' ? ['night', 'lowBattery', 'grownUpSeconds'] : ['night', 'lowBattery'])}
+
+      <h3 class="sh">Art mode</h3>
+      <p class="muted small">Full-screen public-domain paintings after a while without a touch, outside night hours. Images come from ${SOURCE_SAYS[art.source]}; only the style below is sent.</p>
+      <div class="setgrid">
+        <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.enabled} @change=${(e: Event) => upd({ art: { ...art, enabled: (e.target as HTMLInputElement).checked } })}><span>Art mode on</span></label>
+        <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.allScreens} @change=${(e: Event) => upd({ art: { ...art, allScreens: (e.target as HTMLInputElement).checked } })}><span>On every screen <small>(not only the tablet)</small></span></label>
+        <label class="fld"><span>After idle <small>(min)</small></span><input type="number" min="1" max="240" ?disabled=${ro} .value=${String(art.idleMinutes)} @change=${(e: Event) => upd({ art: { ...art, idleMinutes: num(e) } })}></label>
+        <label class="fld"><span>New painting</span><select ?disabled=${ro} @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; upd({ art: { ...art, rate: v === 'hourly' || v === 'daily' || v === 'weekly' ? v : Number(v) } }); }}>
+          ${([['hourly', 'Every hour'], ['3', 'Every 3 hours'], ['6', 'Every 6 hours'], ['daily', 'Every day'], ['weekly', 'Every week']] as const).map(([v, l]) => html`<option value=${v} ?selected=${String(art.rate) === v}>${l}</option>`)}
+        </select></label>
+        <label class="fld"><span>Source</span><select ?disabled=${ro} @change=${(e: Event) => upd({ art: { ...art, source: (e.target as HTMLSelectElement).value as ArtSource } })}>
+          ${(Object.keys(SOURCE_NAME) as ArtSource[]).map((k) => html`<option value=${k} ?selected=${art.source === k}>${SOURCE_NAME[k]}</option>`)}</select></label>
+        ${(() => {
+        const style = normalizeStyle(art.style);
+        const custom = isCustom(style) || host.artCustom;
+        return html`<label class="fld"><span>Style</span><select class="artstyle" ?disabled=${ro} @change=${(e: Event) => {
+          const v = (e.target as HTMLSelectElement).value;
+          host.artCustom = v === 'custom';
+          if (v !== 'custom') upd({ art: { ...art, style: v } });
+        }}>
+            ${STYLE_PRESETS.map((p) => html`<option value=${p.id} ?selected=${!custom && style === p.id}>${p.label}</option>`)}
+            <option value=${SURPRISE} ?selected=${!custom && style === SURPRISE}>Surprise me (changes each time)</option>
+            <option value="custom" ?selected=${custom}>Custom…</option></select></label>
+          ${custom ? html`<label class="fld"><span>Your own words <small>(sent to the museum)</small></span><input class="artcustom" type="text" maxlength="40" ?disabled=${ro}
+            placeholder="e.g. lighthouses" .value=${customText(style)} @change=${(e: Event) => { const t = (e.target as HTMLInputElement).value.trim(); if (t) upd({ art: { ...art, style: normalizeStyle(customStyle(t)) } }); }}></label>` : nothing}`;
+      })()}
+        <label class="fld"><span>Picture</span><select class="artfit" ?disabled=${ro} @change=${(e: Event) => upd({ art: { ...art, fit: (e.target as HTMLSelectElement).value === 'cover' ? 'cover' : 'contain' } })}>
+          <option value="contain" ?selected=${(art.fit ?? 'contain') === 'contain'}>Show the whole picture</option>
+          <option value="cover" ?selected=${art.fit === 'cover'}>Fill the screen (may crop)</option></select></label>
+        <label class="fld chk"><input type="checkbox" ?disabled=${ro} .checked=${art.clock} @change=${(e: Event) => upd({ art: { ...art, clock: (e.target as HTMLInputElement).checked } })}><span>Small clock in the corner</span></label>
+        <label class="fld chk"><input class="artdetails" type="checkbox" ?disabled=${ro} .checked=${art.details} @change=${(e: Event) => upd({ art: { ...art, details: (e.target as HTMLInputElement).checked } })}><span>Show art details <small>(title, artist, museum)</small></span></label>
+      </div>
+      ${save(['art'])}
+
+      <h3 class="sh">Calendars</h3>
+      <div class="setlist">
+        ${(d.calendars ?? []).map((c, i) => {
+        const set = (patch: Partial<typeof c>) => { const list = [...d.calendars!]; list[i] = { ...c, ...patch }; upd({ calendars: list }); };
+        return html`<div class="setrow">
+            <input type="color" aria-label=${`Colour of ${c.label ?? c.entity}`} ?disabled=${ro} .value=${hex(c.color)} @change=${(e: Event) => set({ color: (e.target as HTMLInputElement).value })}>
+            <input type="text" aria-label=${`Label of ${c.entity}`} maxlength="40" ?disabled=${ro} .value=${c.label ?? ''} placeholder=${c.entity} @change=${(e: Event) => set({ label: (e.target as HTMLInputElement).value || undefined })}>
+            <label class="chk"><input type="checkbox" ?disabled=${ro} .checked=${!!c.chore} @change=${(e: Event) => set({ chore: (e.target as HTMLInputElement).checked })}>Chore</label>
+          </div>`;
+      })}
+      </div>
+      ${save(['calendars'])}
+
+      ${h.user?.is_admin ? settingsArr(host) : nothing}
+      ${settingsMedia(host, d, upd, ro, mode, save)}
+
+      <h3 class="sh">People</h3>
+      <div class="setlist">
+        ${ppl.map((p, i) => html`<div class="setrow">
+          <input type="color" aria-label=${`Colour of ${p.name ?? p.entity}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
+          <span class="pname">${p.name ?? h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity}</span>
+          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
+          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
+        </div>`)}
+      </div>
+      <p class="muted small">Who can unlock adult mode, and who is kid-safe, stay in the YAML.</p>
+      ${save(['people'])}
+
+      <h3 class="sh">Names and hiding</h3>
+      <label class="fld"><span>Find a device or room</span><input type="text" .value=${host.setFind} placeholder="porch, light.kitchen…" @input=${(e: Event) => { host.setFind = (e.target as HTMLInputElement).value; }}></label>
+      <div class="setlist">
+        ${found.map((e) => {
+        const id = e.entity_id;
+        return html`<div class="setrow">
+            <input type="text" aria-label=${`Name for ${id}`} maxlength="60" ?disabled=${ro} .value=${d.names?.[id] ?? ''} placeholder=${String(e.attributes.friendly_name ?? id)}
+              @change=${(ev: Event) => { const v = (ev.target as HTMLInputElement).value.trim(); const names = { ...d.names }; if (v) names[id] = v; else delete names[id]; upd({ names }); }}>
+            <label class="chk"><input type="checkbox" ?disabled=${ro} .checked=${hidden.has(id)} @change=${(ev: Event) => { const on = (ev.target as HTMLInputElement).checked; upd({ hide: on ? [...(d.hide ?? []), id] : (d.hide ?? []).filter((x) => x !== id) }); }}>Hide</label>
+          </div>`;
+      })}
+        ${q.length >= 2 && !found.length ? html`<p class="muted small">Nothing matches.</p>` : nothing}
+      </div>
+      ${save(['names', 'hide'])}
+
+      <h3 class="sh">Appliances</h3>
+      <div class="setgrid">
+        <label class="fld"><span>Fridge door alert after <small>(min)</small></span><input type="number" min="1" max="60" ?disabled=${ro} .value=${String(d.fridgeDoorMinutes)} @change=${(e: Event) => upd({ fridgeDoorMinutes: num(e) })}></label>
+        <label class="fld"><span>Oven or cooktop alert after <small>(min)</small></span><input type="number" min="10" max="600" ?disabled=${ro} .value=${String(d.cooktopAlertMinutes)} @change=${(e: Event) => upd({ cooktopAlertMinutes: num(e) })}></label>
+      </div>
+      ${save(['fridgeDoorMinutes', 'cooktopAlertMinutes'])}
+
+      ${mode === 'house' ? settingsPins(host) : nothing}
+      ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small">Clears everything saved here; the YAML settings apply again.</p>
+        <hold-button label="Hold to reset" duration="2000" @confirm=${() => resetSettings(host)}></hold-button>`
+    : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" @click=${() => resetSettings(host)}>Use house settings</button></div>` : nothing}
+    </div>`;
+}

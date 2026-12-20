@@ -1,4 +1,5 @@
 import { css } from 'lit';
+import { settingsStyles } from './screens/settings.css';
 import { calendarStyles } from './screens/calendar.css';
 import { adultBarStyles, pinPadStyles } from './screens/kidsafe.css';
 
@@ -585,53 +586,6 @@ const mediaTailStyles = css`
 const version = css`
   /* Version, quietly, bottom right */
   .ver { position: fixed; right: 10px; bottom: 6px; z-index: 4; font-size: 11px; color: var(--muted); opacity: .4; pointer-events: none; font-variant-numeric: tabular-nums; }
-
-`;
-
-const settingsStyles = css`
-  /* Settings sheet */
-  .setsheet { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
-  .setsheet .sh { margin-top: 14px; }
-  .setsheet .small { font-size: 14px; margin: 0; }
-  .setgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-items: end; }
-  .setsheet .fld input[type='number'], .setsheet .fld select, .setrow input[type='text'], .setsheet .fld input.arrurl {
-    min-height: 48px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500; width: 100%; box-sizing: border-box;
-  }
-  .setsheet .fld input[type='text'] { min-height: 48px; font-size: 16px; }
-  .setsheet .chk, .setrow .chk { flex-direction: row; align-items: center; gap: 10px; min-height: 48px; color: var(--ink); font-weight: 500; }
-  .setsheet input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
-  .setlist { display: flex; flex-direction: column; gap: 8px; }
-  .setrow { display: flex; align-items: center; gap: 10px; }
-  .updrow { flex-wrap: wrap; min-height: 56px; }
-  .updrow .sbtn, .updrow hold-button { min-height: 56px; }
-  .updrow .setmsg { flex: 1 1 auto; margin: 0; }
-  .setrow input[type='text'] { flex: 1; min-width: 0; }
-  .setrow input[type='color'] { width: 48px; height: 48px; border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
-  .setrow .pname { flex: 1; font-weight: 600; }
-  .iconbtn { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--well); color: var(--ink); }
-  .iconbtn:disabled { opacity: .35; }
-  .setsave { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
-  .sbtn { min-height: 48px; padding: 0 22px; border-radius: 12px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; }
-  .setmsg { font-weight: 600; color: var(--glow-ink); background: var(--glow); padding: 10px 14px; border-radius: 12px; margin: 0; }
-  .setsheet.ro input, .setsheet.ro select { opacity: .7; }
-  .setlink { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); border-radius: var(--r-ctl); background: var(--well); color: var(--muted); font: inherit; font-weight: 600; margin-top: var(--s4); width: 100%; }
-  .calfixed { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; color: var(--ink); font-size: 16px; font-weight: 500; }
-  .calfixed i { width: 12px; height: 12px; border-radius: 50%; }
-  /* Save stays in reach while the form scrolls (the modal body pads 24px below) */
-  .formfoot { position: sticky; bottom: -24px; margin-bottom: -24px; padding: 10px 0 24px; background: var(--card); display: flex; flex-direction: column; gap: 10px; }
-  .formfoot .save { width: 100%; }
-  .editbtn { display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 0 20px; margin-top: 14px; border-radius: var(--r-ctl);
-    background: var(--well); color: var(--ink); font-weight: 600; font-size: 16px; }
-  .editbtn svg { width: 22px; height: 22px; fill: currentColor; }
-  .fld input, .fld textarea { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
-  .fld input:focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
-  .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
-  .fld.chk { flex-direction: row; align-items: center; gap: 12px; min-height: var(--tap); color: var(--ink); font-size: 16px; cursor: pointer; }
-  .fld.chk input { width: 24px; height: 24px; accent-color: var(--lamp); }
-  .ferr { color: var(--alert); font-weight: 600; }
-  .save { min-height: var(--tap); border-radius: var(--r-ctl); background: var(--ink); color: var(--bg); font-weight: 600; font-size: 16px; }
-  .save:disabled { opacity: .5; cursor: default; }
-  hold-button.del { display: flex; margin-top: 18px; }
 
 `;
 
