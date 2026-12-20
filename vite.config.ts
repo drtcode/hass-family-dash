@@ -30,6 +30,9 @@ function minifyChunk(): Plugin {
   };
 }
 
+const DEV_PORT = 5173; // server.port and the Host check below both read this, so a port change cannot 403 every fixture
+const HOSTS = [`127.0.0.1:${DEV_PORT}`, `localhost:${DEV_PORT}`];
+
 /**
  * Dev server only (apply: 'serve', so the build never sees it): answers /fixtures/* for src/dev/harness.ts and
  * test:ui. The set is chosen per directory, never per file: fixtures/ (the house snapshot, git-ignored) when it has
@@ -38,7 +41,7 @@ function minifyChunk(): Plugin {
  * from in `x-dash-fixtures`, and scripts/interact.mjs reads that once.
  * It registers its middleware directly in configureServer (not in a returned function), so it runs before Vite
  * serves the project root's files; otherwise fixtures/ would always win. That also puts it ahead of Vite's own Host check
- * (DNS rebinding, since 6.0.9), so it makes the same check itself: any Host but 127.0.0.1:5173 or localhost:5173 gets a 403.
+ * (DNS rebinding, since 6.0.9), so it makes the same check itself: any Host but 127.0.0.1 or localhost on DEV_PORT gets a 403.
  */
 function fixtureSet(): Plugin {
   const choose = (): 'house' | 'sample' => {
@@ -55,7 +58,7 @@ function fixtureSet(): Plugin {
       const first = choose(); // a bad DASH_FIXTURES stops the dev server here, with the message above
       server.httpServer?.once('listening', () => console.log(`  fixtures: ${first === 'house' ? 'fixtures/ (house snapshot)' : 'fixtures.sample/ (made-up house)'}`));
       server.middlewares.use('/fixtures/', (req, res) => {
-        if (!['127.0.0.1:5173', 'localhost:5173'].includes(req.headers.host ?? '')) { res.statusCode = 403; res.setHeader('content-length', '0'); res.end(); return; }
+        if (!HOSTS.includes(req.headers.host ?? '')) { res.statusCode = 403; res.setHeader('content-length', '0'); res.end(); return; }
         const set = choose();
         const name = basename((req.url ?? '').split('?')[0]);
         const file = join(set === 'house' ? 'fixtures' : 'fixtures.sample', name);
@@ -84,6 +87,6 @@ export default defineConfig({
     // Screens read this first line to notice a newer install (src/freshness.ts).
     rollupOptions: { output: { banner: `/*! family-dash ${version} */` } },
   },
-  // cors: false stops other websites reading this server's files (Vite 6.0.7 sends Access-Control-Allow-Origin: * otherwise).
-  server: { host: '127.0.0.1', port: 5173, strictPort: true, cors: false },
+  // cors: false: no other origin may read this server's files, not even another local dev server (Vite allows loopback origins by default).
+  server: { host: '127.0.0.1', port: DEV_PORT, strictPort: true, cors: false },
 });
