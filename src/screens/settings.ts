@@ -15,6 +15,7 @@ import {
   type ArrApp,
 } from '../arr';
 import { pinAdminWrite } from './kidsafe';
+import { loadArrMeta, whoAv } from './media-arr';
 import { icon, kidUser } from './shared';
 
 export const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
@@ -27,7 +28,7 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   host.artCustom = false;
   host.setFind = '';
   host.openSheet({ kind: 'settings' }, e);
-  if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) host.loadArrMeta(app);
+  if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
 }
 
 /** What the sheet edits: the settings in force now, for the keys the sheet knows. */
@@ -237,7 +238,7 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
         <div class="tabwrap"><table class="foldtab">
           <thead><tr><th scope="col">For</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder (TV)' : 'Radarr folder (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
           <tbody>${host.whoList().map((r) => html`<tr>
-            <th scope="row"><span class="who1">${host.whoAv(r)}${r.name}</span></th>
+            <th scope="row"><span class="who1">${whoAv(host, r)}${r.name}</span></th>
             ${addApps.map((app) => {
             const roots = host.arrRoots[app] ?? [];
             const c = arr[app];

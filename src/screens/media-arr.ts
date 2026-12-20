@@ -1,0 +1,431 @@
+// Sonarr and Radarr from the media screen: loading and health, search, delete, the Add sheet, quality and the Add popover, as functions of the panel.
+import type { FamilyDashPanel } from '../panel';
+import { html, nothing, type TemplateResult } from 'lit';
+import { mdiHomeOutline, mdiLockOutline, mdiCheck, mdiMagnify } from '@mdi/js';
+import { config } from '../config';
+import { people } from '../model';
+import {
+  ArrError, addedSince, listOf, nextHealth, folderFor, namedTags, personKey, TAG_CMD, type Tag, ADD_CMDS, addData, addDefaults,
+  addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, MONITORS, profileFor, WHENS, chipTags, defaultTier, QUALITY_LABEL,
+  tagsToSend, tiersFor, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
+  arrTabs, movieMissing, movieVMs, records, seriesVMs, DEL_CMDS, deleteTagId, deletedIds, hideDeleted, newDeleteTag,
+  visibleFound, type ArrApp, type ArrTab, type Episode, type Movie, type Profile, type Series, type ShowVM,
+} from '../arr';
+import { openPad } from './kidsafe';
+import { icon, posterImg } from './shared';
+
+// ---------- TV & Movies (Sonarr, Radarr) ----------
+
+/** Only while Media is open and the screen is awake: the library on open and every 5 min, the queue every 15 s. */
+export function arrTick(host: FamilyDashPanel, open = false) {
+  const h = host.hass;
+  if (!h || host.sleeping || host.artOn) return;
+  const t = arrTabs(h);
+  if (!t.tv && !t.mv) return;
+  const now = Date.now();
+  if (host.view !== 'media') {
+    // Elsewhere: a light status check, so an outage shows on Now (more often while one is down, to see it come back).
+    const down = Object.values(host.arrHealth).some((x) => x?.fails);
+    const pingMs = (window as any).__DASH_ARR_PING_MS__ ?? (down ? 2 : 5) * 60_000;
+    if (now - host.arrPingAt > pingMs) { host.arrPingAt = now; host.pingArr(); }
+    return;
+  }
+  const libMs = (window as any).__DASH_ARR_LIB_MS__ ?? 5 * 60_000; // dev harness can shorten these
+  const qMs = (window as any).__DASH_ARR_Q_MS__ ?? 15_000;
+  if (open || now - host.arrLibAt > libMs) { host.arrLibAt = host.arrQAt = now; host.loadArr(true); }
+  else if (now - host.arrQAt > qMs) { host.arrQAt = now; host.loadArr(false); }
+}
+
+export async function pingArr(host: FamilyDashPanel) {
+  const h = host.hass!;
+  const t = arrTabs(h);
+  const apps = ([t.tv && 'sonarr', t.mv && 'radarr'].filter(Boolean)) as ArrApp[];
+  const res = await Promise.all(apps.map((app) => arrCall(h, app === 'sonarr' ? ARR.sStatus : ARR.mStatus).then(() => '', (e) => arrMessage(app, e))));
+  const now = Date.now();
+  const next = { ...host.arrHealth };
+  apps.forEach((app, i) => { next[app] = nextHealth(next[app], res[i], now); });
+  host.arrHealth = next;
+}
+
+/** After an add or a quality change: the library now, and again at 3 s and 10 s (Sonarr/Radarr fill in the new item, its missing list and queue a moment later). */
+export function arrReloadSoon(host: FamilyDashPanel) {
+  host.arrReloadTimers.forEach((t) => clearTimeout(t));
+  host.loadArr(true);
+  host.arrReloadTimers = [3000, 10000].map((ms) => window.setTimeout(() => { if (host.isConnected) host.loadArr(true); }, ms));
+}
+
+/** The Refresh button: the library and queue again now, and the profiles, folders and tags on the next use. */
+export async function arrRefresh(host: FamilyDashPanel) {
+  host.arrRefreshing = true;
+  host.arrProfiles = {}; host.arrRoots = {}; host.arrTags = {};
+  try { await Promise.all([host.loadArr(true), new Promise((r) => setTimeout(r, 600))]); } finally { host.arrRefreshing = false; }
+}
+
+export async function loadArr(host: FamilyDashPanel, lib: boolean) {
+  const h = host.hass!;
+  const t = arrTabs(h);
+  const next = { ...host.arr };
+  let err = '';
+  const errs: Partial<Record<ArrApp, string>> = {};
+  // What this load fetched, before the hidden titles come out: Delete reads the tags from it
+  const fresh: { series?: Series[]; movies?: Movie[] } = {};
+  const hiddenAtStart = host.arrHidden; // Delete may add to arrHidden while the lists load
+  const freshTags: Partial<Record<ArrApp, Tag[]>> = {};
+  const get = async (app: ArrApp, cmd: (typeof ARR)[keyof typeof ARR], key: 'series' | 'missing' | 'sQueue' | 'movies' | 'mQueue') => {
+    try {
+      const list = listOf(await arrCall(h, cmd));
+      if (!list) throw new ArrError('unexpected');
+      (next as any)[key] = list;
+      if (key === 'series') fresh.series = list as Series[]; else if (key === 'movies') fresh.movies = list as Movie[];
+    } catch (e) { errs[app] ||= arrMessage(app, e); err ||= errs[app]!; }
+  };
+  // The app's tag list, each library load (not the copy loadArrMeta keeps for a session): a failure leaves the last good list in arrTags
+  // and freshTags empty, so nothing is hidden or unhidden on a guess.
+  const getTags = async (app: ArrApp) => {
+    if (!lib || !(TAG_CMD[app] in (h.services?.rest_command ?? {}))) return; // a package without the tag list: nothing to read
+    try {
+      const l = listOf<Tag>(await arrCall(h, TAG_CMD[app]));
+      if (!l) throw new ArrError('unexpected');
+      freshTags[app] = l.filter((x) => Number.isInteger(x?.id) && typeof x?.label === 'string');
+      host.arrTags = { ...host.arrTags, [app]: freshTags[app] };
+    } catch { /* the last good tag list stays, and so do the hidden titles */ }
+  };
+  await Promise.all([
+    ...(t.tv ? [lib && get('sonarr', ARR.series, 'series'), lib && get('sonarr', ARR.sMissing, 'missing'), get('sonarr', ARR.sQueue, 'sQueue'), getTags('sonarr')] : []),
+    ...(t.mv ? [lib && get('radarr', ARR.movies, 'movies'), get('radarr', ARR.mQueue, 'mQueue'), getTags('radarr')] : []),
+  ]);
+  next.err = err;
+  // Lists fetched before a Delete finished can lack its tag: keep the ids Delete added since this load began
+  const hidden = {
+    tv: addedSince(deletedIds(fresh.series, t.tv ? deleteTagId(freshTags.sonarr) : undefined, host.arrHidden.tv), hiddenAtStart.tv, host.arrHidden.tv),
+    mv: addedSince(deletedIds(fresh.movies, t.mv ? deleteTagId(freshTags.radarr) : undefined, host.arrHidden.mv), hiddenAtStart.mv, host.arrHidden.mv),
+  };
+  host.arrHidden = hidden;
+  host.arr = hideDeleted(next, hidden);
+  const now = Date.now();
+  const health = { ...host.arrHealth };
+  if (t.tv) health.sonarr = nextHealth(health.sonarr, errs.sonarr ?? '', now);
+  if (t.mv) health.radarr = nextHealth(health.radarr, errs.radarr ?? '', now);
+  host.arrHealth = health;
+}
+
+export function arrVMs(host: FamilyDashPanel, tab: ArrTab): ShowVM[] {
+  const a = host.arr;
+  return tab === 'tv' ? seriesVMs(a.series ?? [], a.missing ?? [], a.sQueue ?? [], host.hass!.config.time_zone) : movieVMs(a.movies ?? [], a.mQueue ?? []);
+}
+
+export function arrMissing(host: FamilyDashPanel): { total: number; titles: number } {
+  const a = host.arr;
+  const tvIds = new Set((a.missing ?? []).map((m) => m.seriesId));
+  const mv = (a.movies ?? []).filter(movieMissing).length;
+  return { total: (a.missing ?? []).length + mv, titles: tvIds.size + mv };
+}
+
+/** Find all missing: both apps' own "search missing"; the queue is read again after ~10 s. */
+export async function arrSearchAll(host: FamilyDashPanel) {
+  const h = host.hass!;
+  const t = arrTabs(h);
+  host.arrAll = 'searching';
+  try {
+    await Promise.all([
+      t.tv && (host.arr.missing ?? []).length ? arrCall(h, ARR.sSearchMissing) : null,
+      t.mv && (host.arr.movies ?? []).some(movieMissing) ? arrCall(h, ARR.mSearchMissing) : null,
+    ]);
+  } catch (e) { host.error = arrMessage(t.tv ? 'sonarr' : 'radarr', e); host.arrAll = 'idle'; return; }
+  window.setTimeout(() => host.loadArr(false), (window as any).__DASH_ARR_WAIT_MS__ ?? 10_000);
+  window.setTimeout(() => { host.arrAll = 'idle'; }, (window as any).__DASH_ARR_ALL_MS__ ?? 60_000);
+}
+
+export function openShow(host: FamilyDashPanel, vm: ShowVM, e: Event) {
+  host.openSheet({ kind: 'show', tab: vm.kind, id: vm.id }, e);
+  const key = `${vm.kind}${vm.id}`;
+  host.arrShow = { key, state: 'idle' };
+  const h = host.hass!;
+  const app: ArrApp = vm.kind === 'tv' ? 'sonarr' : 'radarr';
+  loadArrMeta(host, app); // profiles (quality), folders (whose it is), tags
+  if (vm.kind === 'tv') {
+    arrCall<Episode[]>(h, ARR.episodes, { series_id: vm.id })
+      .then((eps) => { if (host.arrShow?.key === key) host.arrShow = { ...host.arrShow, eps: records<Episode>(eps) }; })
+      .catch((err) => { if (host.arrShow?.key === key) host.arrShow = { ...host.arrShow, err: arrMessage('sonarr', err) }; });
+  }
+}
+
+/** Find this show's missing episodes (or this movie); then look at the queue again. */
+export async function arrSearchShow(host: FamilyDashPanel, vm: ShowVM, missingIds: number[]) {
+  const h = host.hass!;
+  const key = `${vm.kind}${vm.id}`;
+  const inQueue = () => (vm.kind === 'tv' ? host.arr.sQueue ?? [] : host.arr.mQueue ?? []).filter((q) => (vm.kind === 'tv' ? q.seriesId : q.movieId) === vm.id).length;
+  const before = inQueue();
+  host.arrShow = { ...(host.arrShow ?? { key }), key, state: 'searching' };
+  try {
+    if (vm.kind === 'tv') await arrCall(h, ARR.episodeSearch, { episode_ids: missingIds });
+    else await arrCall(h, ARR.movieSearch, { movie_id: vm.id });
+  } catch (e) {
+    if (host.arrShow?.key === key) host.arrShow = { ...host.arrShow, state: 'idle', err: arrMessage(vm.kind === 'tv' ? 'sonarr' : 'radarr', e) };
+    return;
+  }
+  window.setTimeout(async () => {
+    await host.loadArr(false);
+    const found = inQueue() - before;
+    if (host.arrShow?.key === key) host.arrShow = { ...host.arrShow, state: found > 0 ? 'found' : 'still', found };
+  }, (window as any).__DASH_ARR_WAIT_MS__ ?? 10_000);
+}
+
+/**
+ * Delete: tag the show or movie "delete" and hide it. Nothing is ever deleted. The tag list is read fresh (a tag the PM removed
+ * must not send a stale id); a list that won't load stops here with nothing sent; no "delete" tag yet: make it, and check the answer.
+ */
+export async function arrDelete(host: FamilyDashPanel, vm: ShowVM) {
+  const h = host.hass!;
+  const app = appOf(vm.kind);
+  const key = `${vm.kind}${vm.id}`;
+  const here = () => host.arrShow?.key === key;
+  host.arrShow = { ...(here() ? host.arrShow! : { key, state: 'idle' as const }), del: 'busy', err: undefined };
+  try {
+    const list = listOf<Tag>(await arrCall(h, TAG_CMD[app]));
+    if (!list) throw new ArrError('unexpected');
+    const tags = list.filter((x) => Number.isInteger(x?.id) && typeof x?.label === 'string');
+    host.arrTags = { ...host.arrTags, [app]: tags };
+    let tagId = deleteTagId(tags);
+    if (tagId === undefined) throw new ArrError('unexpected'); // not reachable with a list in hand; never send on a guess
+    if (tagId === null) {
+      tagId = newDeleteTag(await arrCall(h, DEL_CMDS[app].make));
+      if (tagId === null) throw new ArrError(`${app === 'sonarr' ? 'Sonarr' : 'Radarr'} didn’t make the tag`);
+    }
+    await arrCall(h, DEL_CMDS[app].mark, vm.kind === 'tv' ? { series_id: vm.id, tag_id: tagId } : { movie_id: vm.id, tag_id: tagId });
+  } catch (e) {
+    if (here()) host.arrShow = { ...host.arrShow!, del: undefined, err: arrMessage(app, e) };
+    return;
+  }
+  host.arrHidden = { ...host.arrHidden, [vm.kind]: [...new Set([...host.arrHidden[vm.kind], vm.id])] };
+  host.arr = hideDeleted(host.arr, host.arrHidden);
+  host.closeSheet();
+  host.arrShow = null;
+  arrReloadSoon(host); // the truth from the app, in a moment
+}
+
+/** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */
+export function gate(host: FamilyDashPanel, locked: boolean, then: (pinned: boolean) => void, e?: Event) {
+  if (!locked || !host.kidSafe) { then(false); return; }
+  openPad(host, e);
+  host.padThen = then;
+}
+
+/** Quality profiles and library folders, once a session. */
+export async function loadArrMeta(host: FamilyDashPanel, app: ArrApp) {
+  const h = host.hass!;
+  const c = ADD_CMDS[app];
+  await Promise.all([
+    host.arrProfiles[app] ? null : arrCall(h, c.profiles).then((p) => { host.arrProfiles = { ...host.arrProfiles, [app]: records<Profile>(p) }; }).catch(() => {}),
+    host.arrRoots[app] || !arrCanAdd(h, app) ? null
+      : arrCall(h, c.roots).then((r) => { host.arrRoots = { ...host.arrRoots, [app]: records<RootFolder>(r).filter((x) => typeof x?.path === 'string') }; }).catch(() => {}),
+    host.arrTags[app] || !(TAG_CMD[app] in (h.services?.rest_command ?? {})) ? null
+      : arrCall(h, TAG_CMD[app]).then((t) => { host.arrTags = { ...host.arrTags, [app]: records<Tag>(t).filter((x) => Number.isInteger(x?.id) && typeof x?.label === 'string') }; }).catch(() => {}),
+  ]);
+}
+
+/** The Add sheet. Opened fresh (the Media button) it forgets the last picks; `resume` (back from the PIN pad) keeps them. */
+export function openArrAdd(host: FamilyDashPanel, tab: ArrTab, e?: Event, resume = false) {
+  if (host.arrFound?.tab !== tab) { host.arrFound = null; host.arrAddQ = ''; }
+  if (!resume) host.arrAddOpt = { monitor: 'firstSeason', when: 'released', quality: null, person: null, tags: {} };
+  host.arrPop = null;
+  host.openSheet({ kind: 'arradd', tab }, e);
+  loadArrMeta(host, appOf(tab));
+}
+
+export async function arrLookup(host: FamilyDashPanel, tab: ArrTab) {
+  const term = host.arrAddQ.trim().slice(0, 100);
+  if (!term) return;
+  closePop(host, false);
+  host.arrFound = { tab, list: host.arrFound?.tab === tab ? host.arrFound.list : null, busy: true, err: '' };
+  try {
+    const r = await arrCall(host.hass!, ADD_CMDS[appOf(tab)].lookup, { term });
+    host.arrFound = { tab, list: visibleFound(foundVMs(tab, records(r)), host.arrHidden[tab]), busy: false, err: '' };
+  } catch (e) { host.arrFound = { tab, list: null, busy: false, err: arrMessage(appOf(tab), e) }; }
+}
+
+/** The app's settings with HD's first-profile fallback filled in (to tell which tier an item is on). */
+export function arrCfgEff(host: FamilyDashPanel, app: ArrApp): ArrAppCfg | undefined {
+  const cfg = config.arr?.[app];
+  const first = host.arrProfiles[app]?.[0]?.id;
+  return cfg?.hd || !first ? cfg : { ...cfg, hd: first };
+}
+
+export async function arrAddOne(host: FamilyDashPanel, tab: ArrTab, f: FoundVM, opt: AddOpt) {
+  const h = host.hass!;
+  const app = appOf(tab);
+  host.arrAdded = { ...host.arrAdded, [f.key]: { state: 'adding' } };
+  await loadArrMeta(host, app);
+  const cfg = config.arr?.[app];
+  try {
+    const data = addData(tab, f, {
+      profile: profileFor(opt.quality, cfg, host.arrProfiles[app]),
+      root: folderFor(cfg, opt.person, host.arrRoots[app]),
+      monitor: opt.monitor, when: opt.when,
+      tags: tagsToSend(namedTags(cfg, host.arrTags[app]), opt.tags),
+    });
+    await arrCall(h, ADD_CMDS[app].add, data);
+    host.arrAdded = { ...host.arrAdded, [f.key]: { state: 'added' } };
+    arrReloadSoon(host);
+  } catch (e) {
+    const m = String((e as Error)?.message ?? '');
+    host.arrAdded = { ...host.arrAdded, [f.key]: { state: 'err', msg: /answered 400/.test(m) ? 'Couldn’t add it. It may already be there.' : arrMessage(app, e) } };
+  }
+}
+
+/** The show sheet's HD / 4K: change its quality profile (new downloads use it). */
+export async function arrSetQuality(host: FamilyDashPanel, vm: ShowVM, q: Quality) {
+  const app = appOf(vm.kind);
+  const cfg = config.arr?.[app];
+  const profile = tiersFor(cfg).includes(q) ? profileFor(q, cfg, host.arrProfiles[app]) : undefined;
+  const key = `${vm.kind}${vm.id}`;
+  if (!profile) return;
+  host.arrQual = { key, busy: true, msg: '' };
+  try {
+    await arrCall(host.hass!, ADD_CMDS[app].setProfile, vm.kind === 'tv' ? { series_id: vm.id, profile_id: profile } : { movie_id: vm.id, profile_id: profile });
+    await host.loadArr(true);
+    host.arrQual = { key, busy: false, msg: `Now ${QUALITY_LABEL[q]}. New downloads use it.` };
+  } catch (e) { host.arrQual = { key, busy: false, msg: arrMessage(app, e) }; }
+}
+
+/** SD | HD | 4K, only the tiers given; one tier is just its label. */
+export function qualSeg(host: FamilyDashPanel, tiers: Quality[], cur: Quality | null, pick: (q: Quality, e: Event) => void, busy = false, lock: (q: Quality) => boolean = () => host.kidSafe, radio = false): TemplateResult {
+  if (tiers.length < 2) return html`<span class="qone" aria-label="Quality">${QUALITY_LABEL[tiers[0] ?? 'hd']}</span>`;
+  return html`<div class="seg qual" role=${radio ? 'radiogroup' : 'group'} aria-label="Quality">${tiers.map((v) => html`<button class=${`q${v}`}
+      role=${radio ? 'radio' : nothing} aria-checked=${radio ? (cur === v ? 'true' : 'false') : nothing} aria-pressed=${radio ? nothing : cur === v ? 'true' : 'false'} ?disabled=${busy} @click=${(e: Event) => { if (v !== cur) pick(v, e); }}>${lock(v) ? icon(mdiLockOutline) : nothing}${QUALITY_LABEL[v]}</button>`)}</div>`;
+}
+
+export function whoAv(host: FamilyDashPanel, w: { key: string; color: string; initial: string; picture?: string }): TemplateResult {
+  return html`<span class="av wav" aria-hidden="true" style="background-color:${w.color};${w.picture ? `background-image:url('${w.picture}')` : ''}">${w.key ? (w.picture ? '' : w.initial) : icon(mdiHomeOutline)}</span>`;
+}
+
+/** Who an add is for when nothing was picked yet: the default from Settings if on the list, else Family (''). */
+export function arrDefaultPerson(host: FamilyDashPanel): string {
+  const want = config.arr?.person ?? '';
+  return people(host.hass!).map(personKey).includes(want) ? want : '';
+}
+
+export function sheetArrAdd(host: FamilyDashPanel, tab: ArrTab): TemplateResult {
+  const f = host.arrFound?.tab === tab ? host.arrFound : null;
+  return html`<div class="addsheet">
+      <form class="addsearch" role="search" @submit=${(e: Event) => { e.preventDefault(); arrLookup(host, tab); }}>
+        <input class="arrq" type="search" enterkeyhint="search" maxlength="100" aria-label=${tab === 'tv' ? 'Find a show' : 'Find a movie'}
+          placeholder=${tab === 'tv' ? 'Find a show' : 'Find a movie'} .value=${host.arrAddQ} @input=${(e: Event) => { host.arrAddQ = (e.target as HTMLInputElement).value; }}>
+        <button class="sbtn" type="submit" ?disabled=${!!f?.busy || !host.arrAddQ.trim()}>${icon(mdiMagnify)}Search</button>
+      </form>
+      ${f?.err ? html`<p class="note" role="status">${f.err}</p>` : nothing}
+      ${f?.busy && !f.list ? html`<p class="muted">Searching…</p>` : f?.list && !f.list.length ? html`<p class="muted">Nothing found. Try fewer words.</p>` : nothing}
+      <div class="found">${(f?.list ?? []).map((x) => foundRow(host, tab, x))}</div>
+      ${host.arrPop?.tab === tab ? addPop(host, host.arrPop) : nothing}
+    </div>`;
+}
+
+export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): TemplateResult {
+  const a = host.arrAdded[x.key];
+  const locked = host.kidSafe && !kidsMayAdd(x.cert, config.kids);
+  const act = x.inLib ? html`<span class="tag">In library</span>`
+    : a?.state === 'added' ? html`<span class="tag added">Added ✓</span>`
+    : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding'} aria-haspopup="dialog"
+          @click=${(e: Event) => openArrPop(host, tab, x, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>`;
+  return html`<div class="frow">
+      <span class="pimg tiny">${posterImg(x)}</span>
+      <div class="ftxt"><b>${x.title}</b><small class="muted">${[x.year, x.sub].filter(Boolean).join(' · ')}</small>
+        ${a?.state === 'err' ? html`<small class="ferr" role="status">${a.msg}</small>` : nothing}</div>
+      <span class="rating ${x.cert ? '' : 'nr'}">${x.cert || 'Unrated'}</span>
+      ${act}
+    </div>`;
+}
+
+export function openArrPop(host: FamilyDashPanel, tab: ArrTab, f: FoundVM, e: Event) {
+  const app = appOf(tab);
+  const cfg = config.arr?.[app];
+  const m = host.arrAddOpt;
+  const opt = addDefaults(cfg, namedTags(cfg, host.arrTags[app]), { person: arrDefaultPerson(host), quality: config.arr?.quality },
+    people(host.hass!).map(personKey), { person: m.person, monitor: m.monitor, when: m.when, quality: m.quality, tags: m.tags[tab] });
+  host.arrPop = { tab, f, opt, btn: e.currentTarget as HTMLElement };
+}
+
+/** Close the popover (Cancel, a tap outside, Esc, a scroll). Cancel never changes what's remembered. */
+export function closePop(host: FamilyDashPanel, refocus = true) {
+  const pop = host.arrPop;
+  if (!pop) return;
+  for (const el of host.renderRoot.querySelectorAll<HTMLElement>('.addpop, .popcatch')) if (el.matches(':popover-open')) el.hidePopover();
+  host.arrPop = null;
+  const modal = host.renderRoot.querySelector('dash-modal');
+  if (modal) modal.holdCancel = false;
+  if (refocus && pop.btn.isConnected) requestAnimationFrame(() => pop.btn.focus());
+}
+
+/** Into the top layer (above the sheet): the catcher first (it takes the tap outside), then the popover, placed by its button. */
+export function showPop(host: FamilyDashPanel) {
+  const pop = host.renderRoot.querySelector<HTMLElement>('#addpop');
+  const catcher = host.renderRoot.querySelector<HTMLElement>('.popcatch');
+  if (!pop || !catcher || pop.matches(':popover-open')) return;
+  catcher.showPopover();
+  pop.showPopover();
+  const modal = host.renderRoot.querySelector('dash-modal');
+  if (modal) modal.holdCancel = true;
+  placePop(host);
+  pop.querySelector<HTMLElement>('button')?.focus();
+}
+
+/** Tablet: below its button, right edges lined up; above it when there's no room; beside it when neither fits; 8 px from every edge. The phone: a bottom sheet (CSS). */
+export function placePop(host: FamilyDashPanel) {
+  const pop = host.renderRoot.querySelector<HTMLElement>('#addpop');
+  const btn = host.arrPop?.btn;
+  if (!pop || !btn) return;
+  if (matchMedia('(max-width: 760px)').matches) { pop.style.top = pop.style.left = ''; return; }
+  const r = btn.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const clampX = (x: number) => Math.max(8, Math.min(innerWidth - 8 - w, x));
+  const clampY = (y: number) => Math.max(8, Math.min(innerHeight - 8 - h, y));
+  let top: number, left: number;
+  if (r.bottom + 8 + h <= innerHeight - 8) { top = r.bottom + 8; left = clampX(r.right - w); }
+  else if (r.top - 8 - h >= 8) { top = r.top - 8 - h; left = clampX(r.right - w); }
+  else { // no room above or below (a short screen): beside it, so the button stays in sight
+    top = clampY(r.top + r.height / 2 - h / 2);
+    left = r.left - 8 - w >= 8 ? r.left - 8 - w : clampX(r.right + 8);
+  }
+  pop.style.top = `${top}px`;
+  pop.style.left = `${left}px`;
+}
+
+/** Add in the popover: the lock is worked out now (adult mode may have ended), the picks are remembered, the popover goes, then the gate. */
+export function popAdd(host: FamilyDashPanel, e: Event) {
+  const pop = host.arrPop;
+  if (!pop) return;
+  const { tab, f, opt } = pop;
+  const cfg = config.arr?.[appOf(tab)];
+  const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: config.kids, quality: opt.quality, dflt: defaultTier(config.arr?.quality, cfg) });
+  host.arrAddOpt = { monitor: opt.monitor, when: opt.when, quality: opt.quality, person: opt.person, tags: { ...host.arrAddOpt.tags, [tab]: opt.tags } };
+  closePop(host, false);
+  gate(host, locked, (pinned) => { if (pinned) openArrAdd(host, tab, undefined, true); arrAddOne(host, tab, f, opt); }, e);
+}
+
+export function addPop(host: FamilyDashPanel, pop: NonNullable<FamilyDashPanel['arrPop']>): TemplateResult {
+  const { tab, f, opt } = pop;
+  const app = appOf(tab);
+  const cfg = config.arr?.[app];
+  const dflt = defaultTier(config.arr?.quality, cfg);
+  const set = (o: Partial<AddOpt>) => { if (host.arrPop) host.arrPop = { ...host.arrPop, opt: { ...host.arrPop.opt, ...o } }; };
+  const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: config.kids, quality: opt.quality, dflt });
+  const who = host.whoList();
+  const named = chipTags(namedTags(cfg, host.arrTags[app]));
+  const on = new Set(opt.tags);
+  return html`<div class="popcatch" popover="manual" aria-hidden="true" @click=${() => closePop(host, true)}></div>
+      <div id="addpop" class="addpop" popover="manual" role="dialog" aria-label=${`Add ${f.title}`}>
+        <div class="pophead"><b>${f.title}</b><small class="muted">${[f.year, f.cert || 'Unrated'].filter(Boolean).join(' · ')}</small></div>
+        ${who.length > 1 ? html`<div class="who" role="group" aria-labelledby="wholbl"><span id="wholbl" class="wholbl">For</span>${who.map((w) => html`<button class=${w.key ? 'wbtn' : 'wbtn fam'} aria-label=${w.key ? w.name : 'Family (shared)'} title=${w.name}
+          aria-pressed=${opt.person === w.key ? 'true' : 'false'} @click=${() => set({ person: w.key })}>${whoAv(host, w)}${w.key ? nothing : w.name}</button>`)}</div>` : nothing}
+        ${tab === 'tv'
+        ? html`<div class="seg" role="group" aria-label="Which episodes">${MONITORS.map(([v, l]) => html`<button aria-pressed=${opt.monitor === v ? 'true' : 'false'} @click=${() => set({ monitor: v })}>${l}</button>`)}</div>`
+        : html`<div class="seg" role="group" aria-label="When">${WHENS.map(([v, l]) => html`<button aria-pressed=${opt.when === v ? 'true' : 'false'} @click=${() => set({ when: v })}>${l}</button>`)}</div>`}
+        ${qualSeg(host, tiersFor(cfg), opt.quality, (q) => set({ quality: q }), false, (q) => host.kidSafe && q !== dflt)}
+        ${named.length ? html`<div class="tagchips" role="group" aria-label="Tags">${named.map((t) => html`<button class="tagchip" aria-pressed=${on.has(t.id) ? 'true' : 'false'}
+          @click=${() => set({ tags: on.has(t.id) ? opt.tags.filter((x) => x !== t.id) : [...opt.tags, t.id] })}>${on.has(t.id) ? icon(mdiCheck) : nothing}${t.name}</button>`)}</div>` : nothing}
+        <div class="popfoot">
+          <button class="popcancel" @click=${() => closePop(host, true)}>Cancel</button>
+          <button class="popadd ${locked ? 'locked' : ''}" @click=${(e: Event) => popAdd(host, e)}>${locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>
+        </div>
+      </div>`;
+}
