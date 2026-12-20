@@ -47,7 +47,7 @@ import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
 import { arrMock } from './arr-mock';
 
-/** The harness's test PIN. Only here and in scripts/interact.mjs; never logged. */
+/** The harness's test PIN. Only here and in scripts/ui/ and scripts/shots.mjs; never logged. */
 const TEST_PIN = '2580';
 /** Frontend user data, as HA keeps it per user: here, per browser tab (so it survives a reload). */
 const USER_DATA = 'mock-user-data';
