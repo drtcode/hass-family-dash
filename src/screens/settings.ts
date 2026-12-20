@@ -16,6 +16,7 @@ import {
 } from '../arr';
 import { pinAdminWrite } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
+import { applyUpdate, availableUpdate } from './now';
 import { icon, kidUser } from './shared';
 
 export const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
@@ -110,7 +111,7 @@ export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
   const sensor = h.states[config.updateSensor];
   if (!sensor) return html`<h3 class="sh">Updates</h3><p class="muted small updhint">You have ${__DASH_VERSION__}. Signed updates aren’t set up (see DEPLOY).</p>`;
-  const up = host.availableUpdate;
+  const up = availableUpdate(host);
   const at = Date.parse(sensor.last_updated);
   const checked = host.updCheck === 'done' ? 'checked just now' : Number.isFinite(at) ? `checked ${Date.now() - at < 60_000 ? 'just now' : `${duration(Math.round((Date.now() - at) / 60_000))} ago`}` : '';
   const latest = /^v\d/.test(sensor.state) ? sensor.state : 'not known yet';
@@ -118,7 +119,7 @@ export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
       <p class="muted small updinfo">You have <b>${__DASH_VERSION__}</b> · newest signed: <b>${latest}</b>${checked ? html` · ${checked}` : nothing}</p>
       <div class="setrow updrow">
         ${host.updating ? html`<p class="setmsg" role="status">${host.updating}</p>`
-        : up ? html`<p class="setmsg upready" role="status">Update ${up} ready</p><hold-button label="Hold to update" @confirm=${() => host.applyUpdate(up)}></hold-button>`
+        : up ? html`<p class="setmsg upready" role="status">Update ${up} ready</p><hold-button label="Hold to update" @confirm=${() => applyUpdate(host, up)}></hold-button>`
         : host.updCheck === 'done' ? html`<p class="setmsg" role="status">You’re up to date · checked just now</p>`
         : host.updCheck === 'error' ? html`<p class="setmsg" role="status">Couldn’t check. Try again</p>` : nothing}
         ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking'} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}

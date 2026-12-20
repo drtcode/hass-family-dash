@@ -1,11 +1,10 @@
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import {
-  mdiCctv, mdiFire, mdiHomeOutline, mdiLightbulb, mdiLightbulbOutline, mdiLock, mdiLockOpenVariant, mdiMenu, mdiMinus, mdiPlus,
-  mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight, mdiWeatherSunny, mdiMusicNote, mdiSpeaker, mdiUpdate, mdiPalette,
-  mdiExitToApp, mdiPowerSleep, mdiBlur, mdiMolecule, mdiChevronRight, mdiCalendarMonthOutline, mdiWaterOutline,
-  mdiWeatherWindy, mdiBatteryOutline, mdiWater, mdiSofaOutline, mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan,
-  mdiWaterPercent, mdiTelevision, mdiCheck, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiTelevisionOff,
+  mdiCctv, mdiFire, mdiHomeOutline, mdiLightbulb, mdiLightbulbOutline, mdiLock, mdiLockOpenVariant, mdiMinus, mdiPlus,
+  mdiShieldHomeOutline, mdiThermometer, mdiWeatherNight, mdiWeatherSunny, mdiMusicNote, mdiSpeaker, mdiExitToApp,
+  mdiPowerSleep, mdiBlur, mdiMolecule, mdiChevronRight, mdiCalendarMonthOutline, mdiBatteryOutline, mdiWater, mdiSofaOutline,
+  mdiToggleSwitchOutline, mdiToggleSwitchOffOutline, mdiFan, mdiWaterPercent, mdiTelevision, mdiCheck, mdiCogOutline,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house, type Item, type Room } from './discover';
@@ -21,30 +20,29 @@ import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import { lockedFor, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, type SetupWindow } from './pin';
 import {
-  adults, air, alerts, APPLIANCE_ICON, applianceChips, applianceIcon, nowAppliances, type AlertVM, batteries,
-  calendarsAvailable, deviceBattery, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates,
-  toggle as toggleVM, isUnavailable, lights, people, round, scenes, eventTitle, weatherInfo, type AirVM, type ClimateVM,
+  adults, air, alerts, APPLIANCE_ICON, deviceBattery, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM,
+  climates, toggle as toggleVM, isUnavailable, lights, people, round, scenes, eventTitle, type AirVM, type ClimateVM,
 } from './model';
-import { rain, type RainPer } from './rain';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
 import { normalizeStyle } from './art-styles';
 import { type ArtSource, editMode, effective, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import {
-  isDown, type ArrHealth, personKey, type Tag, type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder,
-  type When, arrSetup, type ArrLib, type SortMode, type ArrApp, type ArrTab, type Episode, type Profile,
+  type ArrHealth, personKey, type Tag, type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
+  type ArrLib, type SortMode, type ArrApp, type ArrTab, type Episode, type Profile,
 } from './arr';
 import { styles } from './styles';
-import { clock, dayLabel, dayOffset, hour24, longDate, shortHour, since, type CalRange } from './time';
+import { clock, hour24, longDate, since, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
-import {
-  type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, atTime, icon, kidUser,
-} from './screens/shared';
-import { loadPins, onPinAdmin, renderAdultBar, renderGrownUp, savePins, sheetPin, tapPerson } from './screens/kidsafe';
+import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser } from './screens/shared';
+import { loadPins, onPinAdmin, renderAdultBar, renderGrownUp, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
 import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, showPop } from './screens/media-arr';
 import { mediaControls, renderMedia, sheetShow } from './screens/media';
+import {
+  renderChip, renderLights, renderNow, renderScenes, sheetBatteries, sheetForecast, shownEvents, stripItems,
+} from './screens/now';
 
 /** Idle limits (one clock: lastTouch). */
 const SHEET_IDLE_MS = 2 * 60_000;
@@ -71,8 +69,8 @@ export class FamilyDashPanel extends LitElement {
   @state() private floor = '';
   @state() now = new Date();
   @state() private gradeOverride: Grade | null = null;
-  @state() private hourly: Forecast[] | null = null;
-  @state() private daily: Forecast[] | null = null;
+  @state() hourly: Forecast[] | null = null;
+  @state() daily: Forecast[] | null = null;
   @state() events: CalEvent[] = [];
   /** Adult mode on the kid-safe tablet: '' after a grown-up's hold, else the adult's person id. */
   @state() adultBy: string | null = null;
@@ -81,12 +79,12 @@ export class FamilyDashPanel extends LitElement {
   @state() pinsErr = false;
   @state() pad: Pad | null = null;
   pinSeq = 0;
-  @state() private pending: Record<string, string> = {};
+  @state() pending: Record<string, string> = {};
   @state() private targets: Record<string, number> = {};
   @state() error = '';
   @state() private camTick = 0;
   @state() updating = '';
-  @state() private loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
+  @state() loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
   @state() phone = false;
   @state() private lastTouch = Date.now();
   /** A trailer open over a movie's sheet. `since` is on the `now` clock (lastTouch's), `sinceReal` on Date.now() (lastReal's). */
@@ -101,9 +99,9 @@ export class FamilyDashPanel extends LitElement {
   @state() private sliding: Record<string, number> = {};
   @state() private showAll = false;
   /** Rows of scenes and lights that fit in Now's right column (the wall tablet is short); null = all. */
-  @state() private sceneRows: number | null = null;
-  @state() private lightRows: number | null = null;
-  @state() private nowTight = false;
+  @state() sceneRows: number | null = null;
+  @state() lightRows: number | null = null;
+  @state() nowTight = false;
   /** Settings from the ⚙ sheet: the house layer (system data) and this login's layer (kid-safe tablet). */
   @state() houseLayer: Stored = {};
   @state() tabletLayer: Stored = {};
@@ -659,7 +657,7 @@ export class FamilyDashPanel extends LitElement {
     window.setTimeout(() => { if (this.pending[entity]) { const p = { ...this.pending }; delete p[entity]; this.pending = p; } }, 6_000);
   }
 
-  private runScene(entity: string) {
+  runScene(entity: string) {
     this.pending = { ...this.pending, [entity]: 'run' };
     this.call('scene', 'turn_on', entity);
     window.setTimeout(() => { const p = { ...this.pending }; delete p[entity]; this.pending = p; }, 2_500);
@@ -736,7 +734,7 @@ export class FamilyDashPanel extends LitElement {
     if (o?.isConnected) requestAnimationFrame(() => o.focus());
   };
 
-  private go(v: View) {
+  go(v: View) {
     this.view = v;
     this.sheet = null;
     this.preview = null;
@@ -844,7 +842,7 @@ export class FamilyDashPanel extends LitElement {
       </nav>
       <main class="enter ${this.view} ${this.swipeIn} ${this.kidSafe || !kidUser(this.hass) ? '' : 'is-adult'}">
         ${renderAdultBar(this)}
-        ${this.view === 'now' ? this.renderNow() : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate()
+        ${this.view === 'now' ? renderNow(this) : this.view === 'rooms' ? this.renderRooms() : this.view === 'climate' ? this.renderClimate()
           : this.view === 'calendar' ? renderCalendar(this) : this.view === 'media' ? renderMedia(this) : this.renderSecurity()}
       </main>
       <div class="ver" aria-hidden="true">${__DASH_VERSION__}</div>
@@ -881,284 +879,19 @@ export class FamilyDashPanel extends LitElement {
     </div>`;
   }
 
-  private renderHeader(): TemplateResult {
-    const h = this.hass!;
-    const tz = h.config.time_zone;
-    const c = clock(this.now, tz);
-    const hr = hour24(this.now, tz);
-    const greeting = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-    const w = h.states[house(h).weather];
-    const wi = weatherInfo(w?.state, this.grade === 'evening');
-    const today = this.daily?.[0];
-    const ppl = people(h);
-    return html`<header class="top">
-      <div class="clockrow">
-        <button class="menu" aria-label="Home Assistant menu" @click=${() => this.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true }))}>${icon(mdiMenu)}</button>
-        <div class="clock num">${c.time}<small>${c.ampm}</small></div>
-        <div class="greet"><h1>${greeting}</h1><p>${longDate(this.now, tz)}</p></div>
-      </div>
-      <div class="topright">
-        ${w && !isUnavailable(w) ? html`<div class="wx">${icon(wi.icon)}<div>
-          <div class="t num">${round(w.attributes.temperature)}°</div>
-          <div class="d">${wi.label}${today ? html` · H ${round(today.temperature)}° L ${round(today.templow)}°` : nothing}</div>
-        </div></div>` : nothing}
-        ${ppl.length ? html`<div class="vr"></div><div class="people">
-          ${ppl.map((p) => {
-            const inner = html`<div class="av" style="background-color:${p.color};${p.picture ? `background-image:url('${p.picture}')` : ''}">${p.picture ? '' : p.initial}</div>
-              <span>${p.name}</span>${p.where ? html`<small>${p.where}</small>` : nothing}`;
-            // Tap your name for adult mode. Every name answers: the pad says what to do when it can't unlock.
-            return html`<button class="person ${p.away ? 'away' : ''}" style="--ring:${p.color}" aria-label=${`${p.name}: adult mode`} @click=${(e: Event) => tapPerson(this, e, p.entity, p.name)}>${inner}</button>`;
-          })}
-        </div>` : nothing}
-      </div>
-    </header>`;
-  }
-
-  /** Admins only: a newer signed release, from the updater's sensor. */
-  get availableUpdate(): string | null {
-    const h = this.hass!;
-    if (!h.user?.is_admin) return null;
-    const latest = h.states[config.updateSensor]?.state ?? '';
-    const v = (s: string) => /^v(\d+)\.(\d+)\.(\d+)/.exec(s)?.slice(1).map(Number);
-    const a = v(latest), b = v(__DASH_VERSION__);
-    if (!a || !b || !/^v\d+\.\d+\.\d+$/.test(latest)) return null;
-    const newer = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-    return newer > 0 ? latest : null;
-  }
-
-  async applyUpdate(version: string) {
-    this.updating = 'Installing ' + version + '…';
-    try {
-      const r = await this.hass!.callService('shell_command', 'family_dash_update', { version }, undefined, false, true);
-      const res = r?.response ?? r;
-      if (res?.returncode === 0) {
-        this.updating = `Installed ${version}. Reloading…`;
-        try { localStorage.setItem('family-dash-bust', String(Date.now())); } catch { /* ignore */ }
-        window.setTimeout(() => location.reload(), 1200);
-      } else {
-        this.updating = '';
-        this.error = `Update not installed: ${String(res?.stdout ?? 'no answer').trim().slice(0, 120)}`;
-      }
-    } catch {
-      this.updating = '';
-      this.error = 'Update not installed: Home Assistant refused the request';
-    }
-  }
-
   /**
    * Everything the strip could say, most urgent first: alerts (appliance trouble
    * included), running appliances (least time left first), done ones, the update,
    * then batteries and chores.
    */
-  private stripItems(): AlertVM[] {
-    const h = this.hass!;
-    const base = alerts(h, this.now, this.events, new Set(this.calHidden));
-    const urgent = base.filter((a) => a.level === 'alert');
-    // The appliances card on Now shows running and done; the strip keeps only appliance alerts.
-    const appl = house(h).appliances.length ? [] : applianceChips(h, this.now).filter((c) => !urgent.some((u) => u.id === c.id));
-    const up = this.availableUpdate;
-    const update: AlertVM[] = this.updating ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: this.updating }]
-      : up ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: `Update ${up} ready`, detail: `You have ${__DASH_VERSION__}. Signed by you.`, action: { label: 'Hold to update', hold: true, domain: '', service: '', entity: up } }] : [];
-    // Installs from before v0.10.0 have the old loader, which re-downloads dash.js every 10 minutes.
-    const loader: AlertVM[] = h.user?.is_admin && (window as any).__FD_LOADER__ !== 2 && !this.loaderHintSeen
-      ? [{ id: 'loader', level: 'info', icon: mdiUpdate, title: 'Re-run the installer to turn on caching', detail: 'Or copy loader.js from the release to www/family-dash. Reloads then skip the full download. Tap to hide.' }] : [];
-    const tz = h.config.time_zone;
-    const arrDown: AlertVM[] = (['sonarr', 'radarr'] as ArrApp[]).filter((a) => isDown(this.arrHealth[a]) && arrSetup(h)[a] === 'ready').map((a) => ({
-      id: `arr:${a}`, level: 'info', icon: mdiTelevisionOff, title: this.arrHealth[a]!.msg,
-      detail: `${a === 'sonarr' ? 'TV' : 'Movies'} may be out of date · since ${atTime(this.arrHealth[a]!.since, tz)}`,
-    }));
-    const err: AlertVM[] = this.error ? [{ id: 'err', level: 'alert', icon: mdiLightbulbOutline, title: this.error, detail: 'Try again in a moment' }] : [];
-    return [...err, ...urgent, ...appl, ...update, ...arrDown, ...base.filter((a) => a.level !== 'alert'), ...loader];
-  }
-
-  private renderChip(a: AlertVM): TemplateResult {
-    if (a.id === 'loader') {
-      return html`<button class="chip ${a.level}" @click=${() => { this.loaderHintSeen = true; try { localStorage.setItem(LOADER_HINT_KEY, '1'); } catch { /* ignore */ } }}>
-        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span></button>`;
-    }
-    if (a.id === 'batteries') {
-      return html`<button class="chip ${a.level} more" @click=${(e: Event) => this.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
-        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
-    }
-    if (a.appliance && !a.action) {
-      return html`<button class="chip ${a.level} more" @click=${(e: Event) => this.openSheet({ kind: 'appliance', id: a.appliance! }, e)}>
-        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
-    }
-    return html`<div class="chip ${a.level}">
-      ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
-      ${a.action ? html`<hold-button label=${a.action.label} @confirm=${() => (a.id === 'update' ? this.applyUpdate(a.action!.entity) : this.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
-    </div>`;
-  }
-
-  private renderStrip(): TemplateResult {
-    const list = this.stripItems();
-    if (!list.length) return html`<div class="allclear" role="status"><i></i>All clear: doors, water and batteries are fine.</div>`;
-    // Three chips at most; on overflow the third says "+N more" and opens the whole list.
-    const shown = list.length > 3 ? list.slice(0, 2) : list;
-    const more = list.length - shown.length;
-    return html`<div class="strip" role="status">
-      ${shown.map((a) => this.renderChip(a))}
-      ${more ? html`<button class="chip info more smore" @click=${(e: Event) => this.openSheet({ kind: 'strip' }, e)} aria-label=${`${more} more notices`}>
-        ${icon(mdiBellOutline)}<b>+${more} more</b><span class="d">${list.slice(2).map((a) => a.title).join(' · ')}</span>${icon(mdiChevronRight, 'i chev')}</button>` : nothing}
-    </div>`;
-  }
+  stripItems() { return stripItems(this); }
 
   /** Calendars hidden in the Calendar view (this screen only) are hidden on Now and in the strip too. */
   shownCal = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
-  private get shownEvents(): CalEvent[] { return this.events.filter(this.shownCal); }
-
-  private renderAgenda(): TemplateResult {
-    const h = this.hass!;
-    const tz = h.config.time_zone;
-    const { offline } = calendarsAvailable(h);
-    const upcoming = this.shownEvents.filter((e) => e.end.getTime() > this.now.getTime() || dayOffset(e.start, this.now, tz) === 0);
-    const max = this.phone ? 6 : 4;
-    const allToday = upcoming.filter((e) => dayOffset(e.start, this.now, tz) <= 0);
-    // Too many for the screen: drop what's already over first, then the latest.
-    let todays = allToday;
-    while (todays.length > max && !todays[0].allDay && todays[0].end.getTime() < this.now.getTime()) todays = todays.slice(1);
-    todays = todays.slice(0, max);
-    const moreToday = allToday.length - todays.length;
-    const later = upcoming.filter((e) => dayOffset(e.start, this.now, tz) > 0).slice(0, Math.max(0, max - todays.length - (moreToday ? 1 : 0)));
-    const next = todays.find((e) => !e.allDay && e.start.getTime() > this.now.getTime());
-    const color = (id: string) => house(h).calendars.find((c) => c.entity === id)?.color ?? 'var(--muted)';
-
-    const row = (e: CalEvent) => {
-      const past = !e.allDay && e.end.getTime() < this.now.getTime();
-      const t = clock(e.start, tz);
-      const mins = Math.round((e.start.getTime() - this.now.getTime()) / 60_000);
-      return html`<button class="ev ${past ? 'past' : ''}" @click=${(ev: Event) => this.openSheet({ kind: 'event', ev: e }, ev)}>
-        ${e.allDay ? html`<div class="when allday">All day</div>` : html`<div class="when num">${t.time}<small>${t.ampm}</small></div>`}
-        <div class="what"><b>${eventTitle(h, e)}</b>${e.location ? html`<span>${e.location}</span>` : nothing}</div>
-        ${e === next && mins <= 180 ? html`<span class="pill">In ${mins} min</span>` : nothing}
-        <span class="dot" style="background:${color(e.calendar)}"></span>
-      </button>`;
-    };
-
-    let lastDay = '';
-    return html`<section class="card agenda" aria-labelledby="ag">
-      <div class="hd"><button class="hdlink" @click=${() => this.go('calendar')} aria-label="Today: open the calendar"><h2 id="ag">Today</h2>${icon(mdiChevronRight, 'i chev')}</button><span>${allToday.length ? `${allToday.length} on the calendar` : ''}</span></div>
-      ${todays.length ? todays.map(row) : html`<div class="empty"><b>Nothing on the calendar today</b><span>${this.calHidden.length ? 'Some calendars are hidden.' : 'Enjoy the quiet.'}</span></div>`}
-      ${moreToday ? html`<div class="day">${moreToday} more today</div>` : nothing}
-      ${later.map((e) => {
-        const label = dayLabel(e.start, this.now, tz);
-        const head = label !== lastDay ? html`<div class="day">${label}</div>` : nothing;
-        lastDay = label;
-        return html`${head}${row(e)}`;
-      })}
-      ${offline.length ? html`<p class="note">${offline.length === 1 ? '1 calendar is' : `${offline.length} calendars are`} offline in Home Assistant, so some events may be missing.</p>` : nothing}
-    </section>`;
-  }
-
-  private renderWarmth(): TemplateResult {
-    const list = climates(this.hass!).filter((c) => !c.unavailable);
-    return html`<section class="card link" aria-labelledby="wm">
-      <div class="hd"><h2 id="wm">Warmth</h2><span>${list.filter((c) => c.heating).length} heating</span></div>
-      <div class="warm">
-        ${list.map((c) => html`<button class="wcell" aria-label=${`${c.name}: ${c.current}°, open`}
-          @click=${(e: Event) => this.openSheet({ kind: 'device', id: c.entity, name: c.name }, e)}>
-          <span class="n">${c.name}</span>
-          <span class="v">${icon(mdiFire, `i flame ${c.heating ? '' : 'idle'}`)}<b class="c num">${c.current}°</b>
-          <span class="tg num">${c.off ? 'Off' : c.target != null ? `→ ${c.target}°` : c.low != null && c.high != null ? `${c.low}–${c.high}°` : ''}</span></span>
-        </button>`)}
-      </div>
-    </section>`;
-  }
-
-  private renderForecast(): TemplateResult {
-    const tz = this.hass!.config.time_zone;
-    const hrs = (this.hourly ?? []).filter((f) => Date.parse(f.datetime) > this.now.getTime() - 30 * 60_000).slice(0, 8);
-    const more = (this.hourly?.length ?? 0) > hrs.length || (this.daily?.length ?? 0) > 1;
-    const unit = this.rainUnit;
-    const wet = hrs.some((f) => (rain(f.precipitation, unit, 'hour')?.drops ?? 0) > 0); // a drops row only when rain is coming
-    return html`<section class="card fc ${more ? 'link' : ''}" aria-labelledby="fc" @click=${more ? (e: Event) => this.openSheet({ kind: 'forecast' }, e) : nothing}
-      role=${more ? 'button' : nothing} tabindex=${more ? '0' : nothing} @keydown=${more ? (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openSheet({ kind: 'forecast' }, e); } } : nothing}>
-      <div class="hd"><h2 id="fc">Next hours</h2>${more ? html`<span>${icon(mdiChevronRight, 'i chev')}</span>` : nothing}</div>
-      ${this.hourly === null ? html`<div class="hours" style="min-height:76px"></div>`
-        : hrs.length ? html`<div class="hours">${hrs.map((f) => {
-          const d = new Date(f.datetime);
-          const hr = hour24(d, tz);
-          const wi = weatherInfo(f.condition, hr < 7 || hr >= 17);
-          const r = wet ? rain(f.precipitation, unit, 'hour') : null;
-          return html`<div><span>${shortHour(d, tz)}</span>${icon(wi.icon)}<b class="num">${round(f.temperature)}°</b>
-            ${wet ? html`<i class="drops" role=${r?.drops ? 'img' : nothing} aria-label=${r?.drops ? r.label : nothing} title=${r?.drops ? r.label : nothing}>${r?.drops ? this.drops(r.drops, false) : nothing}</i>` : nothing}</div>`;
-        })}</div>`
-        : html`<p class="muted">The forecast isn’t available right now.</p>`}
-    </section>`;
-  }
-
-  /** A card's tiles, cut to `rows` rows when the column is short; the last place then opens all of them. */
-  private fitted<T>(list: T[], rows: number | null): { shown: T[]; more: number } {
-    if (rows === null || list.length <= rows * 3) return { shown: list, more: 0 };
-    const shown = list.slice(0, rows * 3 - 1);
-    return { shown, more: list.length - shown.length };
-  }
-
-  private moreTile(n: number, what: string, kind: 'scenes' | 'lights'): TemplateResult {
-    return html`<button class="tile moret" aria-label=${`${n} more ${what}: show all`} @click=${(e: Event) => this.openSheet({ kind }, e)}>
-      ${icon(mdiChevronDown)}<span>${n} more</span></button>`;
-  }
-
-  private sceneTile(s: { entity: string; name: string }): TemplateResult {
-    return html`<button class="tile ${this.pending[s.entity] ? 'recent' : ''}" title=${s.name} aria-label=${s.name} @click=${() => this.runScene(s.entity)}>
-      ${icon(mdiPalette)}<span class="two">${s.name}</span>
-    </button>`;
-  }
-
-  private renderScenes(full = false): TemplateResult {
-    const list = scenes(this.hass!).filter((s) => !s.unavailable);
-    const { shown, more } = this.fitted(list, full ? null : this.sceneRows);
-    const grid = html`<div class="grid3">${shown.map((s) => this.sceneTile(s))}${more ? this.moreTile(more, 'scenes', 'scenes') : nothing}</div>`;
-    if (full) return grid;
-    return html`<section class="card scenes" aria-labelledby="sc">
-      <div class="hd"><h2 id="sc">Scenes</h2></div>${grid}
-    </section>`;
-  }
-
-  private renderLights(full = false): TemplateResult {
-    const list = lights(this.hass!);
-    const onCount = list.filter((l) => (this.pending[l.entity] ?? (l.on ? 'on' : 'off')) === 'on').length;
-    const { shown, more } = this.fitted(list, full ? null : this.lightRows);
-    const grid = html`<div class="grid3 lights-grid">${shown.map((l) => this.renderToggle(l.entity, l.name))}${more ? this.moreTile(more, 'lights', 'lights') : nothing}</div>`;
-    if (full) return grid;
-    return html`<section class="card lights" aria-labelledby="li">
-      <div class="hd"><h2 id="li">Lights</h2><span>${onCount} on</span></div>${grid}
-    </section>`;
-  }
-
-  /** Every appliance at a glance, like the forecast hours: amber while running, red when it needs a grown-up. */
-  private renderAppliancesNow(): TemplateResult | typeof nothing {
-    const h = this.hass!;
-    if (!house(h).appliances.length) return nothing;
-    const { shown, more } = nowAppliances(h, this.now, this.phone ? 4 : 6);
-    const cell = (v: ApplianceVM) => {
-      const problem = v.status === 'attention';
-      const state = v.status === 'running' && v.minutes == null ? 'On' : v.line;
-      return html`<button class="acell ${v.status}" aria-label=${`${v.name}: ${v.line}`} title=${`${v.name}: ${v.line}`}
-        @click=${(e: Event) => this.openSheet({ kind: 'appliance', id: v.id }, e)}>
-        <span class="an">${v.name}</span>
-        <span class="ai">${icon(applianceIcon(v.kind, problem))}${problem && applianceIcon(v.kind, true) === APPLIANCE_ICON[v.kind] ? html`<b class="bang">!</b>` : nothing}</span>
-        <b class="as num">${v.status === 'done' ? html`${icon(mdiCheck, 'i ok')}Done` : state}</b>
-      </button>`;
-    };
-    return html`<section class="card appl-now" aria-labelledby="ap">
-      <div class="hd"><h2 id="ap">Appliances</h2></div>
-      <div class="acells" style=${`--n:${shown.length + (more ? 1 : 0)}`}>${shown.map(cell)}${more ? html`<button class="acell more" aria-label=${`${more} more appliances`} @click=${(e: Event) => this.openSheet({ kind: 'appliances' }, e)}>
-        <span class="an">&nbsp;</span><span class="ai"><b class="plus num">+${more}</b></span><b class="as">More</b></button>` : nothing}</div>
-    </section>`;
-  }
-
-  private renderNow(): TemplateResult {
-    return html`${this.renderHeader()}${this.renderStrip()}
-      <div class="cols">
-        <div class="col">${this.renderAgenda()}${this.renderWarmth()}</div>
-        <div class="col right ${this.nowTight ? 'tight' : ''}">${this.renderAppliancesNow()}${this.renderForecast()}${this.renderScenes()}${this.renderLights()}</div>
-      </div>
-      ${this.phone && this.settingsMode !== 'hidden' ? html`<button class="setlink" @click=${(e: Event) => openSettings(this, e)}>${icon(mdiCogOutline)}Settings</button>` : nothing}`;
-  }
+  get shownEvents() { return shownEvents(this); }
 
   /** Lights are always fine for kids; switches and fans can run anything (heaters, tools), so they need a grown-up. */
-  private renderToggle(id: string, name: string): TemplateResult {
+  renderToggle(id: string, name: string): TemplateResult {
     const t = toggleVM(this.hass!, id, name);
     const d = id.split('.')[0];
     const off = d === 'fan' ? mdiFan : d === 'light' ? mdiLightbulbOutline : mdiToggleSwitchOffOutline;
@@ -1287,14 +1020,14 @@ export class FamilyDashPanel extends LitElement {
     let label = '';
     let body: TemplateResult = html``;
     switch (s.kind) {
-      case 'batteries': label = 'Batteries'; body = this.sheetBatteries(); break;
-      case 'forecast': label = 'Forecast'; body = this.sheetForecast(); break;
+      case 'batteries': label = 'Batteries'; body = sheetBatteries(this); break;
+      case 'forecast': label = 'Forecast'; body = sheetForecast(this); break;
       case 'camera': label = s.name; body = this.sheetCamera(s.id, s.name); break;
       case 'event': label = eventTitle(this.hass!, s.ev); body = sheetEvent(this, s.ev); break;
       case 'add': label = this.draft?.editing ? 'Edit event' : 'New event'; body = sheetAdd(this); break;
       case 'settings': label = 'Settings'; body = sheetSettings(this); break;
-      case 'scenes': label = 'Scenes'; body = this.renderScenes(true); break;
-      case 'lights': label = 'Lights'; body = this.renderLights(true); break;
+      case 'scenes': label = 'Scenes'; body = renderScenes(this, true); break;
+      case 'lights': label = 'Lights'; body = renderLights(this, true); break;
       case 'appliances': label = 'Appliances'; body = html`<div class="rtog full">${house(this.hass).appliances.map((a) => this.renderAppliance(a, applianceVM(this.hass!, a, this.now)))}</div>`; break;
       case 'show': {
         const vm = arrVMs(this, s.tab).find((x) => x.id === s.id);
@@ -1302,7 +1035,7 @@ export class FamilyDashPanel extends LitElement {
         label = vm.title; body = sheetShow(this, vm); break;
       }
       case 'arradd': label = s.tab === 'tv' ? 'Add a show' : 'Add a movie'; body = sheetArrAdd(this, s.tab); break;
-      case 'strip': label = 'Notices'; body = html`<div class="strip col">${this.stripItems().map((a) => this.renderChip(a))}</div>`; break;
+      case 'strip': label = 'Notices'; body = html`<div class="strip col">${this.stripItems().map((a) => renderChip(this, a))}</div>`; break;
       case 'appliance': {
         const a = house(this.hass).appliances.find((x) => x.id === s.id);
         if (!a) return nothing;
@@ -1361,58 +1094,6 @@ export class FamilyDashPanel extends LitElement {
       ${list.length ? html`<h3 class="sh">Readings</h3><dl class="facts readings">${list.map((x) => html`<div><dt>${x.name}</dt><dd class="num">${x.value}</dd></div>`)}</dl>
         ${readings.length > 12 && !this.showAll ? html`<button class="tile showall" @click=${() => { this.showAll = true; }}>Show all ${readings.length}</button>` : nothing}` : nothing}
     </div>`;
-  }
-
-  private sheetBatteries(): TemplateResult {
-    const list = batteries(this.hass!);
-    const low = list.filter((b) => b.low);
-    const rest = list.filter((b) => !b.low);
-    const row = (b: (typeof list)[number]) => html`<div class="brow ${b.low ? 'low' : ''}">
-      ${icon(mdiBatteryOutline)}<span class="bn"><b>${b.name}</b>${b.room ? html`<small>${b.room}</small>` : nothing}</span>
-      <span class="bar" aria-hidden="true"><i style="width:${Math.max(3, b.level)}%"></i></span><b class="num bl">${b.level}%</b></div>`;
-    return html`<div class="sheet-list">
-      ${low.length ? low.map(row) : html`<p class="muted">No batteries are low.</p>`}
-      ${rest.length ? html`<details class="others"><summary>Others (${rest.length})</summary>${rest.map(row)}</details>` : nothing}
-    </div>`;
-  }
-
-  /** The weather entity's rain unit (mm or in). */
-  private get rainUnit(): string | undefined {
-    return this.hass!.states[house(this.hass!).weather]?.attributes.precipitation_unit as string | undefined;
-  }
-
-  /** `n` filled drops; with `slots`, padded to 5 with faint outlines. */
-  private drops(n: number, slots: boolean) {
-    return [...Array(slots ? 5 : n)].map((_, i) => icon(i < n ? mdiWater : mdiWaterOutline, i < n ? 'i on' : 'i off'));
-  }
-
-  /** Drops when the forecast gives an amount; the chance of rain only when it doesn't. */
-  private rainCell(f: Forecast, per: RainPer) {
-    const r = rain(f.precipitation, this.rainUnit, per);
-    if (r) return r.drops ? html`<small class="drops slots" role="img" aria-label=${r.label} title=${r.label}>${this.drops(r.drops, true)}</small>` : nothing;
-    return f.precipitation_probability != null ? html`<small class="num">${icon(mdiWaterOutline, 'i tiny')}${round(f.precipitation_probability)}%</small>` : nothing;
-  }
-
-  private sheetForecast(): TemplateResult {
-    const tz = this.hass!.config.time_zone;
-    const hrs = (this.hourly ?? []).filter((f) => Date.parse(f.datetime) > this.now.getTime() - 30 * 60_000).slice(0, 24);
-    const days = (this.daily ?? []).slice(0, 7);
-    return html`
-      ${hrs.length ? html`<h3 class="sh">Next 24 hours</h3><div class="hours24">${hrs.map((f) => {
-        const d = new Date(f.datetime);
-        const hr = hour24(d, tz);
-        const wi = weatherInfo(f.condition, hr < 7 || hr >= 17);
-        return html`<div><span>${shortHour(d, tz)}</span>${icon(wi.icon)}<b class="num">${round(f.temperature)}°</b>
-          ${this.rainCell(f, 'hour')}
-          ${f.wind_speed != null ? html`<small class="num">${icon(mdiWeatherWindy, 'i tiny')}${round(f.wind_speed)}</small>` : nothing}</div>`;
-      })}</div>` : nothing}
-      ${days.length ? html`<h3 class="sh">This week</h3><div class="days">${days.map((f) => {
-        const d = new Date(f.datetime);
-        const wi = weatherInfo(f.condition);
-        return html`<div class="drow"><b>${dayLabel(d, this.now, tz)}</b>${icon(wi.icon)}<span class="muted dl">${wi.label}</span>
-          <span class="num hl"><b>${round(f.temperature)}°</b> <span class="muted">${round(f.templow)}°</span></span>
-          <span class="num muted pp">${this.rainCell(f, 'day')}</span></div>`;
-      })}</div>` : nothing}`;
   }
 
   /** Live video (WebRTC, HLS), else HA's MJPEG proxy, else a snapshot every 10 s. */
