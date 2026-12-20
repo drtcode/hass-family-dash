@@ -175,7 +175,7 @@ const responsive = css`
     .lib { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'bar' 'list' 'side'; }
     .lib.az { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: 'bar bar' 'list az' 'side side'; }
     .azstrip { height: calc(100dvh - 24px - 76px - env(safe-area-inset-bottom)); }
-    .libsort { order: 3; }
+    .libfind { flex-basis: 100%; } /* Find on its own row; the sort pair, Watching and Missing only follow in that order and wrap */
     .posters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .libside { position: static; }
     .srow b { width: 80px; } .srow > span:last-child { width: auto; }
@@ -250,8 +250,10 @@ const responsive = css`
     .facts.readings { grid-template-columns: minmax(0, 1fr); }
     .brow .bar { width: 64px; }
     .seg button { padding: 0 14px; }
-    .frow { grid-template-columns: 44px 1fr auto; }
-    .frow .rating { grid-column: 2; justify-self: start; grid-row: 2; }
+    .frow { grid-template-columns: 44px minmax(0, 1fr); }
+    .frow .fbar { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; gap: 8px; } /* under the poster and the title, so rating, Preview and Add fit on one line */
+    .frow .fbar > :last-child { margin-left: auto; }
+    .addbtn { min-width: 80px; }
     .addsheet .seg button { padding: 0 10px; font-size: 14px; }
     .who { gap: 6px; }
     .wholbl { margin: 0 2px 0 0; }

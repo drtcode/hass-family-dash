@@ -186,6 +186,8 @@ export interface RootFolder { id?: number; path: string; accessible?: boolean; f
 export interface Lookup {
   id?: number; tvdbId?: number; tmdbId?: number; title: string; year?: number; certification?: string;
   images?: Img[]; remotePoster?: string; overview?: string; network?: string; studio?: string; runtime?: number;
+  /** Radarr's lookup only: an 11-character YouTube video id, or empty. */
+  youTubeTrailerId?: string;
 }
 
 /** Paged answers ({records}) or a plain list. */
@@ -198,6 +200,8 @@ export interface ShowVM {
   missing: number; downloading: boolean; soon: boolean;
   /** Not watched by Sonarr or Radarr, and not everything is here (v0.28): the chip says "Not watching", not "All here". */
   unwatched: boolean;
+  /** Sonarr's series flag or Radarr's movie flag (a reply without one counts as watched). The Watching filter reads this, never `unwatched`. */
+  monitored: boolean;
   /** A–Z: the sort key (sortKey(title)); search: the folded title and the app's own sortTitle. */
   key: string; fold: string; alt: string;
 }
@@ -281,7 +285,7 @@ export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem
     const sub = [seasons ? `Season ${seasons}` : '', ended ? 'ended' : s.nextAiring ? shortDay(s.nextAiring, tz) : s.network ?? ''].filter(Boolean).join(' · ');
     return {
       kind: 'tv' as const, id: s.id, title: s.title, sub, poster: posterOf(s.images), mono: mono(s.title), ...vmText(s.title, s.sortTitle),
-      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended), unwatched: notWatchedGap(s),
+      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended), unwatched: notWatchedGap(s), monitored: s.monitored !== false,
     };
   });
 }
@@ -294,7 +298,7 @@ export function movieVMs(movies: Movie[], queue: QueueItem[]): ShowVM[] {
     const soon = !m.hasFile && !m.isAvailable;
     const rt = m.runtime ? `${Math.floor(m.runtime / 60) ? `${Math.floor(m.runtime / 60)} h ` : ''}${String(m.runtime % 60).padStart(2, '0')}` : '';
     const sub = [m.year ? String(m.year) : '', soon ? (m.status === 'inCinemas' ? 'in cinemas' : 'not out yet') : rt].filter(Boolean).join(' · ');
-    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon, unwatched: m.monitored === false && !m.hasFile };
+    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon, unwatched: m.monitored === false && !m.hasFile, monitored: m.monitored !== false };
   });
 }
 
@@ -303,10 +307,12 @@ const byKey = (a: ShowVM, b: ShowVM) => Number(bucket(b.key) === '#') - Number(b
   || a.key.localeCompare(b.key, 'en', { sensitivity: 'base', numeric: true }) || a.title.localeCompare(b.title);
 /**
  * To do first: downloading, then the most missing, then the rest by title. A–Z: by sortKey, '#' first.
- * "Missing only" keeps those with something missing.
+ * "Missing only" keeps those with something missing. `watching` (v0.29) is the Watching switch: true keeps the titles
+ * the app watches (`monitored`), false keeps the others; undefined keeps all. It reads `monitored` only, never the
+ * chip's `unwatched` flag, which also needs a missing file. The filters run before the sort.
  */
-export function sortShows(list: ShowVM[], missingOnly = false, mode: SortMode = 'todo'): ShowVM[] {
-  return list.filter((s) => !missingOnly || s.missing > 0)
+export function sortShows(list: ShowVM[], missingOnly = false, mode: SortMode = 'todo', watching?: boolean): ShowVM[] {
+  return list.filter((s) => (!missingOnly || s.missing > 0) && (watching === undefined || s.monitored === watching))
     .sort(mode === 'az' ? byKey : (a, b) => Number(b.downloading) - Number(a.downloading) || b.missing - a.missing || a.title.localeCompare(b.title));
 }
 
@@ -400,7 +406,11 @@ export function kidsMayAdd(cert: string | undefined, kids: Kids): boolean {
   return lvl === null ? kids.unrated : lvl <= kids.limit;
 }
 
-export interface FoundVM { key: string; ext: number; title: string; year: string; cert: string; poster: string; mono: string; inLib: number; sub: string }
+export interface FoundVM {
+  key: string; ext: number; title: string; year: string; cert: string; poster: string; mono: string; inLib: number; sub: string;
+  /** Radarr's youTubeTrailerId, movies only (Sonarr's lookup has none). Raw: previewOf checks it before it reaches a frame. */
+  trailer?: string;
+}
 export function foundVMs(tab: ArrTab, list: Lookup[]): FoundVM[] {
   return list.slice(0, 20).map((x) => {
     const ext = Number(tab === 'tv' ? x.tvdbId : x.tmdbId) || 0;
@@ -408,6 +418,7 @@ export function foundVMs(tab: ArrTab, list: Lookup[]): FoundVM[] {
     return {
       key: `${tab}${ext}`, ext, title: x.title, year: x.year ? String(x.year) : '', cert: (x.certification ?? '').trim(), poster, mono: mono(x.title),
       inLib: Number.isInteger(x.id) && (x.id as number) > 0 ? (x.id as number) : 0, sub: (tab === 'tv' ? x.network : x.studio) ?? '',
+      ...(tab === 'mv' && typeof x.youTubeTrailerId === 'string' ? { trailer: x.youTubeTrailerId } : {}),
     };
   }).filter((v) => v.ext > 0 && v.title);
 }

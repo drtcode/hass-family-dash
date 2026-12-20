@@ -12,7 +12,10 @@
 // &arrunwatched=1 (v0.28): "Not watching" chips. Sea of Lanterns is not watched and has no file; Tiny Inventors (not watched) has 6 of
 // 12 episodes; Kitchen Heroes (watched) has Season 1 not watched, aired, with 2 of its 6 episodes (its episode list agrees).
 // Movies carry made-up youTubeTrailerId values (Sea of Lanterns "aaaaaaaaaa1"; Under the Old Oak "aaaaaaaaaa2" and PG-13; The Long Way Home none;
-// Comet Summer a bad id), for the Preview button and its kid-safe lock.
+// Comet Summer a bad id), for the Preview button and its kid-safe lock. Radarr's lookup (Add's results) carries them too (v0.29): The Kite Festival
+// "bbbbbbbbbb1" and Midnight Ferry "bbbbbbbbbb2" (PG-13: the kid-safe lock); Backyard Film Club and the rest have none, so their rows show no Preview.
+// The Watching switch (v0.29) filters on the monitored flag: Tiny Inventors and Paper Boats are not monitored in every ?arr=1 library; &arrunwatched=1 adds
+// one more unmonitored movie that has its file (Quiet Harvest), which has no chip ("All here") but is still in the Watching-off list.
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
 
 const DAY = 86_400_000;
@@ -100,10 +103,11 @@ export function arrMock(mode: string, now: Date) {
     ['Little Big Storm', 2027, false, false, 'inCinemas'], ['Under the Old Oak', 2024, true, true, 'released'], ['Comet Summer', 2025, true, true, 'released'],
     ['The Paper Kite', 2023, true, true, 'released'], ['Ice Road Puppies', 2026, true, true, 'released'],
   ];
+  if (unw) films.push(['Quiet Harvest', 2022, true, true, 'released']); // not watched, with its file: no chip, but off the Watching list
   if (mode === 'big') films.push(...bigTitles(115, 7).map((t, i): [string, number, boolean, boolean, string] => [t, 2000 + (i % 27), true, true, 'released']));
   const movies = films.map(([title, year, hasFile, isAvailable, status], i) => ({
     rootFolderPath: i % 3 === 2 ? '/data/movies-kids' : '/data/movies', path: `${i % 3 === 2 ? '/data/movies-kids' : '/data/movies'}/${title} (${year})`, tags: i % 2 ? [1] : [],
-    id: i + 1, title, ...(mode === 'big' && i % 3 === 0 ? { sortTitle: radarrSort(title) } : {}), year, hasFile, isAvailable, status, monitored: !(unw && title === 'Sea of Lanterns'), runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
+    id: i + 1, title, ...(mode === 'big' && i % 3 === 0 ? { sortTitle: radarrSort(title) } : {}), year, hasFile, isAvailable, status, monitored: !(unw && (title === 'Sea of Lanterns' || title === 'Quiet Harvest')), runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
     youTubeTrailerId: TRAILERS[title] ?? `aaaaaaaaaa${(i + 3) % 10}`,
     ...(title === 'Under the Old Oak' ? { certification: 'PG-13' } : {}), // above the kids' default limit: the kid-safe lock on Preview
   }));
@@ -143,9 +147,9 @@ export function arrMock(mode: string, now: Date) {
     { id: 1, tvdbId: 8001, title: 'Harbor Lights', year: 2021, certification: 'TV-G', network: 'Bluewater', images: poster(0) },
   ];
   const mFound = [
-    { tmdbId: 7001, title: 'The Kite Festival', year: 2025, certification: 'G', studio: 'Paper Moon', images: img(30) },
+    { tmdbId: 7001, title: 'The Kite Festival', year: 2025, certification: 'G', studio: 'Paper Moon', images: img(30), youTubeTrailerId: 'bbbbbbbbbb1' },
     { tmdbId: 7002, title: 'Owl Post', year: 2024, certification: 'PG', studio: 'Paper Moon', images: img(31) },
-    { tmdbId: 7003, title: 'Midnight Ferry', year: 2026, certification: 'PG-13', studio: 'Northlight', images: img(32) },
+    { tmdbId: 7003, title: 'Midnight Ferry', year: 2026, certification: 'PG-13', studio: 'Northlight', images: img(32), youTubeTrailerId: 'bbbbbbbbbb2' },
     { tmdbId: 7004, title: 'Cold Harbor Heist', year: 2023, certification: 'R', studio: 'Northlight', images: [] },
     { tmdbId: 7005, title: 'Backyard Film Club', year: 2025, certification: '', studio: 'Indie', images: [] },
     { id: 1, tmdbId: 6001, title: 'The Long Way Home', year: 2025, certification: 'G', studio: 'Paper Moon', images: poster(1) },
