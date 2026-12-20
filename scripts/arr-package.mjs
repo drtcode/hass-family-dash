@@ -41,6 +41,10 @@ const CALLS = [
   ['sonarr', 'make_delete_tag', 'post', '/api/v3/tag', '{"label": "delete"}'],
   ['sonarr', 'mark_delete', 'put', '/api/v3/series/editor',
     '{"seriesIds": [{{ series_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'],
+  // v0.30: Replace. Removes one download from the download client, blocklists that copy and searches for another
+  // ("Blocklist and Search" in the app). The queue id is a whole number; a bad one sends /queue/0, which the app refuses.
+  // The only DELETE in this package. Nothing in the library (no show, movie or file) is deleted.
+  ['sonarr', 'replace', 'delete', '/api/v3/queue/{{ queue_id | int(0) }}?removeFromClient=true&blocklist=true&skipRedownload=false'],
 
   ['radarr', 'status', 'get', '/api/v3/system/status'],
   ['radarr', 'movies', 'get', '/api/v3/movie', '', 20],
@@ -60,6 +64,8 @@ const CALLS = [
   ['radarr', 'make_delete_tag', 'post', '/api/v3/tag', '{"label": "delete"}'],
   ['radarr', 'mark_delete', 'put', '/api/v3/movie/editor',
     '{"movieIds": [{{ movie_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'],
+  // v0.30: Replace (as for Sonarr above).
+  ['radarr', 'replace', 'delete', '/api/v3/queue/{{ queue_id | int(0) }}?removeFromClient=true&blocklist=true&skipRedownload=false'],
 ];
 
 const block = ([app, name, method, path, payload = '', timeout], twin) => [
@@ -83,9 +89,10 @@ const HEAD = `# Family dashboard: TV & Movies (Sonarr, Radarr). Optional; instal
 #   the app's "Accept self-signed certificate" switch (input_boolean below, Settings → Movies & TV) is on.
 # - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
 #   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes), mark a show or movie
-#   for delete. The dashboard sends a command name and these values.
+#   for delete, replace one download. The dashboard sends a command name and these values.
 #   Mark for delete: make the "delete" tag, add one existing tag to one show or movie (the dashboard only ever sends "delete").
-#   It never removes a tag and nothing is ever deleted. Any signed-in HA user can call these;
+#   It never removes a tag. Replace removes one download from the download client and blocklists that copy (the app then
+#   looks for another); no show, movie or file in the library is deleted. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
 input_text:
   family_dash_sonarr_url:

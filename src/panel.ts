@@ -31,7 +31,7 @@ import { type ArtSource, editMode, effective, SETTINGS_KEY, validate, type EditM
 import { LiveStream } from './camera-stream';
 import {
   type ArrHealth, personKey, type Tag, type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
-  type ArrLib, type SortMode, type ArrApp, type ArrTab, type Episode, type Profile,
+  type ArrLib, type SortMode, type ArrApp, type ArrTab, type Episode, type Profile, type LibView, LIB_DEFAULT, LIB_KEY, readLibView,
 } from './arr';
 import { styles } from './styles';
 import { clock, hour24, longDate, type CalRange } from './time';
@@ -164,9 +164,10 @@ export class FamilyDashPanel extends LitElement {
   });
   /** Media's tabs: what's playing, and TV and Movies when Sonarr and Radarr are set up (deploy/family_dash_*arr.yaml). */
   @state() mediaTab: 'play' | ArrTab = 'play';
-  @state() missOnly = false;
-  /** The library's Watching switch (v0.29): on shows the titles the app watches, off the others. Both tabs share it, as missOnly. */
-  @state() watching = true;
+  /** The library's two switches, per tab (v0.30), kept in localStorage (LIB_KEY) on this screen. Watching on shows the titles the app watches, off the others. */
+  @state() libView: Record<ArrTab, LibView> = LIB_DEFAULT;
+  /** Replace on a Downloading row (v0.30): which row, and where it is. One row at a time. `done` shows "Looking for another copy" for a while. */
+  @state() arrRep: { key: string; state: 'confirm' | 'busy' | 'done' | 'err'; msg?: string; title?: string } | null = null;
   /** The library's search and order, per tab, for this session only (v0.21). */
   @state() arrQ: Record<ArrTab, string> = { tv: '', mv: '' };
   @state() arrSort: Record<ArrTab, SortMode> = { tv: 'todo', mv: 'todo' };
@@ -255,6 +256,7 @@ export class FamilyDashPanel extends LitElement {
     this.timers.push(window.setTimeout(() => this.checkFresh(), 5_000));
     this.timers.push(window.setInterval(() => this.checkFresh(), FRESH_CHECK_MS));
     try { this.gradeOverride = (localStorage.getItem('family-dash-grade') as Grade | null) || null; } catch { /* private mode */ }
+    try { this.libView = readLibView(localStorage.getItem(LIB_KEY)); } catch { /* private mode */ }
     try {
       const c = JSON.parse(localStorage.getItem(CAL_KEY) ?? '{}');
       if (CAL_RANGES.some(([r]) => r === c.range)) this.calRange = c.range;

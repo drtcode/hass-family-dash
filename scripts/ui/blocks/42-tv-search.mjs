@@ -1,6 +1,6 @@
 // test:ui block 42: TV & Movies: search and A–Z (v0.21)
 // Run alone: npm run test:ui -- --only 42
-import { base, check, settled, panel, ready, postersLoaded, browser } from '../helpers.mjs';
+import { base, check, settled, panel, ready, postersLoaded, browser, until } from '../helpers.mjs';
 export const title = '42. TV & Movies: search and A–Z (v0.21)';
 export default async function () {
   {
@@ -35,7 +35,7 @@ export default async function () {
       await q.fill('emile'); await settled(page);
       check(`Search (${form}): "emile" finds "Émile’s Garden"`, (await titles(page)).join('|') === 'Émile’s Garden');
       await q.fill('zzzz'); await settled(page);
-      check(`Search (${form}): nothing → "Nothing watched matches" with Clear`, /Nothing watched matches “zzzz”/.test(await p.locator('.posters .empty').textContent()) && await p.locator('.posters .empty button.libclear').count() === 1);
+      check(`Search (${form}): nothing → "Nothing in TV matches" with Search for it and Clear`, /Nothing in TV matches “zzzz”/.test(await p.locator('.posters .empty').textContent()) && await p.locator('.posters .empty button.libclear').count() === 1 && await p.locator('.posters .empty button.libsearchfor').count() === 1);
       await p.locator('.posters .empty button.libclear').click(); await settled(page);
       await q.fill('harbor'); await p.locator('button.missonly').click(); await settled(page);
       check(`Search (${form}): search + Missing only = both`, (await titles(page)).join('|') === 'Harbor Lights', (await titles(page)).join('|'));
@@ -110,6 +110,65 @@ export default async function () {
       const page = await lib('?sun=up&arr=1');
       check('A–Z: a library under 20 titles has no strip', await panel(page).locator('.azstrip').count() === 0 && await panel(page).locator('input.libq').count() === 1);
       await page.close();
+    }
+    { // v0.30 (I-003): Find with no match at all → "Search for it" opens Add with the words; Clear stays
+      const lookups = (page, cmd) => page.evaluate((c) => window.__ARR__.calls.filter((x) => x[0] === c).length, cmd);
+      const css = (loc, prop) => loc.evaluate((el, pr) => getComputedStyle(el)[pr], prop);
+      for (const [form, vp, touch, min] of [['1097', { width: 1097, height: 617 }, false, 56], ['phone', { width: 390, height: 844 }, true, 44]]) {
+        const page = await lib('?sun=up&arr=1', vp, touch);
+        const p = panel(page);
+        await p.locator('input.libq').fill('zzzz'); await settled(page);
+        const e = p.locator('.posters .empty');
+        const sf = e.locator('button.libsearchfor'), cl = e.locator('button.libclear');
+        check(`Search for it (${form}): the empty state reads "Nothing in TV matches “zzzz”"`, /Nothing in TV matches “zzzz”/.test(await e.locator('b').textContent()));
+        const sb = await sf.boundingBox(), cb = await cl.boundingBox();
+        check(`Search for it (${form}): "Search for it" sits above "Clear", stacked`, sb.y < cb.y && Math.abs(sb.x - cb.x) < 1, JSON.stringify({ sb, cb }));
+        check(`Search for it (${form}): the two fills differ (ink, then card with a line edge)`, await css(sf, 'backgroundColor') !== await css(cl, 'backgroundColor')
+          && await css(sf, 'backgroundColor') === await css(p.locator('button.libtoggle[aria-pressed="true"]').first(), 'backgroundColor')
+          && /rgb/.test(await css(cl, 'boxShadow')), `${await css(sf, 'backgroundColor')} / ${await css(cl, 'backgroundColor')}`);
+        check(`Search for it (${form}): both are full words, ${min} px or taller, inside the card`, sb.height >= min - 0.5 && cb.height >= min - 0.5 && /^Search for it$/.test((await sf.textContent()).trim()) && /^Clear$/.test((await cl.textContent()).trim())
+          && await e.evaluate((el) => [...el.querySelectorAll('button')].every((b) => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)), JSON.stringify({ sb, cb }));
+        const n0 = await lookups(page, 'family_dash_sonarr_lookup');
+        await sf.click(); await settled(page);
+        check(`Search for it (${form}): a tap opens Add with the field filled and one lookup, no Search press`, await p.locator('dash-modal input.arrq').inputValue() === 'zzzz'
+          && await until(async () => await lookups(page, 'family_dash_sonarr_lookup') === n0 + 1) && await p.locator('dash-modal .addsheet').count() === 1);
+        check(`Search for it (${form}): Add shows "Nothing found" for the lookup`, await until(async () => /Nothing found/.test(await p.locator('dash-modal .addsheet').textContent())));
+        await page.close();
+      }
+      {
+        const page = await lib('?sun=up&arr=1', { width: 1097, height: 617 }, false, 'Movies');
+        const p = panel(page);
+        await p.locator('input.libq').fill('zzzz'); await settled(page);
+        check('Search for it (Movies): "Nothing in Movies matches “zzzz”"', /Nothing in Movies matches “zzzz”/.test(await p.locator('.posters .empty b').textContent()));
+        await p.locator('.posters .empty button.libsearchfor').click(); await settled(page);
+        check('Search for it (Movies): opens Add for a movie, the Radarr lookup', await p.locator('dash-modal input.arrq').getAttribute('aria-label') === 'Find a movie' && await p.locator('dash-modal input.arrq').inputValue() === 'zzzz'
+          && await until(async () => await lookups(page, 'family_dash_radarr_lookup') === 1) && await lookups(page, 'family_dash_sonarr_lookup') === 0);
+        await page.close();
+      }
+      {
+        const page = await lib('?sun=up&arr=1&arrunwatched=1');
+        const p = panel(page);
+        await p.locator('input.libq').fill('paper boats'); await settled(page); // in the library, but not watched: Watching hides it
+        const e = p.locator('.posters .empty');
+        check('Search for it: a term that only Watching hides keeps today’s words, with Clear only', /Nothing watched matches “paper boats”/.test(await e.textContent()) && await e.locator('button.libsearchfor').count() === 0 && await e.locator('button.libclear').count() === 1);
+        await page.close();
+      }
+      {
+        const page = await lib('?sun=up&arr=1&user=tablet');
+        const p = panel(page);
+        await p.locator('input.libq').fill('zzzz'); await settled(page);
+        await p.locator('.posters .empty button.libsearchfor').click(); await settled(page);
+        check('Search for it (kid-safe tablet): Add opens with no PIN pad', await p.locator('dash-modal .addsheet').count() === 1 && await p.locator('dash-modal .keys').count() === 0 && await p.locator('dash-modal input.arrq').inputValue() === 'zzzz');
+        await page.close();
+      }
+      {
+        const page = await lib('?sun=up&arr=1');
+        const p = panel(page);
+        await p.locator('input.libq').fill('zzzz'); await settled(page);
+        await page.evaluate(async () => { window.__ARR__.down = 'sonarr'; await window.dash.el.loadArr(false); await window.dash.el.loadArr(false); }); await settled(page); // &arrdown=1 from the start shows the outage card instead of the library
+        check('Search for it: with Sonarr down the button is disabled and Clear still works', await p.locator('.posters .empty button.libsearchfor').isDisabled() && await p.locator('.posters .empty button.libclear').isEnabled());
+        await page.close();
+      }
     }
   }
 }

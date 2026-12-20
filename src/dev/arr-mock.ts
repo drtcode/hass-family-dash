@@ -9,6 +9,12 @@
 // Like Sonarr, a season's flag and its episodes' flags are separate: set_season changes only the season, set_episodes
 // only the episodes, and wanted/missing counts monitored episodes of monitored series. A season-only "unwatch" leaves
 // the missing episodes missing.
+// &arrold=029 (v0.30): v0.29, without the Replace calls (so no Replace button on Downloading rows). &arrreplace=fail: both Replace calls answer 500.
+// Replace removes a queue record, like Sonarr's and Radarr's DELETE /queue/{id}?removeFromClient=true&blocklist=true&skipRedownload=false: the
+// whole download goes (a season pack is one record per episode, sharing one downloadId), and a second later a "Waiting" record for the same
+// title appears with a new id. The Sonarr queue carries one two-episode pack (Rooftop Garden, S1 E1 and E2, downloadId "pack-1").
+// window.__ARR__.queue holds the two queue arrays (a test can push an importing row, then call loadArr(false)); window.__ARR__.down = 'radarr' (or
+// 'sonarr') takes only that app down, '1' both.
 // &arrunwatched=1 (v0.28): "Not watching" chips. Sea of Lanterns is not watched and has no file; Tiny Inventors (not watched) has 6 of
 // 12 episodes; Kitchen Heroes (watched) has Season 1 not watched, aired, with 2 of its 6 episodes (its episode list agrees).
 // Movies carry made-up youTubeTrailerId values (Sea of Lanterns "aaaaaaaaaa1"; Under the Old Oak "aaaaaaaaaa2" and PG-13; The Long Way Home none;
@@ -94,9 +100,13 @@ export function arrMock(mode: string, now: Date) {
   // wanted/missing (monitored=true): monitored episodes, aired, no file, of a monitored series. The season flag doesn't count.
   const missingNow = () => series.filter((s) => s.monitored).flatMap((s) => eps(s.id).filter((e) => e.monitored && !e.hasFile && Date.parse(e.airDateUtc) <= t0))
     .map((e) => ({ id: e.id, seriesId: e.seriesId, seasonNumber: e.seasonNumber, episodeNumber: e.episodeNumber, title: e.title, airDateUtc: e.airDateUtc }));
-  const sQueue = [
-    { id: 1, seriesId: 2, episodeId: 2049, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 360, timeleft: '00:12:10', series: { title: 'Backyard Rangers' }, episode: { seasonNumber: 4, episodeNumber: 9, title: 'The Big Dig' } },
-    { id: 2, seriesId: 5, episodeId: 5053, status: 'queued', size: 1000, sizeleft: 1000, series: { title: 'The Quiet Valley' }, episode: { seasonNumber: 5, episodeNumber: 3, title: 'Frost' } },
+  type QRec = { id: number; downloadId?: string; size: number; [k: string]: unknown };
+  const sQueue: QRec[] = [
+    { id: 1, seriesId: 2, episodeId: 2049, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 360, timeleft: '00:12:10', series: { title: 'Backyard Rangers' }, episode: { seasonNumber: 4, episodeNumber: 9, title: 'The Big Dig' }, downloadId: 'dl-sa' },
+    { id: 2, seriesId: 5, episodeId: 5053, status: 'queued', size: 1000, sizeleft: 1000, series: { title: 'The Quiet Valley' }, episode: { seasonNumber: 5, episodeNumber: 3, title: 'Frost' }, downloadId: 'dl-sb' },
+    // one season pack: a record per episode, one download (Replace drops them all)
+    { id: 3, seriesId: 12, episodeId: 12011, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 500, timeleft: '00:20:00', series: { title: 'Rooftop Garden' }, episode: { seasonNumber: 1, episodeNumber: 1, title: 'Episode 1' }, downloadId: 'pack-1' },
+    { id: 4, seriesId: 12, episodeId: 12012, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 500, timeleft: '00:20:00', series: { title: 'Rooftop Garden' }, episode: { seasonNumber: 1, episodeNumber: 2, title: 'Episode 2' }, downloadId: 'pack-1' },
   ];
   const films: Array<[string, number, boolean, boolean, string]> = [
     ['The Long Way Home', 2025, true, true, 'released'], ['Clockwork Fox', 2026, false, true, 'released'], ['Sea of Lanterns', 2026, false, true, 'released'],
@@ -111,7 +121,7 @@ export function arrMock(mode: string, now: Date) {
     youTubeTrailerId: TRAILERS[title] ?? `aaaaaaaaaa${(i + 3) % 10}`,
     ...(title === 'Under the Old Oak' ? { certification: 'PG-13' } : {}), // above the kids' default limit: the kid-safe lock on Preview
   }));
-  const mQueue = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' } }];
+  const mQueue: QRec[] = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' }, downloadId: 'dl-ma' }];
   // Tag lists per app, so make_delete_tag can add to them. &arrdel=1: the "delete" tag exists and Backyard Rangers and Clockwork Fox carry it.
   const sTags: Array<{ id: number; label: string }> = [{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'upgrade-4k' }];
   const mTags: Array<{ id: number; label: string }> = [{ id: 1, label: 'autostart' }, { id: 3, label: 'kids' }];
@@ -120,7 +130,8 @@ export function arrMock(mode: string, now: Date) {
     series.find((x) => x.title === 'Backyard Rangers')!.tags.push(9);
     movies.find((x) => x.title === 'Clockwork Fox')!.tags.push(9);
   }
-  const st = { calls: [] as Array<[string, Record<string, unknown>]>, down: '' as string };
+  let nextQueueId = 200;
+  const st = { calls: [] as Array<[string, Record<string, unknown>]>, down: '' as string, queue: { sonarr: sQueue, radarr: mQueue } };
   (window as any).__ARR__ = st;
 
   const tv = mode !== 'mv', mv = mode !== 'tv';
@@ -134,8 +145,9 @@ export function arrMock(mode: string, now: Date) {
     ...(tv ? v19.map((n) => `family_dash_sonarr_${n}`) : []),
     ...(mv ? v19.map((n) => `family_dash_radarr_${n}`) : []),
   );
-  if (!old || old === '023') names.push(...(tv ? ['family_dash_sonarr_set_season', 'family_dash_sonarr_set_episodes'] : []), ...(mv ? ['family_dash_radarr_set_monitored'] : [])); // v0.22
-  if (!old) names.push(...(tv ? ['family_dash_sonarr_make_delete_tag', 'family_dash_sonarr_mark_delete'] : []), ...(mv ? ['family_dash_radarr_make_delete_tag', 'family_dash_radarr_mark_delete'] : [])); // v0.24
+  if (!old || old === '023' || old === '029') names.push(...(tv ? ['family_dash_sonarr_set_season', 'family_dash_sonarr_set_episodes'] : []), ...(mv ? ['family_dash_radarr_set_monitored'] : [])); // v0.22
+  if (!old || old === '029') names.push(...(tv ? ['family_dash_sonarr_make_delete_tag', 'family_dash_sonarr_mark_delete'] : []), ...(mv ? ['family_dash_radarr_make_delete_tag', 'family_dash_radarr_mark_delete'] : [])); // v0.24
+  if (!old) names.push(...(tv ? ['family_dash_sonarr_replace'] : []), ...(mv ? ['family_dash_radarr_replace'] : [])); // v0.30
   // Search results: invented titles across the ratings, one already in the library.
   const img = (n: number) => [{ coverType: 'poster', remoteUrl: `https://posters.example/${n}.svg` }];
   const sFound = [
@@ -176,9 +188,11 @@ export function arrMock(mode: string, now: Date) {
     if (called.endsWith('_insecure') && !twins) throw new Error(`Action rest_command.${called} not found`);
     const service = called.replace(/_insecure$/, '');
     // an outage: &arrdown=1 (can't connect) or =html (a proxy's page with 200), or window.__ARR__.down at any time
+    // 'sonarr' or 'radarr': only that app is down
     const down = st.down || new URLSearchParams(location.search).get('arrdown');
+    const appDown = down === 'sonarr' || down === 'radarr' ? service.includes(down) : !!down;
     if (down === 'html') return { response: { status: 200, content: '<html><body>Sign in</body></html>', headers: {} } };
-    if (down) throw new Error('Client error: Cannot connect to host nas.local:8989');
+    if (down && appDown) throw new Error('Client error: Cannot connect to host nas.local:8989');
     // &arrstatus=selfsigned: only the _insecure twin gets through
     if (status === 'selfsigned' && !called.endsWith('_insecure')) throw new Error('Client error: certificate verify failed: self-signed certificate');
     if (!names.includes(service)) throw new Error(`Action rest_command.${service} not found`);
@@ -252,6 +266,19 @@ export function arrMock(mode: string, now: Date) {
         return { response: { status: 202, content: hit, headers: {} } };
       }
       case 'family_dash_radarr_set_monitored': { const x = movies.find((v) => v.id === data.movie_id); if (x) x.monitored = data.monitored === true; return ok([x]); }
+      // v0.30 Replace, as the apps do it: the queue record and every record of the same download go; a "Waiting" copy comes back a second later
+      case 'family_dash_sonarr_replace': case 'family_dash_radarr_replace': {
+        if (new URLSearchParams(location.search).get('arrreplace') === 'fail') return { response: { status: 500, content: 'error', headers: {} } };
+        const q = service.includes('sonarr') ? sQueue : mQueue;
+        const hit = q.find((x) => x.id === data.queue_id);
+        if (!hit) return { response: { status: 404, content: 'not found', headers: {} } };
+        const gone = q.filter((x) => x === hit || x.downloadId === hit.downloadId);
+        for (const x of gone) q.splice(q.indexOf(x), 1);
+        window.setTimeout(() => {
+          for (const x of gone) q.push({ ...x, id: nextQueueId++, status: 'queued', trackedDownloadState: undefined, sizeleft: x.size, timeleft: undefined, downloadId: `dl-new${nextQueueId}` });
+        }, 1000);
+        return ok({});
+      }
       case 'family_dash_sonarr_episode_search': {
         // the first missing episode is found and starts downloading
         const id = (data.episode_ids as number[])[0];

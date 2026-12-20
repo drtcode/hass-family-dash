@@ -31,7 +31,7 @@ export default async function () {
       let ys;
       check('TV & Movies: 5 posters across at 1097', await until(async () => { ys = await p.locator('button.poster').evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top))); return ys.filter((y) => y === ys[0]).length === 5; }), ys.slice(0, 6).join(','));
       const first = await p.locator('button.poster .pchip').first().textContent();
-      check('TV & Movies: downloading sorts first, then missing', /Downloading/.test(first) && /missing/.test(await p.locator('button.poster .pchip').nth(2).textContent()), first);
+      check('TV & Movies: downloading sorts first, then missing', /Downloading/.test(first) && /missing/.test(await p.locator('button.poster .pchip').nth(3).textContent()), first); // three Downloading: two shows and the two-episode pack's
       const img = p.locator('button.poster img').first();
       check('TV & Movies: posters load lazily with no referrer; no poster → placeholder', await img.getAttribute('referrerpolicy') === 'no-referrer' && await img.getAttribute('loading') === 'lazy'
         && await p.locator('button.poster:not(:has(img)) .pmono').count() > 0);
@@ -39,7 +39,7 @@ export default async function () {
       const chips = await p.locator('button.poster .pchip').allTextContents();
       check('TV & Movies: Missing only', chips.length === 3 && chips.every((c) => /missing/.test(c)), chips.join('|'));
       await p.locator('button.missonly').click(); await settled(page);
-      check('TV & Movies: the Downloading queue (active, waiting, time left)', /2 active · 1 waiting/.test(await p.locator('.dlq .hd').textContent()) && /1[23] min/.test(await p.locator('.dlq').textContent()) && /Waiting/.test(await p.locator('.dlq').textContent()));
+      check('TV & Movies: the Downloading queue (active, waiting, time left)', /4 active · 1 waiting/.test(await p.locator('.dlq .hd').textContent()) && /1[23] min/.test(await p.locator('.dlq').textContent()) && /Waiting/.test(await p.locator('.dlq').textContent()));
       await p.locator('button.findall').click(); await settled(page);
       let c1;
       check('TV & Movies: Find all missing asks both apps', await until(async () => { c1 = await arrCalls(page); return c1.includes('family_dash_sonarr_search_missing') && c1.includes('family_dash_radarr_search_missing') && /Searching for/.test(await p.locator('button.findall').textContent()); }));
@@ -165,7 +165,10 @@ export default async function () {
       check('Watching (TV): off lists only the shows the app does not watch, with their chips', t.length === 2 && t.includes('Tiny Inventors') && t.includes('Paper Boats') && await watching.getAttribute('aria-pressed') === 'false' && await chipOfTitle('Tiny Inventors') === 'Not watching', t.join('|'));
       await tab('Movies');
       t = await titles();
-      check('Watching (Movies): the switch is shared, so off lists the unwatched movies, one with its file and no chip ("All here")', await watching.getAttribute('aria-pressed') === 'false' && t.length === 2 && t.includes('Sea of Lanterns') && t.includes('Quiet Harvest')
+      check('Watching (Movies): has its own switch (v0.30), still on while TV’s is off, and lists the watched movies', await watching.getAttribute('aria-pressed') === 'true' && t.length === 7 && !t.includes('Sea of Lanterns') && !t.includes('Quiet Harvest'), t.join('|'));
+      await watching.click(); await settled(page);
+      t = await titles();
+      check('Watching (Movies): off lists the unwatched movies, one with its file and no chip ("All here")', await watching.getAttribute('aria-pressed') === 'false' && t.length === 2 && t.includes('Sea of Lanterns') && t.includes('Quiet Harvest')
         && await chipOfTitle('Quiet Harvest') === 'All here' && await chipOfTitle('Sea of Lanterns') === 'Not watching', t.join('|'));
       await watching.click(); await settled(page);
       t = await titles();
@@ -173,11 +176,44 @@ export default async function () {
       await watching.click(); await p.locator('button.missonly').click(); await settled(page);
       check('Watching: with Missing only on too, "Nothing missing" wins the words', /^Nothing missing$/.test((await p.locator('.posters .empty b').textContent()).trim()), await p.locator('.posters .empty').textContent());
       await p.locator('button.missonly').click(); await settled(page);
+      await p.locator('input.libq').fill('clockwork'); await settled(page);
+      check('Watching: off with Find matching only a watched title → "Nothing unwatched matches", Clear only (the title is in the library)', /Nothing unwatched matches “clockwork”/.test(await p.locator('.posters .empty').textContent())
+        && await p.locator('.posters .empty button.libclear').count() === 1 && await p.locator('.posters .empty button.libsearchfor').count() === 0);
       await p.locator('input.libq').fill('zzzz'); await settled(page);
-      check('Watching: off with Find and no match → "Nothing unwatched matches"', /Nothing unwatched matches “zzzz”/.test(await p.locator('.posters .empty').textContent()));
+      check('Watching: Find with no title at all → "Nothing in Movies matches" (v0.30)', /Nothing in Movies matches “zzzz”/.test(await p.locator('.posters .empty').textContent()));
       await p.locator('button.libx').click(); await settled(page);
       await watching.click(); await p.locator('button.missonly').click(); await settled(page);
       check('Watching: on with Missing only lists what is missing among the watched', await p.locator('button.poster .pchip').count() > 0 && (await p.locator('button.poster .pchip').allTextContents()).every((c) => /^(Missing|Downloading)$/.test(c.trim())) && !(await titles()).includes('Sea of Lanterns'));
+      await page.close();
+    }
+    { // v0.30 (I-040): each tab remembers Watching and Missing only on this screen (localStorage "family-dash-library")
+      const { page } = await media('?sun=up&arr=1&arrfast=1');
+      const p = panel(page);
+      const tab = async (t) => { await p.locator('.mediah [role=tab]', { hasText: t }).click(); await settled(page); };
+      const pressed = async (c) => await p.locator(`button.${c}`).getAttribute('aria-pressed');
+      await tab('TV');
+      check('Library memory: both tabs start on Watching, Missing only off', await pressed('watching') === 'true' && await pressed('missonly') === 'false');
+      await p.locator('button.watching').click(); await settled(page); // TV: Watching off
+      await tab('Movies');
+      check('Library memory: Movies keeps its own switches while TV’s Watching is off', await pressed('watching') === 'true' && await pressed('missonly') === 'false');
+      await p.locator('button.missonly').click(); await settled(page); // Movies: Missing only on
+      await tab('TV');
+      check('Library memory: TV shows its own: Watching off, Missing only off', await pressed('watching') === 'false' && await pressed('missonly') === 'false');
+      await tab('Movies');
+      check('Library memory: Movies shows its own: Watching on, Missing only on', await pressed('watching') === 'true' && await pressed('missonly') === 'true');
+      const stored = await page.evaluate(() => localStorage.getItem('family-dash-library'));
+      check('Library memory: the key holds both tabs', stored === JSON.stringify({ tv: { watching: false, missOnly: false }, mv: { watching: true, missOnly: true } }), String(stored));
+      await page.reload({ waitUntil: 'networkidle' }); await settled(page);
+      await page.evaluate(() => window.dash.el.go('media')); await settled(page);
+      await tab('TV');
+      check('Library memory: after a reload TV is still Watching off', await pressed('watching') === 'false' && await pressed('missonly') === 'false');
+      await tab('Movies');
+      check('Library memory: after a reload Movies is still Missing only on', await pressed('watching') === 'true' && await pressed('missonly') === 'true');
+      await page.evaluate(() => localStorage.setItem('family-dash-library', '{"tv":'));
+      await page.reload({ waitUntil: 'networkidle' }); await settled(page);
+      await page.evaluate(() => window.dash.el.go('media')); await settled(page);
+      await tab('TV');
+      check('Library memory: a broken stored value gives the defaults', await pressed('watching') === 'true' && await pressed('missonly') === 'false');
       await page.close();
     }
     {

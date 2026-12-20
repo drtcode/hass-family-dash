@@ -44,16 +44,22 @@ export const ARR = {
   sMarkDelete: 'family_dash_sonarr_mark_delete',
   mMakeDelTag: 'family_dash_radarr_make_delete_tag',
   mMarkDelete: 'family_dash_radarr_mark_delete',
+  // v0.30: Replace (re-run `install.sh --arr`): drop one download from the client, blocklist that copy and search for another
+  sReplace: 'family_dash_sonarr_replace',
+  mReplace: 'family_dash_radarr_replace',
 } as const;
 
 /** Tags to pick from on Add (v0.19.1 package): only those an admin gave a display name. */
 export const TAG_CMD: Record<ArrApp, ArrCmd> = { sonarr: ARR.sTags, radarr: ARR.mTags };
 
-/** Per app: the two commands behind Delete. Nothing is ever deleted: the title gets a tag and the dashboard hides it. */
+/** Per app: the two commands behind Delete. The title gets a tag and the dashboard hides it; no show or movie is removed from the library. */
 export const DEL_CMDS: Record<ArrApp, { make: ArrCmd; mark: ArrCmd }> = {
   sonarr: { make: ARR.sMakeDelTag, mark: ARR.sMarkDelete },
   radarr: { make: ARR.mMakeDelTag, mark: ARR.mMarkDelete },
 };
+
+/** Per app: the one call behind Replace on a Downloading row. It removes that download from the download client and blocklists the copy; nothing in the library is deleted. */
+export const REPLACE_CMD: Record<ArrApp, ArrCmd> = { sonarr: ARR.sReplace, radarr: ARR.mReplace };
 
 /** Per app: the commands behind Add and the quality switch. */
 export const ADD_CMDS: Record<ArrApp, { lookup: ArrCmd; roots: ArrCmd; add: ArrCmd; setProfile: ArrCmd; profiles: ArrCmd }> = {
@@ -109,7 +115,7 @@ export async function arrStatus(h: Hass, app: ArrApp): Promise<string> {
 }
 
 /** Ids these commands take; every one must be a whole number above 0. */
-const ID_KEYS = ['series_id', 'movie_id', 'tvdb_id', 'tmdb_id', 'profile_id', 'season', 'tag_id'] as const;
+const ID_KEYS = ['series_id', 'movie_id', 'tvdb_id', 'tmdb_id', 'profile_id', 'season', 'tag_id', 'queue_id'] as const;
 
 export class ArrError extends Error {}
 
@@ -139,6 +145,13 @@ export function nextHealth(prev: ArrHealth | undefined, err: string, now: number
 }
 /** Down: two misses in a row (one blip isn't news). */
 export const isDown = (x: ArrHealth | undefined): boolean => !!x && x.fails >= 2;
+/** Add, Search for it, Delete and Replace are off while this app is down or the screen is offline (HA4): one rule, `health` being that app's own. */
+export const addOff = (health: ArrHealth | undefined, online: boolean): boolean => isDown(health) || !online;
+/** The Add sheet's note while adding is off ('' when it is on): the app's own words (as the stale banner uses), or the offline words. */
+export function addOffNote(health: ArrHealth | undefined, online: boolean): string {
+  if (!online) return 'This screen is offline. Adding is off until it’s back.';
+  return isDown(health) ? `${(health!.msg || 'This app isn’t answering').replace(/[.\s]+$/, '')}. Adding is off until it’s back.` : '';
+}
 
 /** Call one command and return its JSON. Bad ids are never sent; a non-2xx answer is an ArrError. */
 export async function arrCall<T = unknown>(h: Hass, cmd: ArrCmd, data: Record<string, unknown> = {}): Promise<T> {
@@ -177,6 +190,8 @@ export interface Movie {
 export interface QueueItem {
   id: number; seriesId?: number; episodeId?: number; movieId?: number; title?: string; status?: string; trackedDownloadState?: string;
   size?: number; sizeleft?: number; timeleft?: string;
+  /** The download client's id for the download: a season pack is one queue record per episode, all with this one id. */
+  downloadId?: string;
   series?: { title?: string }; episode?: { seasonNumber?: number; episodeNumber?: number; title?: string }; movie?: { title?: string };
 }
 export interface Profile { id: number; name: string }
@@ -328,7 +343,11 @@ export function chipOf(s: ShowVM, searching: boolean): { kind: ChipKind; label: 
 
 // ---------- the queue ----------
 
-export interface QueueVM { key: string; title: string; what: string; pct: number; left: string; waiting: boolean }
+export interface QueueVM {
+  key: string; title: string; what: string; pct: number; left: string; waiting: boolean;
+  /** The row's app, the app's queue id (for Replace), whether the download is done and being imported, and the client's id for it. */
+  kind: ArrTab; id: number; importing: boolean; downloadId: string;
+}
 
 /** "00:12:34" or "1.02:03:04" → "12 min", "1 h 5 min", "26 h". */
 export function timeLeft(s: string | undefined): string {
@@ -341,7 +360,7 @@ export function timeLeft(s: string | undefined): string {
 export function queueVMs(tv: QueueItem[], mv: QueueItem[]): QueueVM[] {
   const one = (q: QueueItem, kind: ArrTab): QueueVM => {
     const pct = q.size ? Math.max(0, Math.min(100, Math.round((1 - (q.sizeleft ?? q.size) / q.size) * 100))) : 0;
-    const importing = /import/i.test(q.trackedDownloadState ?? '') || (q.size && q.sizeleft === 0);
+    const importing = /import/i.test(q.trackedDownloadState ?? '') || !!(q.size && q.sizeleft === 0);
     const waiting = !importing && /queued|delay|paused|warning/i.test(q.status ?? '');
     const e = q.episode;
     return {
@@ -349,10 +368,41 @@ export function queueVMs(tv: QueueItem[], mv: QueueItem[]): QueueVM[] {
       title: (kind === 'tv' ? q.series?.title : q.movie?.title) ?? q.title ?? '',
       what: kind === 'mv' ? 'Movie' : e ? `S${e.seasonNumber} E${e.episodeNumber}${e.title ? ` · ${e.title}` : ''}` : '',
       pct: importing ? 100 : pct, waiting, left: importing ? 'Adding…' : waiting ? 'Waiting' : timeLeft(q.timeleft) || 'Starting',
+      kind, id: q.id, importing, downloadId: typeof q.downloadId === 'string' ? q.downloadId : '',
     };
   };
   return [...tv.map((q) => one(q, 'tv')), ...mv.map((q) => one(q, 'mv'))]
     .sort((a, b) => Number(a.waiting) - Number(b.waiting) || b.pct - a.pct);
+}
+
+/** Replace's data: the queue id, a whole number above 0; else null (nothing is sent). */
+export const replaceData = (id: unknown): { queue_id: number } | null => (Number.isInteger(id) && (id as number) > 0 ? { queue_id: id as number } : null);
+
+/** How many rows are the one download `vm` is part of (a season pack is one row per episode). A row with no downloadId counts 1. */
+export function sameDownload(list: QueueVM[], vm: QueueVM): number {
+  return vm.downloadId ? Math.max(1, list.filter((x) => x.kind === vm.kind && x.downloadId === vm.downloadId).length) : 1;
+}
+
+/** The Downloading row's Replace button: the package has this app's call (it came from v0.30 or later). */
+export function arrCanReplace(h: Hass, app: ArrApp): boolean {
+  return REPLACE_CMD[app] in (h.services?.rest_command ?? {});
+}
+
+// ---------- the library's Watching and Missing only, per tab (v0.30) ----------
+
+/** The localStorage key: both switches of both tabs, as one JSON object `{ tv: { watching, missOnly }, mv: { … } }`. */
+export const LIB_KEY = 'family-dash-library';
+export interface LibView { watching: boolean; missOnly: boolean }
+export const LIB_DEFAULT: Record<ArrTab, LibView> = { tv: { watching: true, missOnly: false }, mv: { watching: true, missOnly: false } };
+/** The stored switches. Bad JSON, a missing tab or a field that isn't true or false falls back to that field's default. */
+export function readLibView(raw: string | null | undefined): Record<ArrTab, LibView> {
+  let o: Record<string, Record<string, unknown> | null> = {};
+  try { const j = JSON.parse(raw ?? ''); if (j && typeof j === 'object') o = j; } catch { /* no memory yet, or bad JSON */ }
+  const one = (t: ArrTab): LibView => {
+    const x = o[t] && typeof o[t] === 'object' ? o[t]! : {};
+    return { watching: typeof x.watching === 'boolean' ? x.watching : LIB_DEFAULT[t].watching, missOnly: typeof x.missOnly === 'boolean' ? x.missOnly : LIB_DEFAULT[t].missOnly };
+  };
+  return { tv: one('tv'), mv: one('mv') };
 }
 
 // ---------- a show's seasons (its sheet) ----------

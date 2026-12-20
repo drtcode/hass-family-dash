@@ -126,7 +126,14 @@ export const mediaStyles = css`
   .libx { position: absolute; right: 0; width: var(--tap); height: var(--tap); border-radius: 16px; display: grid; place-items: center; color: var(--muted); background: none; }
   .libx svg.i { width: 22px; height: 22px; }
   .libsort button { min-height: 46px; }
-  .posters .empty .libclear { margin-top: 10px; }
+  /* Find with no match (v0.30): Search for it (ink), then Clear (card with a line edge), stacked. Label 16/600, --tap tall (D10, D18). */
+  .libacts { display: flex; flex-direction: column; gap: var(--s2); margin-top: 10px; width: min(100%, 320px); }
+  .libacts button { min-height: var(--tap); padding: 0 var(--s4); border-radius: 16px; font: inherit; font-weight: 600; font-size: 16px; }
+  .libsearchfor { background: var(--ink); color: var(--bg); }
+  .libclear { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+  /* Add is off while Sonarr or Radarr isn't answering or the screen is offline (v0.30): the faded look Delete uses. */
+  .sbtn:disabled, .arradd:disabled, .popadd:disabled, .libsearchfor:disabled, .qrepl:disabled { opacity: .6; cursor: default; }
+  .addoffnote { margin: 0; }
   .poster { scroll-margin-top: 12px; }
   .azstrip { position: sticky; top: 12px; align-self: start; height: calc(100dvh - 24px); display: flex; flex-direction: column; justify-content: space-between;
     border-radius: 16px; background: var(--well); padding: 6px 0; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -156,6 +163,20 @@ export const mediaStyles = css`
   .qrow b { font-size: 15px; } .qrow > span { font-size: 13px; }
   .qbar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
   .qbar .prog { flex: 1; margin: 0; } .qbar small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  /* Replace on a Downloading row (v0.30): an icon button at the right, the row's text in the first column. */
+  .qrow.hasrep { display: grid; grid-template-columns: minmax(0, 1fr) var(--tap); column-gap: 10px; align-items: center; }
+  .qrow.hasrep > * { grid-column: 1; min-width: 0; }
+  .qrow.hasrep > .qrepl { grid-column: 2; grid-row: 1 / span 3; }
+  .qrepl { width: var(--tap); height: var(--tap); border-radius: 16px; background: var(--well); color: var(--ink); display: grid; place-items: center; }
+  .qrepl svg.i { width: 22px; height: 22px; }
+  .repmsg { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .repdone { margin: 0 0 var(--s2); font-size: 14px; font-weight: 600; }
+  .qrow.reprow { gap: var(--s2); padding: var(--s3); margin: 4px 0; border-radius: 16px; background: var(--well); border-top: 0; }
+  .reprow p { margin: 0; font-size: 16px; font-weight: 400; white-space: normal; }
+  .repbtns { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .repcancel { flex: 1 1 80px; min-height: var(--tap); border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; }
+  .repcancel:disabled { opacity: .6; cursor: default; }
+  .repbtns hold-button { flex: 2 1 140px; --hold-radius: 16px; }
   .prog i.done { background: var(--muted); }
   .missbox p { margin: 0; font-size: 15px; }
   .findall, .findshow { margin-top: 10px; width: 100%; min-height: var(--tap); border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; font-size: 16px; background: var(--well); color: var(--ink); }
