@@ -1,13 +1,21 @@
-// Screenshots of the dev harness (fixtures from the house). Run `npm run dev` first.
-// Every row runs on the sample house (house=sample), and picks lights and rooms by position, so any snapshot works.
-// Save the PNGs in hass-dash-ops (rounds/vX.Y.Z/shots/), never in a public repo: they show the house.
-// node scripts/shots.mjs [scale] -> shots/*.png
+// Screenshots of the dev harness. Run `npm run dev` first. They run on the made-up house (fixtures.sample/) by default.
+// `--house` shows your own snapshot (fixtures/) instead: save those PNGs only in hass-dash-ops (rounds/vX.Y.Z/shots/), never in a public repo,
+// because they show the house. Every PNG goes to shots/ (git-ignored). Each page asks the dev server for its set with the
+// `x-dash-fixtures` header (scripts/fixture-set.mjs), so it works whatever the server serves by default.
+// Every row picks lights and rooms by position, so any snapshot works. The shots run on N workers (default 4), each on its own page.
+// node scripts/shots.mjs [scale] [--house] [--workers N] -> shots/*.png
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
+import { parseShotArgs } from './shots-args.mjs';
+import { runPool } from './ui-pool.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const scale = Number(process.argv[2] ?? 1);
+let opts;
+try { opts = parseShotArgs(process.argv.slice(2)); }
+catch (e) { console.error(`shots: ${e.message}`); process.exit(2); }
+const { scale, house, workers } = opts;
+const set = house ? 'house' : 'sample';
 const base = 'http://127.0.0.1:5173/';
 const morning = '2026-12-11T07:42:00Z'; // the harness runs on GMT
 const evening = '2026-12-11T19:55:00Z';
@@ -131,9 +139,6 @@ const shots = [
   ['tablet-settings-tags', 1097, 617, `?now=${morning}&sun=up&arr=1`, 'setTags'],
 ];
 
-mkdirSync('shots', { recursive: true });
-const browser = await chromium.launch();
-const errors = [];
 // Open a detail sheet before the shot.
 const sheets = {
   batteries: (p) => p.locator('button.chip', { hasText: 'batteries' }).click(),
@@ -212,25 +217,57 @@ const sheets = {
   },
 };
 
-for (const [name, w, h, qs, sheet] of shots) {
-  const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
-  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
-  // Made-up posters for the made-up library (?arr=1): plain colour fields.
-  await page.route('https://posters.example/**', (r) => { const n = Number(/(\d+)\.svg/.exec(r.request().url())?.[1] ?? 0);
-    r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="hsl(${(n * 47) % 360} 30% 42%)"/><circle cx="100" cy="120" r="54" fill="hsl(${(n * 47 + 160) % 360} 40% 70%)"/></svg>` }); });
-  await page.goto(base + qs + (qs.includes('house=') ? '' : '&house=sample'), { waitUntil: 'networkidle' });
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(700);
-  if (sheet) { await sheets[sheet](page.locator('family-dash-panel'), page); await page.waitForTimeout(qs.includes('cams=') ? 1500 : 700); }
-  const overflow = await page.evaluate(() => {
-    const host = document.querySelector('family-dash-panel');
-    return { scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, w: innerWidth, h: innerHeight, host: !!host };
-  });
-  await page.screenshot({ path: `shots/${name}.png`, fullPage: !name.startsWith('phone') && !sheet });
-  console.log(name, JSON.stringify(overflow));
-  if (name.startsWith('tablet-real-now') && overflow.scrollH > overflow.h) errors.push(`${name}: Now scrolls at ${w}×${h}`);
-  await page.close();
+// Does the dev server know the header? An older one ignores it and serves its default set.
+{
+  let res;
+  try { res = await fetch(base + 'fixtures/states.json', { headers: { 'x-dash-fixtures': set } }); }
+  catch { console.error(`shots: no dev server at ${base}. Run npm run dev first.`); process.exit(2); }
+  if (res.status !== 200 || res.headers.get('x-dash-fixtures') !== set) {
+    console.error(house && res.headers.get('x-dash-fixtures') === 'house'
+      ? 'shots: no house snapshot: copy fixtures/ in from hass-dash-ops (CLAUDE.md)'
+      : 'shots: restart npm run dev: it predates the fixtures header');
+    process.exit(2);
+  }
 }
+
+mkdirSync('shots', { recursive: true });
+const browser = await chromium.launch();
+
+/** One shot on its own page. Returns { results: [line], errors } for the pool to merge in list order. */
+async function shoot([name, w, h, qs, sheet]) {
+  const errors = [];
+  let page;
+  try {
+    page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
+    page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+    // Only fixture requests gain the header: a custom header on an outside host would force a CORS preflight.
+    await page.route(`${base}fixtures/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-dash-fixtures': set } }));
+    // Made-up posters for the made-up library (?arr=1): plain colour fields.
+    await page.route('https://posters.example/**', (r) => { const n = Number(/(\d+)\.svg/.exec(r.request().url())?.[1] ?? 0);
+      r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="hsl(${(n * 47) % 360} 30% 42%)"/><circle cx="100" cy="120" r="54" fill="hsl(${(n * 47 + 160) % 360} 40% 70%)"/></svg>` }); });
+    await page.goto(base + qs + (qs.includes('house=') ? '' : '&house=sample'), { waitUntil: 'networkidle' });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(700);
+    if (sheet) { await sheets[sheet](page.locator('family-dash-panel'), page); await page.waitForTimeout(qs.includes('cams=') ? 1500 : 700); }
+    const overflow = await page.evaluate(() => {
+      const host = document.querySelector('family-dash-panel');
+      return { scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, w: innerWidth, h: innerHeight, host: !!host };
+    });
+    await page.screenshot({ path: `shots/${name}.png`, fullPage: !name.startsWith('phone') && !sheet });
+    if (name.startsWith('tablet-real-now') && overflow.scrollH > overflow.h) errors.push(`${name}: Now scrolls at ${w}×${h}`);
+    return { line: `${name} ${JSON.stringify(overflow)}`, errors };
+  } catch (e) {
+    errors.push(`${name}: ${String(e?.message ?? e).split('\n')[0]}`);
+    return { line: `${name} failed`, errors };
+  } finally { await page?.close(); }
+}
+
+console.log(`shots: fixtures ${set}, ${workers} worker${workers === 1 ? '' : 's'}, scale ${scale}`);
+const started = Date.now();
+const done = await runPool(shots, workers, shoot);
 await browser.close();
+for (const d of done) console.log(d.line);
+const errors = done.flatMap((d) => d.errors);
 if (errors.length) { console.log('ERRORS:\n' + errors.join('\n')); process.exitCode = 1; }
+console.log(`shots: ${shots.length} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
