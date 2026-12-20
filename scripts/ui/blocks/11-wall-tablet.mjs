@@ -1,6 +1,6 @@
 // test:ui block 11: The real wall tablet: 1920×1080 at 175% is about 1097×617
 // Run alone: npm run test:ui -- --only 11
-import { check, open, panel } from '../helpers.mjs';
+import { check, open, panel, browser, base, ready, settled } from '../helpers.mjs';
 export const title = '11. The real wall tablet: 1920×1080 at 175% is about 1097×617';
 export default async function () {
   {
@@ -28,5 +28,38 @@ export default async function () {
     const nb = await panel(night.page).locator('.night .nsub').boundingBox();
     check('1097×617: night clock fits', !!nb && nb.y + nb.height <= 617);
     await night.page.close();
+  }
+  {
+    // Now's right column fits at odd numbers of scenes and lights, and the page keeps answering. The fit rule used to send the column
+    // back and forth for ever at some counts and heights, which froze the tablet. A frozen page answers nothing, so each step is raced
+    // against 5 s (real time). The tablet's own size comes first (1097×617, the plan's check); then the same counts open at nearby heights,
+    // because which height sends a rule round in circles depends on the fonts and the house.
+    const answers = (work) => Promise.race([Promise.resolve(work).then(() => true, () => false), new Promise((r) => setTimeout(() => r(false), 5000))]);
+    const openAt = async (counts, height) => {
+      const page = await browser.newPage({ viewport: { width: 1097, height } });
+      page.__clock = true;
+      const warned = [];
+      page.on('console', (m) => { if (m.text().includes('fitting stopped')) warned.push(m.text()); });
+      const opened = await answers(page.goto(`${base}?sun=up&user=kiosk&sidebar=hidden&${counts}`, { waitUntil: 'networkidle' }).then(() => ready(page)));
+      return { page, warned, ok: opened && await answers(page.evaluate(() => 1)) };
+    };
+    const close = (page) => page.close().catch(() => { /* a frozen page may not close */ });
+    for (const counts of ['scenes=3&lights=7', 'scenes=5&lights=7', 'scenes=5&lights=9']) {
+      const { page, warned, ok } = await openAt(counts, 617);
+      check(`1097×617 kid-safe Now, ${counts}: the page opens and answers`, ok);
+      if (ok) {
+        check(`1097×617 kid-safe Now, ${counts}: fits without scrolling`, await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+        check(`1097×617 kid-safe Now, ${counts}: the fit rule settles by itself (no "fitting stopped" warning)`, !warned.length, warned[0] ?? '');
+      }
+      await close(page);
+      const heights = [560, 576, 592, 608, 624, 640, 656, 672];
+      const frozen = [], warns = [];
+      for (let i = 0; i < heights.length; i += 4) {
+        const batch = await Promise.all(heights.slice(i, i + 4).map(async (h) => ({ h, ...(await openAt(counts, h)) })));
+        for (const r of batch) { if (!r.ok) frozen.push(r.h); if (r.warned.length) warns.push(r.h); await close(r.page); }
+      }
+      check(`Now, ${counts}: the page answers at 8 heights from 560 to 672`, !frozen.length, `froze at ${frozen.join(', ')}`);
+      check(`Now, ${counts}: the fit rule settles at those heights too (no "fitting stopped" warning)`, !warns.length, `warned at ${warns.join(', ')}`);
+    }
   }
 }

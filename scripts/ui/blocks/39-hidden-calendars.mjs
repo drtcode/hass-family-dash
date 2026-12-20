@@ -1,8 +1,35 @@
 // test:ui block 39: Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Water card on Security
 // Run alone: npm run test:ui -- --only 39
-import { check, settled, open, panel } from '../helpers.mjs';
+import { check, settled, open, panel, until } from '../helpers.mjs';
 export const title = '39. Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Water card on Security';
 export default async function () {
+  {
+    // A calendar hidden in Settings (Names and hiding) is hidden on Now too, though Now fetched its events before the settings arrived.
+    // house=sample is written out (track() adds it too): a local house.config.json that lists `calendars` must not decide this check.
+    const { page } = await open('?sun=up&sample=1&hidecal=1&house=sample&now=2026-12-17T07:42:00Z');
+    const p = panel(page);
+    const fromFamily = () => page.evaluate(() => window.dash.el.shownEvents.filter((e) => e.calendar === 'calendar.family_example').length);
+    const loaded = await until(async () => page.evaluate(() => !!window.dash.el.houseLayer && window.dash.el.events.length > 0));
+    check('Hidden in Settings: the settings and the events have both arrived', loaded);
+    check('Hidden in Settings: Now has no Family events (shownEvents)', await fromFamily() === 0);
+    check('Hidden in Settings: the agenda shows none of them', !/Swim lessons/.test(await p.locator('.card.agenda').textContent()));
+    await page.evaluate(() => window.dash.el.go('calendar')); await settled(page);
+    check('Hidden in Settings: the Calendar view has no Family chip', await p.locator('.cchip', { hasText: 'Family' }).count() === 0);
+    await page.evaluate(() => window.dash.el.go('now')); await settled(page);
+    await page.evaluate(() => window.dash.sysSet('family-dash-settings', {})); // Settings clears the hide, as an admin's save does
+    check('Shown again in Settings: its events are back on Now without a reload', await until(async () => (await fromFamily()) > 0));
+    await settled(page);
+    check('Shown again in Settings: the agenda has them', /Swim lessons/.test(await p.locator('.card.agenda').textContent()));
+    // E9: a reload that fails keeps the events Now already has
+    const kept = await page.evaluate(async () => {
+      const el = window.dash.el, n = el.events.length;
+      el.hass.callApi = async () => { throw new Error('Home Assistant is down'); };
+      await (await import('/src/screens/calendar.ts')).loadEvents(el);
+      return { n, after: el.events.length };
+    });
+    check('A failed reload keeps the events Now has', kept.n > 0 && kept.after === kept.n, `${kept.n} → ${kept.after}`);
+    await page.close();
+  }
   {
     const { page } = await open('?sun=up&sample=1&now=2026-12-17T07:42:00Z');
     const p = panel(page);
