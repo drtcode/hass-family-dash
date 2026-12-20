@@ -5,7 +5,6 @@ import {
   mdiFire, mdiLightbulbOutline, mdiMenu, mdiUpdate, mdiPalette, mdiChevronRight, mdiWaterOutline, mdiWeatherWindy,
   mdiBatteryOutline, mdiWater, mdiCheck, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiTelevisionOff,
 } from '@mdi/js';
-import { config } from '../config';
 import { house } from '../discover';
 import type { ApplianceVM } from '../appliances';
 import {
@@ -19,7 +18,7 @@ import { clock, dayLabel, dayOffset, hour24, longDate, shortHour } from '../time
 import type { CalEvent, Forecast } from '../types';
 import { tapPerson } from './kidsafe';
 import { renderToggle } from './rooms';
-import { LOADER_HINT_KEY, atTime, icon } from './shared';
+import { LOADER_HINT_KEY, applyUpdate, atTime, availableUpdate, icon } from './shared';
 
 export function renderHeader(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
@@ -52,37 +51,6 @@ export function renderHeader(host: FamilyDashPanel): TemplateResult {
         </div>` : nothing}
       </div>
     </header>`;
-}
-
-/** Admins only: a newer signed release, from the updater's sensor. */
-export function availableUpdate(host: FamilyDashPanel): string | null {
-  const h = host.hass!;
-  if (!h.user?.is_admin) return null;
-  const latest = h.states[config.updateSensor]?.state ?? '';
-  const v = (s: string) => /^v(\d+)\.(\d+)\.(\d+)/.exec(s)?.slice(1).map(Number);
-  const a = v(latest), b = v(__DASH_VERSION__);
-  if (!a || !b || !/^v\d+\.\d+\.\d+$/.test(latest)) return null;
-  const newer = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-  return newer > 0 ? latest : null;
-}
-
-export async function applyUpdate(host: FamilyDashPanel, version: string) {
-  host.updating = 'Installing ' + version + '…';
-  try {
-    const r = await host.hass!.callService('shell_command', 'family_dash_update', { version }, undefined, false, true);
-    const res = r?.response ?? r;
-    if (res?.returncode === 0) {
-      host.updating = `Installed ${version}. Reloading…`;
-      try { localStorage.setItem('family-dash-bust', String(Date.now())); } catch { /* ignore */ }
-      window.setTimeout(() => location.reload(), 1200);
-    } else {
-      host.updating = '';
-      host.error = `Update not installed: ${String(res?.stdout ?? 'no answer').trim().slice(0, 120)}`;
-    }
-  } catch {
-    host.updating = '';
-    host.error = 'Update not installed: Home Assistant refused the request';
-  }
 }
 
 /**

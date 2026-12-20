@@ -1,4 +1,5 @@
-// What the screens share: the icon helper, kid-safe checks, time text, poster image and the types the panel and screens pass around.
+// What the screens share: the icon helper, kid-safe checks, time text, poster image, the update notice's two calls and the types the panel and screens pass around.
+import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
 import { config } from '../config';
 import type { EventFields } from '../model';
@@ -60,4 +61,35 @@ export const icon = (d: string, cls = 'i') => html`<svg class=${cls} viewBox="0 
 export function posterImg(vm: { mono: string; poster: string }): TemplateResult {
   return html`<span class="pmono" aria-hidden="true">${vm.mono}</span>${vm.poster ? html`<img alt="" src=${vm.poster} loading="lazy" referrerpolicy="no-referrer"
       @error=${(e: Event) => { (e.target as HTMLElement).style.display = 'none'; }}>` : nothing}`;
+}
+
+/** Admins only: a newer signed release, from the updater's sensor. */
+export function availableUpdate(host: FamilyDashPanel): string | null {
+  const h = host.hass!;
+  if (!h.user?.is_admin) return null;
+  const latest = h.states[config.updateSensor]?.state ?? '';
+  const v = (s: string) => /^v(\d+)\.(\d+)\.(\d+)/.exec(s)?.slice(1).map(Number);
+  const a = v(latest), b = v(__DASH_VERSION__);
+  if (!a || !b || !/^v\d+\.\d+\.\d+$/.test(latest)) return null;
+  const newer = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return newer > 0 ? latest : null;
+}
+
+export async function applyUpdate(host: FamilyDashPanel, version: string) {
+  host.updating = 'Installing ' + version + '…';
+  try {
+    const r = await host.hass!.callService('shell_command', 'family_dash_update', { version }, undefined, false, true);
+    const res = r?.response ?? r;
+    if (res?.returncode === 0) {
+      host.updating = `Installed ${version}. Reloading…`;
+      try { localStorage.setItem('family-dash-bust', String(Date.now())); } catch { /* ignore */ }
+      window.setTimeout(() => location.reload(), 1200);
+    } else {
+      host.updating = '';
+      host.error = `Update not installed: ${String(res?.stdout ?? 'no answer').trim().slice(0, 120)}`;
+    }
+  } catch {
+    host.updating = '';
+    host.error = 'Update not installed: Home Assistant refused the request';
+  }
 }

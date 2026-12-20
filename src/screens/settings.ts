@@ -16,8 +16,7 @@ import {
 } from '../arr';
 import { pinAdminWrite } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
-import { applyUpdate, availableUpdate } from './now';
-import { icon, kidUser } from './shared';
+import { applyUpdate, availableUpdate, icon, kidUser } from './shared';
 
 export const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
 
