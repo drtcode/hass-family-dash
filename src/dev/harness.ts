@@ -33,6 +33,7 @@
 //   ?sidebar=hidden    the user hides HA's sidebar (the wall tablet): shows the Exit hold
 //   ?air=1             sample air-quality readings in two rooms (the first area that has a light)
 //   ?busy=1            five extra sample lights in that area (its room card shows "+N more")
+//   ?scenes=N&lights=N Now keeps the first N scenes and N lights of the made-up house (up to 5 and 9), to fit its right column at odd counts
 //   ?served=v9.9.9     the server has a newer dash.js installed (the screen reloads when idle)
 //   ?adult=1           start in adult mode as the first adult (2 = second); window.dash.adult(i) does it later
 //   ?setadults=0       settingsAdults names nobody (adult mode, but read-only Settings)
@@ -313,6 +314,13 @@ async function boot() {
       reg.entities[id] = { entity_id: id, area_id: lightArea };
     }
   }
+  // The first N scenes and N lights stay; the others are gone, so Now's column holds that many (the made-up house has 5 scenes and 9 lights).
+  const keep = (flag: string, ids: string[]) => {
+    const n = Number(q.get(flag));
+    if (q.get(flag) !== null && Number.isInteger(n) && n >= 0) for (const id of ids.slice(n)) delete states[id];
+  };
+  keep('scenes', Object.keys(states).filter((id) => id.startsWith('scene.')));
+  keep('lights', Object.keys(states).filter((id) => id.startsWith('light.')));
   if (q.get('appliances') === '1' && reg.entities && reg.devices && reg.areas && reg.floors) {
     const floor = Object.keys(reg.floors)[0];
     reg.areas['sample_kitchen'] = { area_id: 'sample_kitchen', name: 'Sample kitchen', floor_id: floor };
