@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.28.0
+- **Fixed:** the wall tablet's Now screen no longer freezes with some numbers of scenes and lights.
+- **Fixed:** a calendar hidden in Settings (Names and hiding) no longer shows on Now.
+- **Fixed:** TV & Movies says **Not watching** on a show or movie that Sonarr or Radarr isn't watching and that isn't all there; it said **All here**.
+- **Docs and tests:** two interaction checks that failed at random (adult mode ending when idle) now wait for page time properly.
+- **No need to run `--arr` again.**
+
 ## v0.27.0
 - **Docs and tests:** nothing changes on the screen: the dashboard's code is reorganised by screen (one code file and one CSS file each), so later changes land faster.
 - **No need to run `--arr` again.**
