@@ -14,7 +14,7 @@ hass-dash-ops repo, never here.
 - Throwaway scripts and copies go in /tmp, never in this repo.
 - test:ui prints the FAIL lines and one summary line (`test:ui: <n> pass, <m> fail, <k> blocks crashed`), so
   run `npm run test:ui 2>&1 | tail -30`. For a quick loop run one block: `npm run test:ui -- --only 44`
-  (`-- --list` shows the blocks). A full run takes about 3 minutes (four blocks at a time; `-- --workers N`). Reviewers read
+  (`-- --list` shows the blocks). A full run takes about 2 minutes (four blocks at a time; `-- --workers N`). Reviewers read
   the PR check (job "test, build, test:ui") instead of running it.
 
 ## How work lands

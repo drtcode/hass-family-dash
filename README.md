@@ -148,8 +148,8 @@ The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `re
 forecasts). It's never committed. Without one, the harness and `npm run test:ui` use `fixtures.sample/`, a small
 made-up house that is committed. The dev server picks one set of files, never a mix, and prints which at start.
 `DASH_FIXTURES=sample npm run dev` serves the made-up house even when `fixtures/` is there; `DASH_FIXTURES=house`
-needs `fixtures/` and stops with a message when it is missing. For the same reason this README has no screenshots:
-the harness can show your own private snapshot, so screenshots aren't committed.
+needs `fixtures/` and stops with a message when it is missing. This README has no screenshots: the harness can
+show your own private snapshot, so screenshots aren't committed.
 
 `npm run test:ui` runs every numbered block even when one crashes, then prints the FAIL lines and one summary
 line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). A line before it says

@@ -4,7 +4,7 @@
 // - scripts/ui-pool.mjs (the worker pool, the file-order merge, `--workers`, until) does what test:ui relies on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { parseWorkers, report, runPool, until } from '../scripts/ui-pool.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -55,8 +55,9 @@ test('fixtures.sample: each cal_<id>.json matches a calendar in states.json, and
   const cals = states.filter((s) => s.entity_id.startsWith('calendar.')).map((s) => s.entity_id.slice('calendar.'.length));
   assert.ok(cals.length >= 2, 'two calendars');
   for (const c of cals) assert.ok(existsSync(new URL(`../fixtures.sample/cal_${c}.json`, import.meta.url)), `cal_${c}.json exists`);
-  const files = ['cal_family_events_example', 'cal_bin_days_example'];
-  for (const f of files) assert.ok(cals.includes(f.slice('cal_'.length)), `${f}.json belongs to a calendar`);
+  const files = readdirSync(new URL('../fixtures.sample/', import.meta.url)).filter((f) => /^cal_.*\.json$/.test(f));
+  assert.ok(files.length >= 2, 'two calendar files');
+  for (const f of files) assert.ok(cals.includes(f.slice('cal_'.length, -'.json'.length)), `${f} belongs to a calendar`);
 });
 
 test('fixtures.sample: it has what the 46 blocks look for', () => {

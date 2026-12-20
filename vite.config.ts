@@ -82,5 +82,6 @@ export default defineConfig({
     // Screens read this first line to notice a newer install (src/freshness.ts).
     rollupOptions: { output: { banner: `/*! family-dash ${version} */` } },
   },
-  server: { host: '127.0.0.1', port: 5173, strictPort: true },
+  // cors: false stops other websites reading this server's files (Vite 6.0.7 sends Access-Control-Allow-Origin: * otherwise).
+  server: { host: '127.0.0.1', port: 5173, strictPort: true, cors: false },
 });
