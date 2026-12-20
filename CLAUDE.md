@@ -31,6 +31,7 @@ hass-dash-ops repo, never here.
   README and DEPLOY for every user-visible change.
 - Claude never tags or signs. Merging a PR that bumps the version tags it and builds the release
   (.github/workflows/release.yml); the PM then runs npm run release -- vX.Y.Z, which waits for the build and signs.
+- Claude never deletes branches. The PM runs npm run cleanup after a merge.
 
 ## Chat with the PM
 - Fewest words that keep it accurate. Lead with the point.

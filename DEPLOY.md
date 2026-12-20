@@ -259,6 +259,11 @@ tests that commit, tags it and publishes the release (a failed build leaves no t
 on main). You can also start it from Actions > Release > Run workflow, with a commit on main. Claude never tags
 or signs. Only you sign, on your computer.
 
+**Old branches:** after a merge, `npm run cleanup` (same computer setup) lists the branches that are safe to
+delete: every commit already on GitHub's main, no open pull request, not main, and not the branch you're on. A
+round still in progress keeps its branches. It asks y/N, then deletes them on GitHub and here (`git branch -d`,
+which refuses anything unmerged). `--dry-run` only lists; `--yes` skips the question. Tags are never touched.
+
 **By hand, if you prefer:**
 1. `git pull`, then `git tag v0.3.0 && git push origin v0.3.0`.
 2. Wait about 2 minutes. GitHub Actions (`.github/workflows/release.yml`) builds and tests the release, then
