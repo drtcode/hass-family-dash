@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.30.0
+- Settings → Names and hiding lists everything that is hidden now, above Find, each with a Hide box. Untick one and press Save to bring it back.
+- **Changed:** a hidden item now hides even where the settings name it: a named scene, light, calendar, thermostat, leak sensor, camera or media player that is hidden no longer shows. A hidden leak sensor raises no Water detected alert. A house that hid something and also named it will see it vanish.
+- Settings → Calendars lists a hidden calendar too, with a muted **Hidden**, so saving Calendars no longer drops it.
+- **Changed:** Rooms cards are a fifth shorter on the tablet: one row of controls, the rest under "+N more".
+- **Changed:** on the tablet, a room with a wet leak sensor shows only the water warning and "+N more".
+- **Changed:** Security's Water card is now called Leaks.
+- **Search for it:** when Find in TV or Movies finds nothing, **Search for it** opens Add with your words already searched. **Clear** stays.
+- **Changed:** Add (the header button, Search, each result's Add and **Search for it**) is off while Sonarr or Radarr isn't answering, or the screen is offline, and the Add sheet says why. It comes back by itself.
+- **Changed:** TV and Movies each remember their own **Watching** and **Missing only** on this screen. They used to share one pair that started over on every reload.
+- **Replace on downloads:** each row in **Downloading** has a **Replace** button (hold to confirm; a grown-up's PIN first on the kid-safe tablet). It drops that download, blocklists that copy and searches for another. Nothing in the library is deleted. A season pack goes as a whole.
+- **Run the `--arr` installer line again** (new calls: drop one download and blocklist it, for Sonarr and Radarr). Until then the page has no Replace button.
+
 ## v0.29.0
 - **Changed:** TV & Movies has a **Watching** switch beside **Missing only**. It starts on and shows only the shows and movies Sonarr or Radarr watches; turn it off to see only the ones they don't. Unwatched titles are hidden until you turn it off.
 - **Preview on Add:** each movie in Add's search results has a **Preview** button, before **Add**, that plays its trailer (a grown-up's PIN first above the kids' limit, as on the movie's page).

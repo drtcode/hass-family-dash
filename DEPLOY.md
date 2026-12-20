@@ -109,7 +109,7 @@ missing, what's downloading, and **Find missing**. Set up either one, or both.
 
 **How it works.** One small package, `packages/family_dash_arr.yaml`, holds fixed `rest_command`s. They read, search,
 add, change a quality profile, turn Watching on or off (v0.22) and mark a show or movie for delete (v0.24: make the
-"delete" tag and add it to one title): there is no delete and no free-form path, and ids are whole numbers. The addresses live in two
+"delete" tag and add it to one title), and replace a download (v0.30: remove one queue item from the download client, blocklist that copy and search again): nothing in the library is deleted (Replace removes one download from the download client) and there is no free-form path, and ids are whole numbers. The addresses live in two
 helpers (`input_text.family_dash_sonarr_url`, `…_radarr_url`) that you set from the dashboard; HA checks each one is a
 plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's `secrets.yaml`: the dashboard has no
 key field, and the browser never sees them.
@@ -211,8 +211,9 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
   sends the "delete" tag, but the HA call takes any tag id: anyone who can call HA's API can add any one existing tag to
   any one title (tags can steer an indexer, download client, release profile or notification). It never removes a tag
   and never deletes anything, so the worst case is a title hidden, or a title steered by a tag, until a grown-up fixes the tag in Sonarr or Radarr.
+- **Replace** (v0.30): it removes one download from the download client, blocklists that copy and starts a search for another. The HA call takes any whole-number queue id, so anyone who can call HA's API can drop any one download, one at a time. The worst case is a dropped download and a new search; nothing in the library is lost. The PIN keeps small hands out; it is not a boundary.
 
-Nothing here can delete.
+Replace removes one download from the download client; nothing in the library is deleted.
 
 ## 4. Publishing a release (maintainer)
 
@@ -392,4 +393,4 @@ local-network-only login are what keep that out of reach.
 Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
 above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and
-Watching / Not watching (it changes Sonarr's episode flags) and Delete (it tags a title in Sonarr or Radarr). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.
+Watching / Not watching (it changes Sonarr's episode flags), Delete (it tags a title in Sonarr or Radarr) and Replace (it drops one download from the download client). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.
