@@ -116,7 +116,7 @@ export default async function () {
       check('Watching: a show not watched in Sonarr → no toggles, "Turn it on in Sonarr first"', await p.locator('dash-modal button.watch').count() === 0
         && /Not watching this show\. Turn it on in Sonarr first\./.test(await p.locator('dash-modal .seasons').textContent()));
       await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
-      await p.locator('button.watching').click(); await settled(page); // back on: the Movies tab shares the switch
+      await p.locator('button.watching').click(); await settled(page); // back on (TV's own switch; Movies has its own, v0.30)
       await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
       await show(page, 'The Long Way Home');
       check('Watching (movie): no seasons, one "This movie" row with a toggle', await p.locator('dash-modal .season').count() === 1 && /This movie/.test(await p.locator('dash-modal .season').textContent())

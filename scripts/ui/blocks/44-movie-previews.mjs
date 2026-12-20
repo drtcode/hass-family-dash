@@ -255,8 +255,10 @@ export default async function () {
         await page.close();
       }
       { // offline: the browser, and Radarr down (the results stay on screen)
-        const page = await lib('?sun=up&arr=1&arrfast=1&preview=offline');
+        // v0.30: Add is off while the screen is offline, so search online first, then lose the network with Add open
+        const page = await lib('?sun=up&arr=1&arrfast=1');
         await addOpen(page);
+        await page.evaluate(() => { window.__DASH_OFFLINE__ = true; window.dispatchEvent(new Event('offline')); }); await settled(page);
         const b = pvBtn(page, 'The Kite Festival');
         check('Add Preview: browser offline → no Preview button on any result', await b.count() === 0 && await panel(page).locator('dash-modal .frow').count() > 0 && await panel(page).locator('dash-modal .previewbtn').count() === 0);
         await page.close();
@@ -299,8 +301,9 @@ export default async function () {
         let f = await fit(page);
         check('Add Preview (phone): each row shows poster, title, rating, Preview and Add, nothing overlaps or leaves the row, no sideways scroll', f.rows >= 5 && f.bad.length === 0 && f.w <= 390 && f.tall && f.words.every((w) => w === 'Preview'), JSON.stringify(f));
         await page.close();
-        const q = await lib('?sun=up&arr=1&arrfast=1&preview=offline', 'Movies', { width: 390, height: 844 });
+        const q = await lib('?sun=up&arr=1&arrfast=1', 'Movies', { width: 390, height: 844 });
         await addOpen(q);
+        await q.evaluate(() => { window.__DASH_OFFLINE__ = true; window.dispatchEvent(new Event('offline')); }); await settled(q); // Add is off offline (v0.30): lose the network with Add open
         f = await fit(q);
         check('Add Preview (phone): offline, the rows have no Preview button and still fit', f.bad.length === 0 && f.w <= 390 && f.rows >= 5 && await panel(q).locator('dash-modal .previewbtn').count() === 0, JSON.stringify(f));
         await q.close();

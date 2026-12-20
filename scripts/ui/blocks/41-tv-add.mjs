@@ -366,5 +366,58 @@ export default async function () {
       check('Settings: kids’ limit and 4K profile + folder saved for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
       await page.close();
     }
+    { // v0.30 (I-042): Add is off while the app is down or the screen is offline, then back on its own
+      const down = (page, which) => page.evaluate(async (w) => { window.__ARR__.down = w; await window.dash.el.loadArr(false); await window.dash.el.loadArr(false); }, which);
+      const up = (page) => page.evaluate(async () => { window.__ARR__.down = ''; await window.dash.el.loadArr(false); });
+      {
+        const { page } = await lib('?sun=up&arr=1&arrdown=1');
+        await page.evaluate(() => window.dash.el.loadArr(true)); await settled(page); // the second miss: down
+        check('Add off: with Sonarr down (&arrdown=1) the header "Add a show" is disabled', await panel(page).locator('button.arradd').isDisabled());
+        await page.close();
+      }
+      {
+        const { page } = await lib('?sun=up&arr=1');
+        const p = panel(page);
+        check('Add off: with Sonarr answering the header Add is on and Add shows no note', !(await p.locator('button.arradd').isDisabled()));
+        await search(page, '*');
+        await until(async () => await p.locator('dash-modal .frow').count() > 0);
+        check('Add off: no note while the app answers', await p.locator('dash-modal .addoffnote').count() === 0 && !(await p.locator('dash-modal .addsearch button').isDisabled()));
+        await pop(page, 'Puddle Jumpers'); // the popover is open when the outage starts
+        await down(page, 'sonarr'); await settled(page);
+        check('Add off: the popover’s Add is disabled', await p.locator('#addpop button.popadd').isDisabled());
+        await p.locator('#addpop button.popcancel').click(); await settled(page);
+        check('Add off: Search is disabled', await p.locator('dash-modal .addsearch button').isDisabled());
+        check('Add off: every result’s Add is disabled', await p.locator('dash-modal .frow button.addbtn').evaluateAll((bs) => bs.length > 0 && bs.every((b) => b.disabled)));
+        const note = (await p.locator('dash-modal .addoffnote').textContent()).trim();
+        check('Add off: the note names the app’s trouble and says Adding is off until it’s back', /^Couldn’t reach Sonarr\. Adding is off until it’s back\.$/.test(note), note);
+        await up(page); await settled(page);
+        check('Add off: when the app answers again, Add comes back by itself', await p.locator('dash-modal .addoffnote').count() === 0 && !(await p.locator('dash-modal .addsearch button').isDisabled())
+          && await p.locator('dash-modal .frow button.addbtn').first().isEnabled());
+        await page.evaluate(() => { window.__DASH_OFFLINE__ = true; window.dispatchEvent(new Event('offline')); }); await settled(page);
+        const off = (await p.locator('dash-modal .addoffnote').textContent()).trim();
+        check('Add off: offline says "This screen is offline" and disables Search', off === 'This screen is offline. Adding is off until it’s back.' && await p.locator('dash-modal .addsearch button').isDisabled(), off);
+        await page.close();
+      }
+      {
+        const { page } = await lib('?sun=up&arr=1', 'Movies');
+        const p = panel(page);
+        await down(page, 'radarr'); await settled(page);
+        check('Add off: Radarr down disables "Add a movie" too', await p.locator('button.arradd').isDisabled());
+        await up(page); await settled(page);
+        check('Add off: and it comes back when Radarr answers', await p.locator('button.arradd').isEnabled());
+        await down(page, 'sonarr'); await settled(page);
+        check('Add off: Sonarr down leaves Movies’ Add on (each tab follows its own app)', await p.locator('button.arradd').isEnabled());
+        await page.close();
+      }
+      {
+        // a row's "Adding…" in flight is left alone: the outage starts while the add is being sent
+        const { page } = await lib('?sun=up&arr=1');
+        const p = panel(page);
+        await search(page, '*');
+        await add(page, 'Garden Gnome Detectives');
+        check('Add off: an add that was sent before the outage still lands ("Added ✓")', await until(async () => /Added/.test(await row(page, 'Garden Gnome Detectives').textContent())));
+        await page.close();
+      }
+    }
   }
 }
