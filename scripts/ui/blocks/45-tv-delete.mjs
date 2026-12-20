@@ -124,14 +124,16 @@ export default async function () {
   }
 
   { // 4b. kid-safe: the PIN opened the row, then adult mode ends: the locked Delete is back and the hold sends nothing
-    const page = await lib('?sun=up&arr=1&user=kiosk&pins=1&adultms=2000');
+    const page = await lib('?sun=up&arr=1&user=kiosk&pins=1&adultms=20000'); // a 20 s limit: the fake clock runs on by itself, and a slow machine must not end adult mode before the check reads (see block 22)
     const p = panel(page);
     await open1(page, 'Planet Patrol');
     await sheet(page).locator('button.delshow').click(); await settled(page);
     await padKeys(p); // taps the first adult
     await typePad(page, PIN);
     check('Delete (kid, adult mode ends): after the PIN the confirm row is open', await sheet(page).locator('.delrow').count() === 1);
-    await advance(page, 7000); // adultms 2 s, then the 5 s idle tick locks
+    await advance(page, 14000); // page time: 6 s before the limit
+    check('Delete (kid, adult mode ends): the row is still open just before the limit', await sheet(page).locator('.delrow').count() === 1);
+    await advance(page, 6000 + 5000 + 500); // page time: the limit, one 5 s idle tick, and 500 ms
     check('Delete (kid, adult mode ends): untouched, the row is gone and the locked Delete button is back', await sheet(page).locator('.delrow').count() === 0 && await sheet(page).locator('button.delshow').count() === 1);
     await sheet(page).locator('button.delshow').click(); await settled(page);
     await advance(page, 300); // longer than the mock's 250 ms service delay: a call that should not happen has been recorded by now

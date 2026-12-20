@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
 import { house, sentence } from '../src/discover.ts';
+import { eventShown } from '../src/model.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
 
 const st = (entity_id: string, state: string, attributes: Record<string, unknown> = {}): HassEntity =>
@@ -201,4 +202,14 @@ test('tidySummary shortens a chore list and leaves other text alone', async () =
   assert.equal(tidySummary('Take out the bin and recycling'), 'Take out the bin and recycling');
   assert.equal(tidySummary('Buy a new trash can and a bin'), 'Buy a new trash can and a bin');
   assert.equal(tidySummary('Glass bins, paper and cans'), 'Glass bins, paper and cans'); // "paper" has no bin or cart: not a chore list
+});
+
+test('eventShown: a calendar the house lists and the filter keeps; a hidden or unlisted one is dropped', () => {
+  const listed = ['calendar.family_example', 'calendar.chores_example'];
+  const ev = (calendar: string) => ({ calendar });
+  assert.equal(eventShown(ev('calendar.family_example'), listed, []), true);
+  assert.equal(eventShown(ev('calendar.family_example'), listed, ['calendar.chores_example']), true);
+  assert.equal(eventShown(ev('calendar.family_example'), listed, ['calendar.family_example']), false, 'in the filter\'s hidden list');
+  assert.equal(eventShown(ev('calendar.hidden_example'), listed, []), false, 'not in the house list (hidden in Settings)');
+  assert.equal(eventShown(ev('calendar.family_example'), [], []), false, 'no calendars listed');
 });

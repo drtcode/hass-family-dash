@@ -9,6 +9,8 @@
 // Like Sonarr, a season's flag and its episodes' flags are separate: set_season changes only the season, set_episodes
 // only the episodes, and wanted/missing counts monitored episodes of monitored series. A season-only "unwatch" leaves
 // the missing episodes missing.
+// &arrunwatched=1 (v0.28): "Not watching" chips. Sea of Lanterns is not watched and has no file; Tiny Inventors (not watched) has 6 of
+// 12 episodes; Kitchen Heroes (watched) has Season 1 not watched, aired, with 2 of its 6 episodes (its episode list agrees).
 // Movies carry made-up youTubeTrailerId values (Sea of Lanterns "aaaaaaaaaa1"; Under the Old Oak "aaaaaaaaaa2" and PG-13; The Long Way Home none;
 // Comet Summer a bad id), for the Preview button and its kid-safe lock.
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
@@ -46,6 +48,7 @@ export function arrMock(mode: string, now: Date) {
     ['Lighthouse Kids', 1, 'continuing', 'Bluewater'], ['Snow Day Club', 3, 'ended', 'North'], ['Rooftop Garden', 1, 'continuing', 'Bake TV'],
   ];
   if (mode === 'big') shows.push(...bigTitles(110).map((t, i): [string, number, string, string] => [t, 1 + (i % 4), i % 5 ? 'continuing' : 'ended', 'Bluewater']));
+  const unw = new URLSearchParams(location.search).get('arrunwatched') === '1';
   const series = shows.map(([title, seasons, status, network], i) => {
     const root = i % 3 === 1 ? '/data/tv-kids' : '/data/tv';
     return {
@@ -53,8 +56,12 @@ export function arrMock(mode: string, now: Date) {
       monitored: i !== 8 && i !== 6, qualityProfileId: i % 2 ? 4 : 6, images: poster(i), // Tiny Inventors and Paper Boats: not watched
       nextAiring: status === 'continuing' ? iso(t0 + (i + 1) * DAY + 19 * 3_600_000) : undefined,
       previousAiring: status === 'continuing' && i % 2 === 0 ? iso(t0 + (i + 1) * DAY + 19 * 3_600_000 - 7 * DAY) : undefined, // every other one weekly
-      statistics: { seasonCount: seasons, episodeCount: status === 'upcoming' ? 0 : seasons * 6, episodeFileCount: seasons * 6 },
-      seasons: Array.from({ length: seasons }, (_, k) => ({ seasonNumber: k + 1, monitored: true })),
+      statistics: { seasonCount: seasons, episodeCount: status === 'upcoming' ? 0 : seasons * 6, episodeFileCount: unw && i === 8 ? 6 : seasons * 6 },
+      seasons: Array.from({ length: seasons }, (_, k) => ({
+        seasonNumber: k + 1, monitored: !(unw && i === 5 && k === 0),
+        // Sonarr's per-season counts (Kitchen Heroes only): Season 1 aired with 2 of 6, the rest complete but for the one not out yet
+        ...(unw && i === 5 ? { statistics: { previousAiring: iso(t0 - 60 * DAY), episodeFileCount: k === 0 ? 2 : k === seasons - 1 ? 5 : 6, totalEpisodeCount: 6 } } : {}),
+      })),
       rootFolderPath: root, path: `${root}/${title}`, tags: i % 4 === 0 ? [1, 2] : i % 4 === 3 ? [2] : [],
     };
   });
@@ -74,8 +81,10 @@ export function arrMock(mode: string, now: Date) {
       const last = se === s.statistics.seasonCount;
       const future = last && e === 6 && s.status === 'continuing';
       const missing = (sid === 1 && last && (e === 4 || e === 5)) || (sid === 4 && last && e >= 3 && e <= 5) || (sid === 8 && last && e === 2) || (delFlag === '1' && sid === 2 && last && e === 2);
-      out.push({ id: sid * 1000 + se * 10 + e, seriesId: sid, seasonNumber: se, episodeNumber: e, title: `Episode ${e}`, monitored: true,
-        airDateUtc: iso(future ? t0 + 3 * DAY : t0 - ((s.statistics.seasonCount - se) * 60 + (7 - e) * 7) * DAY), hasFile: !missing && !future });
+      const kh = unw && sid === 6 && se === 1; // Kitchen Heroes, Season 1: not watched, 2 of 6 (the other 4 have no file)
+      const ti = unw && sid === 9 && (se - 1) * 6 + e > 6; // Tiny Inventors: 6 of 12
+      out.push({ id: sid * 1000 + se * 10 + e, seriesId: sid, seasonNumber: se, episodeNumber: e, title: `Episode ${e}`, monitored: !kh,
+        airDateUtc: iso(future ? t0 + 3 * DAY : t0 - ((s.statistics.seasonCount - se) * 60 + (7 - e) * 7) * DAY), hasFile: !missing && !future && !ti && !(kh && e > 2) });
     }
     return out;
   };
@@ -94,7 +103,7 @@ export function arrMock(mode: string, now: Date) {
   if (mode === 'big') films.push(...bigTitles(115, 7).map((t, i): [string, number, boolean, boolean, string] => [t, 2000 + (i % 27), true, true, 'released']));
   const movies = films.map(([title, year, hasFile, isAvailable, status], i) => ({
     rootFolderPath: i % 3 === 2 ? '/data/movies-kids' : '/data/movies', path: `${i % 3 === 2 ? '/data/movies-kids' : '/data/movies'}/${title} (${year})`, tags: i % 2 ? [1] : [],
-    id: i + 1, title, ...(mode === 'big' && i % 3 === 0 ? { sortTitle: radarrSort(title) } : {}), year, hasFile, isAvailable, status, monitored: true, runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
+    id: i + 1, title, ...(mode === 'big' && i % 3 === 0 ? { sortTitle: radarrSort(title) } : {}), year, hasFile, isAvailable, status, monitored: !(unw && title === 'Sea of Lanterns'), runtime: 88 + i * 4, certification: i % 3 ? 'PG' : 'G', qualityProfileId: 1, images: poster(i + 1),
     youTubeTrailerId: TRAILERS[title] ?? `aaaaaaaaaa${(i + 3) % 10}`,
     ...(title === 'Under the Old Oak' ? { certification: 'PG-13' } : {}), // above the kids' default limit: the kid-safe lock on Preview
   }));

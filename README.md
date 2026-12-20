@@ -31,7 +31,7 @@ releases, and setting up a Windows wall tablet.
 | **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; appliances at a glance (time left, done, problems in red); forecast with rain drops (more drops, more rain; the chance of rain only when no amount is forecast); scenes and lights (as many as fit, **N more** for the rest). Tap an appliance, batteries, the forecast or an event for details |
 | **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size; tap a room's name or **+N more** for everything in it |
 | **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up enters their PIN |
-| **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen; hidden calendars are hidden on Now too, chore reminders included). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
+| **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen; a calendar hidden in Settings (Names and hiding) is hidden everywhere: Now, chore reminders and the Calendar view). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
 | **Security** | Front door lock (hold to lock or unlock), door contact, a Water card (every leak sensor: Dry, Wet or Offline, with its battery), camera snapshots; tap one for live video, nearly full screen: WebRTC or HLS the way Home Assistant's own player does it, else the MJPEG stream, else a snapshot every 10 s. The badge says **Live** or **Snapshot**; the stream stops when the sheet closes or the screen sleeps |
 | **Media** | **Playing · TV · Movies** (TV and Movies with Sonarr/Radarr set up: see [TV & Movies](#tv--movies) below). Playing: anything playing, with artwork, transport and volume; everything else as tiles, split into screens, speakers and speaker groups. A TV that is on gets play/pause; **Turn on** only where the TV supports it |
 
@@ -104,7 +104,7 @@ Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach So
 package of fixed calls (nothing is ever deleted; the API keys stay in HA's `secrets.yaml`).
 - **Set up** in 3 steps (DEPLOY §3b): run the installer line with `--arr`, paste the keys into `secrets.yaml`,
   then enter each address in Settings → Movies & TV and tap **Test**.
-- **The library:** posters with what's missing, downloading or not out yet; **Find all missing**; ↻ **Refresh**.
+- **The library:** posters say what's missing, downloading, not out yet or not watching; **Find all missing**; ↻ **Refresh**.
   **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Missing only**
   sits beside them. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
 - **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
@@ -180,7 +180,7 @@ Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?
 `?calfeat=7` (the made-up Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media on the first TV and the first speaker), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered; `none`: no update sensor), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality in the first area that has a light), `?busy=1` (that room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
-`?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner),
+`?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
 `?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
@@ -190,7 +190,7 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
 `&arrold=1|019|021|023` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, or v0.23 without the Delete calls),
-`&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
+`&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, and a watched show with one season off: "Not watching" chips), `&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
 `&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 
@@ -205,6 +205,7 @@ installed with no addresses; about 120 titles per tab for search and A–Z), `&a
   (files under `/local/` are public).
 - `src/arr.ts`: TV & Movies (Sonarr and Radarr through fixed rest_commands): the calls, the library, search and A–Z,
   adding. `scripts/arr-package.mjs` writes `deploy/family_dash_arr.yaml` (and `deploy/arr.hash`).
+- `src/fit.ts`: how many rows of scenes and lights Now keeps on the wall tablet (pure: panel.ts measures and calls it).
 - `src/preview.ts`, `src/show-preview.ts`: a movie's Preview (the trailer's URL, the button's state, the PIN rule, the player's messages; and the window).
 - `src/settings.ts`: the settings saved from the ⚙ sheet (house and tablet layers), checked field by field.
 - `src/dev/`: the dev harness (`harness.ts`, a mock Home Assistant) and `arr-mock.ts` (a made-up Sonarr and Radarr).

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, type ShowVM, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, addedSince, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -141,9 +141,51 @@ test('status: missing from wanted, downloading from the queue, not out yet; sort
     { id: 3, title: 'Soon', hasFile: false, isAvailable: false, monitored: true, status: 'inCinemas', year: 2027 },
     { id: 4, title: 'Unwatched', hasFile: false, isAvailable: true, monitored: false },
   ], []);
-  assert.deepEqual(mv.map((m) => chipOf(m, false).label), ['All here', 'Missing', 'Not out yet', 'All here']);
+  assert.deepEqual(mv.map((m) => chipOf(m, false).label), ['All here', 'Missing', 'Not out yet', 'Not watching']);
   assert.equal(mv[0].sub, '2024 · 1 h 41');
   assert.equal(mv[2].sub, '2027 · in cinemas');
+});
+
+test('Not watching: a title nobody is fetching that is not all here (v0.28)', () => {
+  const chip = (series: Parameters<typeof seriesVMs>[0], missing: Parameters<typeof seriesVMs>[1] = [], queue: Parameters<typeof seriesVMs>[2] = []) =>
+    seriesVMs(series, missing, queue, 'Etc/GMT').map((v) => chipOf(v, false).label);
+  const season = (n: number, monitored: boolean, have?: number, total?: number, aired = true) =>
+    ({ seasonNumber: n, monitored, ...(have === undefined ? {} : { statistics: { ...(aired ? { previousAiring: '2026-01-01T00:00:00Z' } : {}), episodeFileCount: have, totalEpisodeCount: total } }) });
+  // movies
+  const mv = movieVMs([
+    { id: 1, title: 'A', monitored: false, hasFile: true, isAvailable: true },
+    { id: 2, title: 'B', monitored: false, hasFile: false, isAvailable: true },
+    { id: 3, title: 'C', monitored: false, hasFile: false, isAvailable: false },
+    { id: 4, title: 'D', isAvailable: true }, // no flag from an older Radarr: as before
+  ], []);
+  assert.deepEqual(mv.map((m) => chipOf(m, false).label), ['All here', 'Not watching', 'Not out yet', 'All here']);
+  assert.equal(chipOf(mv[1], false).kind, 'off');
+  // a show that is not watched: files against the series totals
+  assert.deepEqual(chip([
+    { id: 1, title: 'Full', monitored: false, statistics: { seasonCount: 1, episodeCount: 6, episodeFileCount: 6 } },
+    { id: 2, title: 'Half', monitored: false, statistics: { seasonCount: 1, episodeCount: 6, episodeFileCount: 3 } },
+    { id: 3, title: 'NoCounts', monitored: false },
+  ]), ['All here', 'Not watching', 'All here']);
+  // specials: every regular episode is here but a special is not. Season counts leave season 0 out; the series totals may not.
+  const withSpecial = { id: 4, title: 'Special', monitored: false, statistics: { seasonCount: 2, episodeCount: 13, totalEpisodeCount: 13, episodeFileCount: 12 },
+    seasons: [season(0, false, 0, 1), season(1, false, 6, 6), season(2, false, 6, 6)] };
+  assert.deepEqual(chip([withSpecial]), ['All here']);
+  assert.deepEqual(chip([{ ...withSpecial, seasons: [season(1, false), season(2, false)] }]), ['Not watching']); // no season counts: the series totals
+  assert.deepEqual(chip([{ ...withSpecial, seasons: [season(0, false, 0, 1), season(1, false, 6, 6), season(2, false, 4, 6)] }]), ['Not watching']);
+  // a show that is watched: a season that is not watched, has aired and is incomplete
+  const watched = (seasons: Series['seasons']) => ({ id: 5, title: 'Watched', monitored: true, statistics: { seasonCount: 2, episodeCount: 12, episodeFileCount: 12 }, seasons });
+  assert.deepEqual(chip([watched([season(1, false, 2, 6), season(2, true, 6, 6)])]), ['Not watching']);
+  assert.deepEqual(chip([watched([season(1, false, 6, 6), season(2, true, 6, 6)])]), ['All here']); // complete
+  assert.deepEqual(chip([watched([season(1, false, 2, 6, false), season(2, true, 6, 6)])]), ['All here']); // not aired yet
+  assert.deepEqual(chip([watched([season(0, false, 0, 3), season(1, true, 6, 6)])]), ['All here']); // specials
+  assert.deepEqual(chip([watched([season(1, false), season(2, true)])]), ['All here']); // an older Sonarr: no counts
+  assert.deepEqual(chip([watched([season(1, true, 2, 6)])]), ['All here']); // watched season: that is "missing"'s business
+  // the others still win over Not watching
+  const unw = { id: 6, title: 'Unw', monitored: false, statistics: { seasonCount: 1, episodeCount: 6, episodeFileCount: 1 } };
+  assert.deepEqual(chip([unw], [], [{ id: 1, seriesId: 6 }]), ['Downloading']);
+  assert.deepEqual(chip([unw], [{ id: 2, seriesId: 6 }]), ['1 missing']);
+  assert.deepEqual(chip([{ ...unw, status: 'upcoming' }]), ['Not out yet']);
+  assert.equal(notWatchedGap({ id: 7, title: 'x' }), false);
 });
 
 test('queue: progress, time left, waiting, adding', () => {
@@ -174,7 +216,7 @@ test('seasons: have/total, aired only counts as missing, next episode', () => {
 });
 
 test('a show with nothing typed stays typed', () => {
-  const s: ShowVM = { kind: 'tv', id: 1, title: 'x', sub: '', poster: '', mono: 'X', missing: 0, downloading: false, soon: false };
+  const s: ShowVM = { kind: 'tv', id: 1, title: 'x', sub: '', poster: '', mono: 'X', missing: 0, downloading: false, soon: false, unwatched: false };
   assert.equal(chipOf(s, true).label, 'All here');
 });
 

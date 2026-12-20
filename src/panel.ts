@@ -13,6 +13,7 @@ import {
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
 import { house } from './discover';
+import { Fitter } from './fit';
 import { applianceVM } from './appliances';
 import { arm as armExit } from './kiosk-guard';
 import { injectFonts } from './fonts';
@@ -23,7 +24,7 @@ import { activeAt } from './preview';
 import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import { lockedFor, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, type SetupWindow } from './pin';
-import { adults, alerts, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
+import { adults, alerts, eventShown, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
 import { normalizeStyle } from './art-styles';
 import { type ArtSource, editMode, effective, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
@@ -131,6 +132,8 @@ export class FamilyDashPanel extends LitElement {
   /** The calendar the last event was added to: the next form starts there. */
   calLast = '';
   calLoaded = '';
+  /** The number of the last loadEvents call, so a reply that is older than it is dropped. */
+  eventsCall = 0;
   private newer = '';
   /** Real time of the last touch (the dev harness may freeze `now`). */
   lastReal = Date.now();
@@ -294,8 +297,8 @@ export class FamilyDashPanel extends LitElement {
   private observedCol?: Element;
 
   /**
-   * Now's right column fits without scrolling: scenes give up rows first (down to one), then lights.
-   * Spare room gives rows back, scenes first. The rest is one tap away ("More").
+   * Now's right column fits without scrolling: scenes give up rows first (down to one), then lights, then the card titles.
+   * Spare room gives them back. The rest is one tap away ("More"). fitNow only measures and sets: the rule is fitStep in fit.ts.
    */
   private fitNow() {
     const col = this.renderRoot.querySelector('main.now .cols > .col.right') as HTMLElement | null;
@@ -306,30 +309,33 @@ export class FamilyDashPanel extends LitElement {
     }
     if (!col) return;
     if (this.phone) { if (this.sceneRows !== null || this.lightRows !== null || this.nowTight) { this.sceneRows = null; this.lightRows = null; this.nowTight = false; } return; }
-    const tile = col.querySelector('.grid3 .tile') as HTMLElement | null;
+    const rowOf = (sel: string) => { const t = col.querySelector<HTMLElement>(`${sel} .tile`); return t ? t.offsetHeight + 8 : null; }; // 8: the grid's gap
+    const sceneRowH = rowOf('.scenes'), lightRowH = rowOf('.lights');
     const last = col.lastElementChild as HTMLElement | null;
-    if (!tile || !last) return;
-    const rowH = tile.offsetHeight + 8;
+    if ((sceneRowH === null && lightRowH === null) || !last) return; // no tile in either card: nothing to fit
     const used = last.getBoundingClientRect().bottom - col.getBoundingClientRect().top + col.scrollTop;
     // The column may grow with its content (tall screens): the screen's bottom is the limit too.
     const main = col.closest('main') as HTMLElement;
     const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
     const room = Math.min(col.clientHeight, window.innerHeight - pad - col.getBoundingClientRect().top);
-    const free = room - used;
-    const rowsOf = (sel: string) => Math.ceil((col.querySelectorAll(`${sel} .tile`).length || 0) / 3);
-    const sc = this.sceneRows ?? rowsOf('.scenes'), li = this.lightRows ?? rowsOf('.lights');
-    const allSc = Math.ceil(this.sceneCount / 3), allLi = Math.ceil(this.lightCount / 3);
-    if (free < -1) {
-      if (sc > 1) this.sceneRows = sc - 1;
-      else if (li > 1) this.lightRows = li - 1;
-      else this.nowTight = true; // last resort: the Scenes and Lights titles go (the tiles say what they are)
-    } else if (this.nowTight && free >= 64) {
-      this.nowTight = false;
-    } else if (!this.nowTight && free >= rowH + 2) {
-      if (this.lightRows !== null && li < allLi) this.lightRows = li + 1 >= allLi ? null : li + 1;
-      else if (this.sceneRows !== null && sc < allSc) this.sceneRows = sc + 1 >= allSc ? null : sc + 1;
+    // The titles' height is measured while they show; once they are gone (they take 1 px) the last measure stands.
+    if (!this.nowTight) {
+      const hds = Array.from(col.querySelectorAll<HTMLElement>('.card.scenes > .hd, .card.lights > .hd'));
+      if (hds.length) this.titlesH = hds.reduce((n, el) => n + el.offsetHeight + (parseFloat(getComputedStyle(el).marginBottom) || 0), 0);
     }
+    const rowsOf = (sel: string) => Math.ceil((col.querySelectorAll(`${sel} .tile`).length || 0) / 3);
+    const r = this.fitter.step(
+      { sceneRows: this.sceneRows, lightRows: this.lightRows, tight: this.nowTight },
+      { room, free: room - used, sceneRowH, lightRowH, titlesH: this.titlesH, sceneRows: rowsOf('.scenes'), lightRows: rowsOf('.lights'),
+        allSceneRows: Math.ceil(this.sceneCount / 3), allLightRows: Math.ceil(this.lightCount / 3) });
+    if (r.stopped) console.warn('Now: fitting stopped after too many changes'); // once per stop: the fitter halts until an input changes
+    if (r.state.sceneRows !== this.sceneRows) this.sceneRows = r.state.sceneRows;
+    if (r.state.lightRows !== this.lightRows) this.lightRows = r.state.lightRows;
+    if (r.state.tight !== this.nowTight) this.nowTight = r.state.tight;
   }
+
+  private fitter = new Fitter();
+  private titlesH = 64;
 
   private get sceneCount() { return scenes(this.hass!).filter((s) => !s.unavailable).length; }
   private get lightCount() { return lights(this.hass!).length; }
@@ -410,9 +416,15 @@ export class FamilyDashPanel extends LitElement {
 
   /** defaults ← YAML ← house ← tablet; discovery rebuilds when settings change. */
   applyEffective() {
+    const before = this.started ? this.calendarIds().join('|') : '';
     applyConfig(effective(this.panel?.config as Partial<DashConfig> | undefined, this.houseLayer, this.tabletLayer) as Partial<DashConfig>);
+    // A calendar shown or hidden in Settings changes which calendars Now reads: fetch again now, not at the next 15 minutes.
+    if (this.started && this.calendarIds().join('|') !== before) loadEvents(this);
     this.requestUpdate();
   }
+
+  /** The calendars the house lists (hidden ones are left out by discovery). */
+  private calendarIds(): string[] { return this.hass ? house(this.hass).calendars.map((c) => c.entity) : []; }
 
   /** Live: a change saved on one screen applies on every other at once. */
   private async subscribeSettings() {
@@ -878,7 +890,7 @@ export class FamilyDashPanel extends LitElement {
   stripItems() { return stripItems(this); }
 
   /** Calendars hidden in the Calendar view (this screen only) are hidden on Now and in the strip too. */
-  shownCal = (ev: CalEvent) => !this.calHidden.includes(ev.calendar);
+  shownCal = (ev: CalEvent) => eventShown(ev, this.calendarIds(), this.calHidden);
   get shownEvents() { return shownEvents(this); }
 
   // ---------- detail sheets ----------

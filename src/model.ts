@@ -367,6 +367,15 @@ export function updateMessage(ev: CalEvent, f: EventFields, tz: string): Record<
   return { type: 'calendar/event/update', entity_id: ev.calendar, uid: ev.uid, ...(ev.recurrenceId ? { recurrence_id: ev.recurrenceId } : {}), event };
 }
 
+/**
+ * Does an event show? Its calendar is one the house lists (so a calendar hidden in Settings is gone everywhere, even from events that
+ * were fetched before the settings arrived) and the Calendar filter has not hidden it. Now's agenda, its empty-state text and the
+ * Calendar view all use this one rule.
+ */
+export function eventShown(ev: { calendar: string }, calendars: readonly string[], hidden: readonly string[]): boolean {
+  return calendars.includes(ev.calendar) && !hidden.includes(ev.calendar);
+}
+
 export function calendarsAvailable(h: Hass): { ok: string[]; offline: string[] } {
   const ok: string[] = [];
   const offline: string[] = [];
