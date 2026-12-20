@@ -1,4 +1,6 @@
 import { css } from 'lit';
+import { securityStyles } from './screens/security.css';
+import { roomsStyles, appliancesStyles } from './screens/rooms.css';
 import { headerStyles, stripStyles, nowStyles, nowAppliancesStyles } from './screens/now.css';
 import { mediaStyles, mediaTailStyles } from './screens/media.css';
 import { settingsStyles } from './screens/settings.css';
@@ -84,102 +86,6 @@ const cards = css`
   .card > .hd { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
   .card > .hd span { color: var(--muted); font-size: 14px; }
 
-`;
-
-const roomsStyles = css`
-  /* Rooms view */
-  .seg { display: flex; gap: 6px; background: var(--well); border-radius: 999px; padding: 5px; align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .seg button { flex-shrink: 0; min-height: 46px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 500; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
-  .seg button small { font-size: 13px; color: var(--lamp-icon); font-weight: 600; }
-  .seg button[aria-selected='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
-  .rgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); grid-auto-rows: 248px; }
-  .room h2 { font-size: 19px; }
-  .room .rt { display: flex; align-items: center; gap: 4px; color: var(--ink); font-size: 19px; font-weight: 500; }
-  .room .rt em { font-style: normal; color: var(--muted); font-size: 14px; display: flex; align-items: center; margin-left: 8px; }
-  .room .rt em svg.i { width: 16px; height: 16px; }
-  .room .rt em small { font-size: 12px; font-weight: 600; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--well); color: var(--ink); }
-  .seg button svg.i { width: 20px; height: 20px; }
-  .room .rt .flame { width: 18px; height: 18px; }
-  .rtog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .rtog.full { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .room { display: flex; flex-direction: column; overflow: hidden; }
-  .room > .rhead { width: 100%; text-align: left; min-height: 44px; align-items: center; margin-bottom: 8px; }
-  .rmore { margin-top: auto; align-self: flex-start; display: flex; align-items: center; gap: 2px; min-height: 36px; padding: 0 6px 0 2px; color: var(--muted); font-size: 14px; font-weight: 600; }
-  .roomsheet .rsum { margin-bottom: 14px; }
-  .roomsheet .rsum .rt { font-size: 22px; }
-  .rtog .tile[disabled] { cursor: default; opacity: .7; }
-  .rmedia { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 14px; color: var(--muted); min-width: 0; }
-  .rmedia span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rmedia b { color: var(--ink); font-weight: 500; }
-  .rmedia.live b { font-weight: 600; }
-  .rmedia.live svg.i { color: var(--lamp-icon); }
-  .rtog + .rmedia { margin-top: 14px; }
-  .rmedia + .rmedia { margin-top: 6px; }
-  .rwarn { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--alert-bg); color: var(--alert); font-weight: 600; }
-  .rnote { font-size: 14px; }
-
-  /* Climate view */
-  .page-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); }
-  .page-h h1 { font-family: var(--font-head); font-weight: 600; font-size: 34px; }
-  .cgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); }
-  .cc { display: flex; flex-direction: column; gap: 10px; min-height: 200px; }
-  .cc .now { font-size: 52px; font-weight: 300; letter-spacing: -0.03em; line-height: 1; }
-  .cc .st { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
-  .cc.insheet { min-height: 0; }
-  .setupnote { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 999px; background: var(--glow); color: var(--glow-ink); font-size: 14px; font-weight: 600; margin: 0; }
-  .pad .setupnote { align-self: center; }
-  .setrow.pinadmin { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .cc .range { margin-top: auto; display: grid; gap: 8px; }
-  .modes { display: flex; gap: 4px; background: var(--well); border-radius: var(--r-ctl); padding: 4px; flex-wrap: wrap; }
-  .modes button { flex: 1 1 auto; min-height: 48px; padding: 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
-  .modes button[aria-checked='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
-  .modes button:disabled { cursor: default; }
-  .stepper { margin-top: auto; display: grid; grid-template-columns: var(--tap) 1fr var(--tap); align-items: center; gap: 6px; background: var(--well); border-radius: var(--r-ctl); }
-  .stepper button { height: var(--tap); border-radius: var(--r-ctl); display: grid; place-items: center; transition: transform .15s ease; }
-  .stepper button:active { transform: scale(.94); }
-  .stepper button:disabled { opacity: .35; cursor: default; }
-  .stepper b { text-align: center; font-size: 20px; font-weight: 600; }
-  .stepper small { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
-
-`;
-
-const securityStyles = css`
-  /* Security view */
-  .sgrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; align-items: start; }
-  .door { display: flex; flex-direction: column; gap: var(--s4); }
-  .door .big { display: flex; align-items: center; gap: var(--s4); }
-  .door .big svg.i { width: 52px; height: 52px; }
-  .door .big b { display: block; font-size: 28px; font-family: var(--font-head); font-weight: 600; }
-  .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s5); }
-  .facts div { display: flex; justify-content: space-between; min-height: 44px; align-items: center; border-top: 1px solid var(--line); }
-  .facts dt { color: var(--muted); }
-  .facts dd { margin: 0; font-weight: 600; }
-  .ok { color: var(--muted); }
-  .bad { color: var(--alert); }
-  .facts dd.off { color: var(--muted); font-weight: 500; }
-  .facts.leaks { grid-template-columns: minmax(0, 1fr); }
-  .facts .bat { color: var(--muted); font-weight: 500; font-size: 13px; margin-left: 8px; display: inline-flex; align-items: center; gap: 1px; }
-  .facts .bat .i { width: 15px; height: 15px; }
-  .cams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-  button.cam:disabled { cursor: default; }
-  .cam { display: block; width: 100%; position: relative; aspect-ratio: 16 / 9; border-radius: var(--r-sm); overflow: hidden; background: var(--well); }
-  .cam img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .cam .lbl { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 8px; background: rgba(19, 19, 21, .62); color: #F2EFE9; font-size: 13px; font-weight: 500; }
-  .cam .mo { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 8px; background: var(--alert); color: #fff; font-size: 12px; font-weight: 600; }
-  .grown { display: flex; align-items: center; gap: 10px; }
-  .gbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px;
-    background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
-  .gbtn svg.i { width: 20px; height: 20px; }
-  .gbtn:focus-visible, .key:focus-visible, .adult:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
-
-`;
-
-const appliancesStyles = css`
-  /* Appliances */
-  .tile.appl.running, .tile.appl.paused { background: var(--glow); color: var(--glow-ink); box-shadow: none; }
-  .tile.appl.running svg.i, .tile.appl.paused svg.i { color: var(--lamp-icon); }
-  .tile.appl.attention { background: var(--alert-bg); }
-  .tile.appl.attention svg.i, .tile.appl.attention small { color: var(--alert); opacity: 1; }
 `;
 
 const version = css`

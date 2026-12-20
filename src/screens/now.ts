@@ -18,6 +18,7 @@ import { isDown, arrSetup, type ArrApp } from '../arr';
 import { clock, dayLabel, dayOffset, hour24, longDate, shortHour } from '../time';
 import type { CalEvent, Forecast } from '../types';
 import { tapPerson } from './kidsafe';
+import { renderToggle } from './rooms';
 import { LOADER_HINT_KEY, atTime, icon } from './shared';
 
 export function renderHeader(host: FamilyDashPanel): TemplateResult {
@@ -256,7 +257,7 @@ export function renderLights(host: FamilyDashPanel, full = false): TemplateResul
   const list = lights(host.hass!);
   const onCount = list.filter((l) => (host.pending[l.entity] ?? (l.on ? 'on' : 'off')) === 'on').length;
   const { shown, more } = fitted(host, list, full ? null : host.lightRows);
-  const grid = html`<div class="grid3 lights-grid">${shown.map((l) => host.renderToggle(l.entity, l.name))}${more ? moreTile(host, more, 'lights', 'lights') : nothing}</div>`;
+  const grid = html`<div class="grid3 lights-grid">${shown.map((l) => renderToggle(host, l.entity, l.name))}${more ? moreTile(host, more, 'lights', 'lights') : nothing}</div>`;
   if (full) return grid;
   return html`<section class="card lights" aria-labelledby="li">
       <div class="hd"><h2 id="li">Lights</h2><span>${onCount} on</span></div>${grid}
