@@ -1,7 +1,7 @@
-// test:ui block 39: Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Water card on Security
+// test:ui block 39: Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Leaks card on Security
 // Run alone: npm run test:ui -- --only 39
 import { check, settled, open, panel, until } from '../helpers.mjs';
-export const title = '39. Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Water card on Security';
+export const title = '39. Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Leaks card on Security';
 export default async function () {
   {
     // A calendar hidden in Settings (Names and hiding) is hidden on Now too, though Now fetched its events before the settings arrived.
@@ -59,16 +59,17 @@ export default async function () {
       const { page: sp } = await open('?sun=up&view=security', vp);
       const q = panel(sp);
       const door = (await q.locator('.card.door').textContent().catch(() => '')) ?? '';
-      check(`Water (${vp.width}): no water rows in the door card`, !/water|Dry|Wet/i.test(door), door.replace(/\s+/g, ' ').slice(0, 80));
-      const rows = await q.locator('.card.water .facts div').count();
+      check(`Leaks (${vp.width}): no leak rows in the door card`, !/water|leak|Dry|Wet/i.test(door), door.replace(/\s+/g, ' ').slice(0, 80));
+      const rows = await q.locator('.card.leaks .facts div').count();
       const leaks = await sp.evaluate(() => Object.values(window.dash.el.hass.states).filter((e) => e.attributes.device_class === 'moisture').length);
-      check(`Water (${vp.width}): every leak sensor listed`, rows === leaks && rows > 0, `${rows}/${leaks}`);
-      check(`Water (${vp.width}): battery shown where the device has one`, await q.locator('.card.water .bat').count() >= 1);
+      check(`Leaks (${vp.width}): the card is headed "Leaks"`, (await q.locator('.card.leaks h2').textContent()).trim() === 'Leaks');
+      check(`Leaks (${vp.width}): every leak sensor listed`, rows === leaks && rows > 0, `${rows}/${leaks}`);
+      check(`Leaks (${vp.width}): battery shown where the device has one`, await q.locator('.card.leaks .bat').count() >= 1);
       const id = await sp.evaluate(() => Object.values(window.dash.el.hass.states).find((e) => e.attributes.device_class === 'moisture').entity_id);
       await sp.evaluate((i) => window.dash.set({ [i]: { state: 'on' } }), id); await settled(sp);
-      const wet = q.locator('.card.water dd.bad');
+      const wet = q.locator('.card.leaks dd.bad');
       const red = await wet.first().evaluate((e) => getComputedStyle(e).color !== getComputedStyle(e.previousElementSibling).color).catch(() => false);
-      check(`Water (${vp.width}): wet shows red, and the strip still alerts`, await wet.count() === 1 && red && /Wet/.test(await wet.textContent())
+      check(`Leaks (${vp.width}): wet shows red, and the strip still alerts`, await wet.count() === 1 && red && /Wet/.test(await wet.textContent())
         && await sp.evaluate(() => window.dash.el.stripItems().some((a) => a.level === 'alert')));
       await sp.close();
     }

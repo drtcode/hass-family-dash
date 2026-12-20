@@ -331,7 +331,7 @@ const responsive = css`
       .mday { min-height: 56px; gap: 2px; }
       .monthnav { margin-bottom: 2px; }
       .monthnav button { height: 44px; }
-      .rgrid { grid-auto-rows: 224px; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .rgrid { grid-auto-rows: 180px; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .room { padding: 12px 14px; }
       .room > .rhead { margin-bottom: 4px; }
       .night .nclock { font-size: min(20vw, 40vh); }

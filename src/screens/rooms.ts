@@ -14,13 +14,11 @@ import {
   air, APPLIANCE_ICON, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM,
   isUnavailable, round, type AirVM, type ClimateVM,
 } from '../model';
+import { roomFill } from '../room-card';
 import { clock, since } from '../time';
 import { renderGrownUp } from './kidsafe';
 import { mediaControls } from './media';
 import { icon } from './shared';
-
-/** Room cards show this many controls; the rest are one tap away. */
-export const ROOM_TOGGLES = 4;
 
 /** Light colours offered in the details sheet: hue, saturation. */
 export const SWATCHES: Array<[string, number, number]> = [
@@ -73,10 +71,11 @@ export function renderRoom(host: FamilyDashPanel, r: Room, full = false): Templa
   // Busy appliances take the first places on a card that is short of room; idle ones come after the switches.
   const apps = r.appliances.map((a) => ({ a, vm: applianceVM(h, a, host.now) }));
   const ctls: Array<Item | { a: Appliance; vm: ApplianceVM }> = [...apps.filter((x) => active(x.vm)), ...r.toggles, ...apps.filter((x) => !active(x.vm))];
-  const toggles = full ? ctls : ctls.slice(0, ROOM_TOGGLES);
-  // Room for "+N more" on an equal-size card: no media line when controls are cut.
-  const shownMedia = full ? media : media.slice(0, ctls.length > ROOM_TOGGLES ? 0 : toggles.length > 2 ? 1 : 2);
-  const hidden = ctls.length - toggles.length + media.length - shownMedia.length;
+  // What a card shows is room-card.ts's rule; the room sheet (full) shows everything.
+  const fill = roomFill({ ctls: ctls.length, media: media.length, wet: wet.length > 0 }, host.phone ? 'phone' : 'tablet');
+  const toggles = full ? ctls : ctls.slice(0, fill.ctls);
+  const shownMedia = full ? media : media.slice(0, fill.media);
+  const hidden = full ? 0 : fill.more;
   const readings = html`<span class="rt num">${c?.heating ? icon(mdiFire, 'i flame') : nothing}${temp != null ? `${temp}°` : ''}${hum != null ? html`<em class="hum">${icon(mdiWaterPercent)}${hum}%</em>` : nothing}${aq.map((a) => html`<em class="aq" aria-label=${`${a.kind === 'pm25' ? 'Fine particles (PM2.5)' : 'Volatile organic compounds'} ${a.value} ${a.unit}${a.high ? ', high' : ''}`}>${icon(a.kind === 'pm25' ? mdiBlur : mdiMolecule)}${a.value}${a.high ? html`<small>High</small>` : nothing}</em>`)}</span>`;
   const open = (e: Event) => host.openSheet({ kind: 'room', area: r.area }, e);
   const body = html`
