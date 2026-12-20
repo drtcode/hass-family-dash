@@ -121,13 +121,18 @@ export default async function () {
     await pg2.close();
   }
   {
-    const { page } = await pinPage('?sun=up&view=climate&user=kiosk&pins=1&adultms=1500');
+    // The fake clock runs on by itself, so a slow machine spends page time between the PIN and the checks. A 20 s limit leaves room for that:
+    // 6 s of drift is still before the limit when the first check reads, and any drift after it only ends adult mode sooner.
+    const { page } = await pinPage('?sun=up&view=climate&user=kiosk&pins=1&adultms=20000');
     const plus = p0(page).getByRole('button', { name: /^Raise / }).first();
     await openPad(page);
     await type(page, PIN);
     const was = await plus.isEnabled();
-    await advance(page, 6500); // page time: the idle tick ends adult mode
-    check('PIN: adult mode ends when idle', was && await plus.isDisabled());
+    await advance(page, 14000); // page time: 6 s before the limit
+    const before = await page.evaluate(() => window.dash.el.adultActive);
+    check('PIN: adult mode is still on just before the limit', was && before && await plus.isEnabled());
+    await advance(page, 6000 + 5000 + 500); // page time: the limit, one 5 s idle tick, and 500 ms
+    check('PIN: adult mode ends when idle', await page.evaluate(() => window.dash.el.adultBy === null) && await plus.isDisabled());
     await page.close();
   }
   {
