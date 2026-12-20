@@ -73,9 +73,7 @@ export default async function () {
       const p = panel(page);
       for (const t of ['The Long Way Home', 'Comet Summer']) {
         await show(page, t);
-        check(`Preview: ${t} → "No preview", disabled, no icon, no red`, /^No preview$/.test((await btn(page).textContent()).trim()) && await btn(page).isDisabled() && await btn(page).locator('svg').count() === 0);
-        await btn(page).click({ force: true }).catch(() => {}); await settled(page);
-        check(`Preview: tapping "No preview" on ${t} opens nothing`, await p.locator('dash-preview').count() === 0 && await modals(page) === 1);
+        check(`Preview: ${t} has no Preview button (no trailer: not even "No preview")`, await btn(page).count() === 0 && await p.locator('dash-modal .showhead').count() === 1);
         await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
       }
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
@@ -86,13 +84,13 @@ export default async function () {
     { // offline: the browser, and Radarr down
       const page = await lib('?sun=up&arr=1&preview=offline');
       await show(page, 'Sea of Lanterns');
-      check('Preview: browser offline → "Preview offline", disabled, the offline icon', /^Preview offline$/.test((await btn(page).textContent()).trim()) && await btn(page).isDisabled() && await btn(page).locator('svg').count() === 1);
+      check('Preview: browser offline → no Preview button (not even "Preview offline")', await btn(page).count() === 0 && await panel(page).locator('dash-modal .showhead').count() === 1);
       await page.close();
       const q = await lib('?sun=up&arr=1');
       await show(q, 'Sea of Lanterns');
       await q.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
       await settled(q);
-      check('Preview: Radarr down → "Preview offline", disabled', /^Preview offline$/.test((await btn(q).textContent()).trim()) && await btn(q).isDisabled());
+      check('Preview: Radarr down → the Preview button goes away', await btn(q).count() === 0);
       await q.close();
     }
     { // the player says no, or says nothing
@@ -196,6 +194,126 @@ export default async function () {
       const anim = await page.evaluate(() => getComputedStyle(window.dash.el.shadowRoot.querySelector('dash-preview').shadowRoot.querySelector('dash-modal').shadowRoot.querySelector('dialog')).animationName);
       check('Preview (reduced motion): no rise animation on the modal', anim === 'none', anim);
       await page.close();
+    }
+    { // v0.29: Preview on Add's movie results
+      const addOpen = async (page, term = '*') => {
+        const p = panel(page);
+        await p.locator('button.arradd').click(); await settled(page);
+        await p.locator('dash-modal input.arrq').fill(term); await p.locator('dash-modal .addsearch button').click(); await settled(page);
+        await until(async () => await p.locator('dash-modal .frow').count() > 0);
+      };
+      const row = (page, name) => panel(page).locator('dash-modal .frow', { hasText: name });
+      const pvBtn = (page, name) => row(page, name).locator('.previewbtn');
+      const focusedPv = (page) => page.evaluate(() => window.dash.el.shadowRoot.activeElement?.getAttribute('data-pv') ?? '');
+      {
+        const page = await lib('?sun=up&arr=1&arrfast=1');
+        const p = panel(page);
+        await addOpen(page, 'kite');
+        check('Add Preview: a result with a trailer shows an enabled "Preview" before Add', await pvBtn(page, 'The Kite Festival').count() === 1 && /^Preview$/.test((await pvBtn(page, 'The Kite Festival').textContent()).trim())
+          && await pvBtn(page, 'The Kite Festival').isEnabled() && await row(page, 'The Kite Festival').locator('.fbar > *').evaluateAll((els) => els.map((e) => e.className.split(' ')[0]).join(',')) === 'rating,previewbtn,sbtn');
+        check('Add Preview: before a tap there is no frame', await p.locator('dash-preview').count() === 0 && !stub(page));
+        await pvBtn(page, 'The Kite Festival').click(); await settled(page);
+        const src = await p.locator('dash-preview iframe').getAttribute('src');
+        check('Add Preview: a tap opens the window over Add, on the stub with that movie’s trailer', await modals(page) === 2 && src.startsWith('/src/dev/preview-stub.html?mode=ok#bbbbbbbbbb1?autoplay=1') && await p.locator('dash-modal .addsheet').count() === 1, src);
+        await page.keyboard.press('Escape'); await settled(page);
+        check('Add Preview: Esc closes only the window; Add and its results stay; focus is on that row’s Preview', await until(async () => await p.locator('dash-preview').count() === 0 && await modals(page) === 1 && await row(page, 'The Kite Festival').count() === 1 && await focusedPv(page) === 'addmv7001'), await focusedPv(page));
+        await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
+        check('Add Preview: closing Add leaves no window and no frame', await modals(page) === 0 && await p.locator('dash-preview').count() === 0 && !stub(page));
+        await p.locator('button.arradd').click(); await settled(page);
+        check('Add Preview: opening Add again does not restart the trailer', await p.locator('dash-preview').count() === 0 && !stub(page));
+        await page.close();
+      }
+      {
+        const page = await lib('?sun=up&arr=1&arrfast=1');
+        await addOpen(page);
+        check('Add Preview: a result with no trailer has no Preview button (and no "No preview")', await row(page, 'Backyard Film Club').count() === 1 && await pvBtn(page, 'Backyard Film Club').count() === 0 && await panel(page).locator('dash-modal .previewbtn').count() === 2);
+        check('Add Preview: only the two results with a trailer have one', await panel(page).locator('dash-modal .previewbtn').count() === 2, String(await panel(page).locator('dash-modal .previewbtn').count()));
+        await pvBtn(page, 'The Kite Festival').click(); await settled(page);
+        await page.evaluate(() => window.dash.el.openSheet({ kind: 'scenes' })); await settled(page);
+        check('Add Preview: a sheet swap drops the preview', await panel(page).locator('dash-preview').count() === 0 && await page.evaluate(() => window.dash.el.preview) === null);
+        await page.close();
+      }
+      {
+        const page = await lib('?sun=up&arr=1&arrfast=1', 'TV');
+        await addOpen(page);
+        check('Add Preview: Sonarr’s results have no Preview button', await panel(page).locator('dash-modal .frow').count() > 0 && await panel(page).locator('dash-modal .previewbtn').count() === 0);
+        await page.close();
+      }
+      {
+        const page = await lib('?sun=up&arr=1&arrfast=1&user=kiosk&pins=1');
+        const p = panel(page);
+        await addOpen(page);
+        check('Add Preview (kid): within the limit, no lock', !(await pvBtn(page, 'The Kite Festival').getAttribute('class')).includes('locked'));
+        check('Add Preview (kid): PG-13 shows the lock and "Preview"', (await pvBtn(page, 'Midnight Ferry').getAttribute('class')).includes('locked') && /^Preview$/.test((await pvBtn(page, 'Midnight Ferry').textContent()).trim()) && await pvBtn(page, 'Midnight Ferry').locator('svg').count() === 1);
+        const rows0 = await p.locator('dash-modal .frow').count();
+        await pvBtn(page, 'Midnight Ferry').click(); await pickAdult(page);
+        check('Add Preview (kid): a tap asks for the PIN, not the preview', await padKeys(p) === 11 && await p.locator('dash-preview').count() === 0 && !stub(page));
+        await typePin(page);
+        check('Add Preview (kid): after the PIN, Add is back with its results and the window is open over it', await until(async () => await p.locator('dash-preview iframe').count() === 1 && await modals(page) === 2 && await p.locator('dash-modal .frow').count() === rows0), `${rows0} → ${await p.locator('dash-modal .frow').count()}`);
+        await p.locator('dash-preview').getByRole('button', { name: 'Close' }).click(); await settled(page);
+        check('Add Preview (kid): closing the window focuses that row’s Preview', await until(async () => await modals(page) === 1 && await focusedPv(page) === 'addmv7003'), await focusedPv(page));
+        await page.close();
+      }
+      { // offline: the browser, and Radarr down (the results stay on screen)
+        const page = await lib('?sun=up&arr=1&arrfast=1&preview=offline');
+        await addOpen(page);
+        const b = pvBtn(page, 'The Kite Festival');
+        check('Add Preview: browser offline → no Preview button on any result', await b.count() === 0 && await panel(page).locator('dash-modal .frow').count() > 0 && await panel(page).locator('dash-modal .previewbtn').count() === 0);
+        await page.close();
+        const q = await lib('?sun=up&arr=1&arrfast=1');
+        await addOpen(q);
+        await q.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
+        await settled(q);
+        check('Add Preview: Radarr down → no Preview button on Add, and the results stay', await pvBtn(q, 'The Kite Festival').count() === 0 && await row(q, 'The Kite Festival').count() === 1);
+        await q.evaluate(() => window.dash.el.closeSheet()); await settled(q);
+        await show(q, 'Sea of Lanterns');
+        check('Movie page: Radarr down → no Preview button', await btn(q).count() === 0);
+        await q.close();
+      }
+      { // the switch: with Movie previews off, Add shows no Preview either
+        const page = await lib('?sun=up&arr=1&arrfast=1', 'Movies', { width: 1097, height: 617 }, { arr: { preview: false } });
+        await addOpen(page);
+        check('Add Preview: with Movie previews off, no result has a Preview button', await panel(page).locator('dash-modal .frow').count() > 0 && await panel(page).locator('dash-modal .previewbtn').count() === 0);
+        await page.close();
+      }
+      { // the phone: every row fits at 390 px
+        const page = await lib('?sun=up&arr=1&arrfast=1', 'Movies', { width: 390, height: 844 });
+        await addOpen(page);
+        const fit = async (pg) => pg.evaluate(() => {
+          const sr = window.dash.el.shadowRoot;
+          const rows = [...sr.querySelectorAll('dash-modal .frow')];
+          const bad = [];
+          for (const r of rows) {
+            const rb = r.getBoundingClientRect();
+            const parts = [...r.querySelectorAll('.pimg, .ftxt b, .rating, .previewbtn, .sbtn, .tag')].map((e) => [e.className.toString().split(' ')[0] || e.tagName, e.getBoundingClientRect()]);
+            for (const [n, b] of parts) if (b.left < rb.left - 1 || b.right > rb.right + 1 || b.bottom > rb.bottom + 1 || b.right > innerWidth) bad.push(`${n} outside`);
+            for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+              const a = parts[i][1], b = parts[j][1];
+              if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) bad.push(`${parts[i][0]} over ${parts[j][0]}`);
+            }
+          }
+          for (const r of rows) { const mids = [...r.querySelectorAll('.fbar > *')].map((e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; }); if (Math.max(...mids) - Math.min(...mids) > 6) bad.push('the row’s bar wraps'); }
+          const t = rows.map((r) => r.querySelector('.previewbtn')?.getBoundingClientRect().height ?? 99);
+          return { bad, rows: rows.length, w: document.documentElement.scrollWidth, tall: t.every((h) => h >= 44), words: rows.map((r) => (r.querySelector('.previewbtn')?.textContent ?? 'Preview').trim()) };
+        });
+        let f = await fit(page);
+        check('Add Preview (phone): each row shows poster, title, rating, Preview and Add, nothing overlaps or leaves the row, no sideways scroll', f.rows >= 5 && f.bad.length === 0 && f.w <= 390 && f.tall && f.words.every((w) => w === 'Preview'), JSON.stringify(f));
+        await page.close();
+        const q = await lib('?sun=up&arr=1&arrfast=1&preview=offline', 'Movies', { width: 390, height: 844 });
+        await addOpen(q);
+        f = await fit(q);
+        check('Add Preview (phone): offline, the rows have no Preview button and still fit', f.bad.length === 0 && f.w <= 390 && f.rows >= 5 && await panel(q).locator('dash-modal .previewbtn').count() === 0, JSON.stringify(f));
+        await q.close();
+      }
+      { // reduced motion
+        const page = await lib('?sun=up&arr=1&arrfast=1');
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await addOpen(page, 'kite');
+        await pvBtn(page, 'The Kite Festival').click(); await settled(page);
+        const anim = await page.evaluate(() => getComputedStyle(window.dash.el.shadowRoot.querySelector('dash-preview').shadowRoot.querySelector('dash-modal').shadowRoot.querySelector('dialog')).animationName);
+        check('Add Preview (reduced motion): no rise animation on the window', anim === 'none', anim);
+        await page.close();
+      }
     }
   }
 }

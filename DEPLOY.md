@@ -228,6 +228,8 @@ Nothing here can delete.
    `npm test`, the build and `npm run test:ui` on `fixtures.sample/`), `npm run shots` (look at them).
 5. Then `npm run release -- vX.Y.Z`.
 
+`npm test` fails on `build/vX.Y.Z` until `package.json` and `CHANGELOG.md` say vX.Y.Z.
+
 `npm test` (which the release build also runs) fails when `package.json` and the top CHANGELOG section disagree, or
 when the arr package changed without the "Run the `--arr` installer line again" line. `npm run release` asks before
 going on when `src/` or `deploy/` changed since the last release but neither README.md nor DEPLOY.md did (`--yes`

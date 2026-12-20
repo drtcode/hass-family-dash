@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.29.0
+- **Changed:** TV & Movies has a **Watching** switch beside **Missing only**. It starts on and shows only the shows and movies Sonarr or Radarr watches; turn it off to see only the ones they don't. Unwatched titles are hidden until you turn it off.
+- **Preview on Add:** each movie in Add's search results has a **Preview** button, before **Add**, that plays its trailer (a grown-up's PIN first above the kids' limit, as on the movie's page).
+- **Changed:** a movie's page and Add's results show no Preview button when the movie has no trailer or the house is offline. They used to say **No preview** and **Preview offline**.
+- **Docs and tests:** `npm test` now fails when a screen imports the panel at runtime, and when a `build/vX.Y.Z` branch's `package.json` or CHANGELOG isn't vX.Y.Z.
+- **No need to run `--arr` again.**
+
 ## v0.28.0
 - **Fixed:** the wall tablet's Now screen no longer freezes with some numbers of scenes and lights.
 - **Fixed:** a calendar hidden in Settings (Names and hiding) no longer shows on Now.

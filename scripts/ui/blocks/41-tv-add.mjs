@@ -151,7 +151,7 @@ export default async function () {
       const p = panel(page);
       await page.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
       await settled(page);
-      check('Outage: with data → a quiet banner, the posters stay', /Couldn’t reach Sonarr\. Showing what was here at/.test(await p.locator('.arrstale').textContent()) && await p.locator('button.poster').count() === 12);
+      check('Outage: with data → a quiet banner, the posters stay', /Couldn’t reach Sonarr\. Showing what was here at/.test(await p.locator('.arrstale').textContent()) && await p.locator('button.poster').count() === 10); // 12 shows; the two the app doesn't watch are off the default list (v0.29)
       await lockDoor(page); // an unlocked door is a notice too, and the strip folds extra notices into "+N more"
       await page.evaluate(() => window.dash.el.go('now')); await settled(page);
       check('Outage: a notice on Now', /Couldn’t reach Sonarr/.test(await p.locator('.strip').textContent()) && /TV may be out of date/.test(await p.locator('.strip').textContent()));

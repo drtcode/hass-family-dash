@@ -6,8 +6,9 @@ export const mediaStyles = css`
   .page-h.mediah { align-items: center; justify-content: flex-start; flex-wrap: wrap; }
   .mediah .seg button { min-height: 48px; }
   .mediah .cnt { color: var(--muted); font-weight: 500; }
-  .missonly { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--well); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; }
-  .missonly[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+  /* The library bar's two switches, Watching and Missing only: label 16/600 (D10) */
+  .libtoggle { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--well); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; }
+  .libtoggle[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
   .mediah .arrrefresh { margin-left: auto; }
   .mediah .arrrefresh + .arradd { margin-left: 0; }
   .arrrefresh { width: var(--tap); height: var(--tap); border-radius: 16px; background: var(--well); color: var(--ink); display: inline-grid; place-items: center; }
@@ -66,7 +67,9 @@ export const mediaStyles = css`
   .addsearch input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; }
   .addsearch .sbtn { display: inline-flex; align-items: center; gap: 6px; }
   .found { display: flex; flex-direction: column; gap: 8px; }
-  .frow { display: grid; grid-template-columns: 44px 1fr auto auto; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .frow { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+  .frow .fbar { display: flex; align-items: center; gap: 12px; } /* rating, Preview, Add: one cell on the tablet, row 2 on the phone (styles.ts) */
+  .frow .previewbtn { margin-top: 0; padding: 0 var(--s3, 12px); }
   .frow .ftxt { display: flex; flex-direction: column; min-width: 0; }
   .frow .ftxt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .frow .ferr { color: var(--alert); }
@@ -197,9 +200,7 @@ export const mediaStyles = css`
   .itag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--muted); color: var(--muted); font-size: 13px; font-weight: 600; }
   .previewbtn { margin-top: var(--s2, 8px); min-height: var(--tap); padding: 0 var(--s4, 16px); border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: var(--s2, 8px); background: var(--well); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; transition: transform .15s ease; }
   .previewbtn svg.i { width: 20px; height: 20px; }
-  .previewbtn:active:not(:disabled) { transform: scale(.98); }
-  .previewbtn:disabled { color: var(--muted); cursor: default; }
-  .previewbtn.offline:disabled { background: transparent; border: 1px dashed var(--line); } /* the offline look (D13), as an offline tile */
+  .previewbtn:active { transform: scale(.98); }
   .qualrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; }
   .qualrow .qlbl { font-size: 15px; font-weight: 600; color: var(--muted); }
   .qualrow .seg button { min-height: 48px; }

@@ -136,7 +136,27 @@ const shots = [
   ['tablet-settings-arr', 1097, 617, `?now=${morning}&sun=up&arr=1&arrstatus=selfsigned`, 'settingsArr'],
   ['tablet-settings-quality', 1097, 617, `?now=${morning}&sun=up&arr=1`, 'setQuality'],
   ['phone-settings-quality', 390, 844, `?now=${morning}&sun=up&arr=1`, 'setQuality'],
-  ['tablet-settings-tags', 1097, 617, `?now=${morning}&sun=up&arr=1`, 'setTags'],
+  ['tablet-settings-tags', 1097, 617, `?now=${morning}&sun=up&arr=1`, 'setTags'],  // v0.29: the library bar's Watching switch, and Preview on Add's movie results
+  ['tablet-media-tv-watching-on', 1097, 617, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'tvWatchOn'],
+  ['tablet-media-tv-watching-off', 1097, 617, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'tvWatchOff'],
+  ['tablet-media-mv-watching-on', 1097, 617, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'mvWatchOn'],
+  ['tablet-media-mv-watching-off', 1097, 617, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'mvWatchOff'],
+  ['tablet-media-tv-watching-on-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&arrunwatched=1&view=media`, 'tvWatchOn'],
+  ['tablet-media-mv-add-preview', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreview'],
+  ['tablet-media-mv-add-preview-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&view=media`, 'mvAddPreview'],
+  ['tablet-media-mv-add-preview-open', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreviewOpen'],
+  ['tablet-media-mv-add-preview-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'mvAddPreview'],
+  ['tablet-media-mv-add-preview-down', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreviewDown'],
+  ['phone-media-tv-watching-on', 390, 844, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'tvWatchOn'],
+  ['phone-media-tv-watching-off', 390, 844, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'tvWatchOff'],
+  ['phone-media-mv-watching-on', 390, 844, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'mvWatchOn'],
+  ['phone-media-mv-watching-off', 390, 844, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'mvWatchOff'],
+  ['phone-media-tv-watching-on-evening', 390, 844, `?now=${evening}&sun=down&arr=1&arrunwatched=1&view=media`, 'tvWatchOn'],
+  ['phone-media-mv-add-preview', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreview'],
+  ['phone-media-mv-add-preview-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'mvAddPreview'],
+  ['phone-media-mv-add-preview-open', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreviewOpen'],
+  ['phone-media-mv-add-preview-kiosk', 390, 844, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'mvAddPreview'],
+  ['phone-media-mv-add-preview-down', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreviewDown'],
 ];
 
 // Open a detail sheet before the shot.
@@ -190,6 +210,21 @@ const sheets = {
   delShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster').first().click(); await page.waitForTimeout(1000); },
   delShowConfirm: async (p, page) => { await sheets.delShow(p, page); await p.locator('dash-modal button.delshow').click(); await page.waitForTimeout(500); },
   delMovie: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster').first().click(); await page.waitForTimeout(1000); },
+  // v0.29: Watching (the switch is shared by both tabs), then Add (Movies) with its results and their Preview buttons
+  tvWatchOn: (p, page) => sheets.tv(p, page),
+  tvWatchOff: async (p, page) => { await sheets.tv(p, page); await p.locator('button.watching').click(); await page.waitForTimeout(500); },
+  mvTab: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); },
+  mvWatchOn: (p, page) => sheets.mvTab(p, page),
+  mvWatchOff: async (p, page) => { await sheets.mvTab(p, page); await p.locator('button.watching').click(); await page.waitForTimeout(500); },
+  mvAddPreview: async (p, page) => {
+    await sheets.mvTab(p, page); await p.locator('button.arradd').click(); await page.waitForTimeout(500);
+    await p.locator('dash-modal input.arrq').fill('*'); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
+  },
+  mvAddPreviewOpen: async (p, page) => { await sheets.mvAddPreview(p, page); await p.locator('dash-modal .previewbtn:enabled').first().click(); await page.waitForTimeout(900); },
+  mvAddPreviewDown: async (p, page) => {
+    await sheets.mvAddPreview(p, page);
+    await page.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); }); await page.waitForTimeout(500);
+  },
   mvPreview: async (p, page) => { await sheets.mvShow(p, page); await p.locator('.previewbtn').click(); await page.waitForTimeout(900); },
   mvShowLocked: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Under the Old Oak' }).click(); await page.waitForTimeout(1000); },
   setPreviews: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal input.arrpreview').scrollIntoViewIfNeeded(); },

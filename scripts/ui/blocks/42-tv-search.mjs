@@ -35,7 +35,7 @@ export default async function () {
       await q.fill('emile'); await settled(page);
       check(`Search (${form}): "emile" finds "Émile’s Garden"`, (await titles(page)).join('|') === 'Émile’s Garden');
       await q.fill('zzzz'); await settled(page);
-      check(`Search (${form}): nothing → "Nothing matches" with Clear`, /Nothing matches “zzzz”/.test(await p.locator('.posters .empty').textContent()) && await p.locator('.posters .empty button.libclear').count() === 1);
+      check(`Search (${form}): nothing → "Nothing watched matches" with Clear`, /Nothing watched matches “zzzz”/.test(await p.locator('.posters .empty').textContent()) && await p.locator('.posters .empty button.libclear').count() === 1);
       await p.locator('.posters .empty button.libclear').click(); await settled(page);
       await q.fill('harbor'); await p.locator('button.missonly').click(); await settled(page);
       check(`Search (${form}): search + Missing only = both`, (await titles(page)).join('|') === 'Harbor Lights', (await titles(page)).join('|'));

@@ -105,8 +105,10 @@ package of fixed calls (nothing is ever deleted; the API keys stay in HA's `secr
 - **Set up** in 3 steps (DEPLOY §3b): run the installer line with `--arr`, paste the keys into `secrets.yaml`,
   then enter each address in Settings → Movies & TV and tap **Test**.
 - **The library:** posters say what's missing, downloading, not out yet or not watching; **Find all missing**; ↻ **Refresh**.
-  **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Missing only**
-  sits beside them. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
+  **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Watching** and
+  **Missing only** sit beside them. **Watching** starts on and shows only the titles Sonarr or Radarr watches (monitors);
+  turn it off to see only the ones they don't. It never shows both at once. **Missing only** shows what's missing.
+  Both switches work on the TV and Movies tabs together, combine with Find, and start again (Watching on) when the page reloads. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
 - **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
   episodes (or when, for a movie), SD | HD | 4K and tags. The sheet remembers your picks until it closes.
 - **A show's page:** when it airs, whose folder it's in and its tags; the quality switch; its seasons (newest
@@ -116,9 +118,9 @@ package of fixed calls (nothing is ever deleted; the API keys stay in HA's `secr
   **delete** in Sonarr or Radarr and hides it everywhere on the dashboard (the lists, the counts, search, Downloading, the missing
   total, Add's results). Nothing is deleted: a grown-up removes it for good in Sonarr or Radarr. Anything tagged **delete** there
   hides too, and removing the tag brings it back at the next refresh. Delete is off while that app can't be reached.
-- **Preview (movies):** a movie's page has a **Preview** button under its title. It plays the movie's trailer in a big window over the page;
-  close it, or let the trailer end, to get back. **No preview** means Radarr has no trailer for it; **Preview offline**, no connection or Radarr not answering.
-  Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
+- **Preview (movies):** a movie's page has a **Preview** button under its title, and so does each movie in Add's results. It plays the movie's
+  trailer in a big window over the page; close it, or let the trailer end, to get back. With no trailer, or with no connection or Radarr not
+  answering, there is no Preview button at all. Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
   dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
 - **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
@@ -190,7 +192,7 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
 `&arrold=1|019|021|023` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, or v0.23 without the Delete calls),
-`&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, and a watched show with one season off: "Not watching" chips), `&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
+`&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
 `&arrdown=1|html` (an outage, or a proxy's sign-in page), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 

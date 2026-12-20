@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { embedUrl, previewOf, PREVIEW_LABEL, previewNeedsPin, playerEvent, PLAYER_HELLO, activeAt, EMBED_BASE, PREVIEW_MAX_MS } from '../src/preview.ts';
+import { embedUrl, previewOf, previewNeedsPin, playerEvent, PLAYER_HELLO, activeAt, previewBelongs, EMBED_BASE, PREVIEW_MAX_MS } from '../src/preview.ts';
 import { kidsMayAdd } from '../src/arr.ts';
 
 const ORIGIN = 'https://ha.example:8123';
@@ -30,10 +30,6 @@ test('previewOf: none, offline and ready', () => {
   assert.deepEqual(previewOf({ ...up, trailerId: 'bad', online: false }), { state: 'none' }, 'no trailer wins over offline: nothing to wait for');
   assert.deepEqual(previewOf({ ...up, trailerId: GOOD }), { state: 'ready', src: embedUrl(GOOD, ORIGIN)! });
   assert.deepEqual(previewOf({ ...up, trailerId: GOOD, base: '/stub#' }), { state: 'ready', src: embedUrl(GOOD, ORIGIN, '/stub#')! });
-});
-
-test('PREVIEW_LABEL has the three words', () => {
-  assert.deepEqual(PREVIEW_LABEL, { ready: 'Preview', none: 'No preview', offline: 'Preview offline' });
 });
 
 test('previewNeedsPin: one rule with Add (kidsMayAdd)', () => {
@@ -87,4 +83,17 @@ test('activeAt: an open preview counts as activity for up to 10 minutes', () => 
   assert.equal(activeAt(9 * MIN, 5 * MIN, 12 * MIN), 12 * MIN, 'a touch before now still loses to now');
   assert.equal(activeAt(40 * MIN, 5 * MIN, 41 * MIN), 40 * MIN, 'a touch after the cap wins');
   assert.equal(activeAt(10 * MIN, 5 * MIN, 8 * MIN), 10 * MIN, 'a touch after the preview opened wins');
+});
+
+test('previewBelongs: a preview stays only on its own sheet', () => {
+  const show = { kind: 'show' as const, tab: 'mv' as const, id: 7 };
+  const add = { kind: 'arradd' as const, tab: 'mv' as const };
+  assert.equal(previewBelongs('mv7', show), true, 'a show key on its show sheet');
+  assert.equal(previewBelongs('addmv7001', add), true, 'an add key on Add of its tab');
+  assert.equal(previewBelongs('mv7', add), false, 'a show key on Add');
+  assert.equal(previewBelongs('addmv7001', show), false, 'an add key on a show sheet');
+  assert.equal(previewBelongs('addmv7001', { kind: 'arradd', tab: 'tv' }), false, 'an add key on the other tab’s Add');
+  assert.equal(previewBelongs('mv8', show), false, 'another movie’s key on this show sheet');
+  assert.equal(previewBelongs('mv7', null), false, 'no sheet');
+  assert.equal(previewBelongs('mv7', { kind: 'pin' }), false, 'the PIN pad is not a sheet that keeps a preview');
 });

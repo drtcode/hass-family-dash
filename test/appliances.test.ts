@@ -133,11 +133,11 @@ test('Whirlpool/Maytag laundry: real state names', () => {
   const enumA = { device_class: 'enum' };
   const end = new Date(NOW.getTime() + 42 * 60_000).toISOString();
   const machine = (name: string, state: string, extra: Ent[] = []) => ({ id: name, name, platform: 'whirlpool', ents: [
-    [`sensor.${name.toLowerCase()}_state`, state, enumA],
-    [`sensor.${name.toLowerCase()}_end_time`, end, { device_class: 'timestamp' }],
-    [`binary_sensor.${name.toLowerCase()}_door`, 'off', { device_class: 'door' }],
-    [`binary_sensor.${name.toLowerCase()}_fault`, 'off', { device_class: 'problem', friendly_name: `${name} Fault` }],
-    [`sensor.${name.toLowerCase()}_fault_code`, 'none'],
+    [`sensor.sample_${name.toLowerCase()}_state`, state, enumA],
+    [`sensor.sample_${name.toLowerCase()}_end_time`, end, { device_class: 'timestamp' }],
+    [`binary_sensor.sample_${name.toLowerCase()}_door`, 'off', { device_class: 'door' }],
+    [`binary_sensor.sample_${name.toLowerCase()}_fault`, 'off', { device_class: 'problem', friendly_name: `Sample ${name} Fault` }],
+    [`sensor.sample_${name.toLowerCase()}_fault_code`, 'none'],
     ...extra,
   ] as Ent[] });
   const vmOf = (m: ReturnType<typeof machine>) => { const h = hass([m]); return applianceVM(h, findAppliances(h)[0], NOW); };

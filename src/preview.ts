@@ -6,6 +6,7 @@
 // YT_ID passes, so nothing else can reach the frame.
 
 import { kidsMayAdd, type Kids } from './arr.ts';
+import type { Sheet } from './screens/shared';
 
 /** YouTube's video id: 11 characters. Anything else is not a preview. */
 export const YT_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -23,7 +24,7 @@ export function embedUrl(id: string | undefined, origin: string, base: string = 
 
 export type Preview = { state: 'ready'; src: string } | { state: 'none' } | { state: 'offline' };
 
-/** What the button shows. Movies only. A down Radarr means a stale id, so "offline" (HA4). */
+/** Whether the button shows: only when `ready`. Movies only. A down Radarr means a stale id, so "offline" (HA4); none and offline show no button. */
 export function previewOf(o: { trailerId?: string; online: boolean; down: boolean; origin: string; base?: string }): Preview {
   const src = embedUrl(o.trailerId, o.origin, o.base);
   if (!src) return { state: 'none' };
@@ -31,11 +32,21 @@ export function previewOf(o: { trailerId?: string; online: boolean; down: boolea
   return { state: 'ready', src };
 }
 
-export const PREVIEW_LABEL: Record<Preview['state'], string> = { ready: 'Preview', none: 'No preview', offline: 'Preview offline' };
-
 /** Kid-safe and above the kids' limit: the same rule as Add, so the two never disagree. */
 export function previewNeedsPin(o: { kidSafe: boolean; cert: string | undefined; kids: Kids }): boolean {
   return o.kidSafe && !kidsMayAdd(o.cert, o.kids);
+}
+
+/**
+ * Keep a preview only while its own sheet is open (v0.29): a movie's page holds the key `${tab}${id}`, Add holds
+ * `add${tab}${ext}` for a found movie. A key that belongs to another sheet would sit in state, unrendered, and come
+ * back when that sheet returned, which a trailer must never do.
+ */
+export function previewBelongs(key: string, sheet: Sheet | null | undefined): boolean {
+  if (!sheet) return false;
+  if (sheet.kind === 'show') return key === `${sheet.tab}${sheet.id}`;
+  if (sheet.kind === 'arradd') return key.startsWith(`add${sheet.tab}`);
+  return false;
 }
 
 export type PlayerEvent = 'ready' | 'error' | 'ended';

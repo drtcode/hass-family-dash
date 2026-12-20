@@ -4,10 +4,9 @@ import { html, nothing, type TemplateResult } from 'lit';
 import {
   mdiPause, mdiPlay, mdiPower, mdiSkipNext, mdiSkipPrevious, mdiSpeaker, mdiSpeakerMultiple, mdiPlus as mdiAdd, mdiTelevision,
   mdiVolumeHigh, mdiVolumeMinus, mdiVolumePlus, mdiLockOutline, mdiCheck, mdiClockOutline, mdiMagnify, mdiTelevisionOff,
-  mdiRefresh, mdiClose, mdiVideoOffOutline, mdiDeleteOutline,
+  mdiRefresh, mdiClose, mdiDeleteOutline,
 } from '@mdi/js';
 import { config } from '../config';
-import { previewNeedsPin, previewOf, PREVIEW_LABEL } from '../preview';
 import { mediaKind, media, type MediaKind, type MediaVM } from '../model';
 import { openSettings } from './settings';
 import {
@@ -17,7 +16,7 @@ import {
 } from '../arr';
 import {
   arrCfgEff, arrDelete, arrMissing, arrRefresh, arrSearchAll, arrSearchShow, arrSetQuality, arrVMs, gate, openArrAdd, openShow,
-  qualSeg, whoAv,
+  previewBtn, qualSeg, whoAv,
 } from './media-arr';
 import { atTime, icon, posterImg } from './shared';
 
@@ -67,16 +66,18 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
   const all = arrVMs(host, tab);
   const mode = host.arrSort[tab];
   const term = host.arrQ[tab];
-  const list = filterShows(sortShows(all, host.missOnly, mode), term);
+  const list = filterShows(sortShows(all, host.missOnly, mode, host.watching), term);
   const strip = all.length >= 20;
   const q = queueVMs(a.sQueue ?? [], a.mQueue ?? []);
   const waiting = q.filter((x) => x.waiting).length;
   const miss = arrMissing(host);
   const seen = new Set<string>();
+  // Missing only wins the words; else the Watching switch says which half is empty (v0.29)
+  const half = host.watching ? 'watched' : 'unwatched';
   const empty = term.trim()
-    ? html`<div class="empty"><b>${host.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing matches “${term.trim()}”`}</b>
+    ? html`<div class="empty"><b>${host.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing ${half} matches “${term.trim()}”`}</b>
           <button class="sbtn libclear" @click=${() => libClear(host, tab)}>Clear</button></div>`
-    : html`<div class="empty"><b>${host.missOnly ? 'Nothing missing' : 'Nothing here yet'}</b><span>${host.missOnly ? 'Everything is here.' : ''}</span></div>`;
+    : html`<div class="empty"><b>${host.missOnly ? 'Nothing missing' : !all.length ? 'Nothing here yet' : host.watching ? 'Nothing watched' : 'Everything is watched'}</b><span>${host.missOnly ? 'Everything is here.' : ''}</span></div>`;
   return html`${isDown(hl) ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span><b>${hl!.msg}.</b> Showing what was here at ${atTime(hl!.okAt, host.hass!.config.time_zone)}.</span>${retry}</div>` : nothing}
       <div class="lib ${strip ? 'az' : ''}">
         <div class="libbar">
@@ -91,7 +92,8 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
             ${([['todo', 'To do first'], ['az', 'A–Z']] as Array<[SortMode, string]>).map(([m, l]) => html`<button aria-pressed=${mode === m ? 'true' : 'false'}
               @click=${() => { host.arrSort = { ...host.arrSort, [tab]: m }; }}>${l}</button>`)}
           </div>
-          <button class="missonly" aria-pressed=${host.missOnly ? 'true' : 'false'} @click=${() => { host.missOnly = !host.missOnly; }}>Missing only</button>
+          <button class="libtoggle watching" aria-pressed=${host.watching ? 'true' : 'false'} @click=${() => { host.watching = !host.watching; }}>Watching</button>
+          <button class="libtoggle missonly" aria-pressed=${host.missOnly ? 'true' : 'false'} @click=${() => { host.missOnly = !host.missOnly; }}>Missing only</button>
         </div>
         <section class="posters" aria-label="Library">
           ${!loaded ? html`<p class="muted">Loading…</p>` : !list.length ? empty : nothing}
@@ -270,19 +272,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
     }, e), !!qs?.busy, (q) => host.kidSafe && q !== cur, true)}${qs?.msg ? html`<small class="muted" role="status">${qs.msg}</small>` : nothing}</div>`;
   })();
   // Preview: movies only, and only while the house hasn't turned it off. No frame exists until a person taps.
-  const pv = tv || config.arr?.preview === false ? null : (() => {
-    const p = previewOf({ trailerId: movie?.youTubeTrailerId, online: host.online, down: isDown(host.arrHealth[app]), origin: location.origin, base: import.meta.env.DEV ? window.__DASH_PREVIEW_BASE__ : undefined });
-    const locked = p.state === 'ready' && previewNeedsPin({ kidSafe: host.kidSafe, cert: movie?.certification, kids: config.kids });
-    const ic = p.state === 'ready' ? (locked ? mdiLockOutline : mdiPlay) : p.state === 'offline' ? mdiVideoOffOutline : null;
-    const tap = (e: Event) => {
-      if (p.state !== 'ready') return;
-      gate(host, locked, (pinned) => {
-        reopen(pinned);
-        host.preview = { key, src: p.src, title: vm.title, since: host.now.getTime(), sinceReal: Date.now() };
-      }, e);
-    };
-    return html`<button class="previewbtn ${p.state}${locked ? ' locked' : ''}" ?disabled=${p.state !== 'ready'} @click=${tap}>${ic ? icon(ic) : nothing}${PREVIEW_LABEL[p.state]}</button>`;
-  })();
+  const pv = tv ? null : previewBtn(host, { key, title: vm.title, trailerId: movie?.youTubeTrailerId, cert: movie?.certification, reopen });
   // Delete: tags the title "delete" in Sonarr or Radarr; the dashboard then hides it. Absent when the package lacks the calls;
   // off while the app is down or the tablet offline (HA4). Kid-safe: a lock, then the PIN, then the sheet comes back on the confirm row.
   const delState = st?.del;

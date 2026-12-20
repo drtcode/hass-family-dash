@@ -20,7 +20,7 @@ import { injectFonts } from './fonts';
 import './hold-button';
 import './modal';
 import './show-preview';
-import { activeAt } from './preview';
+import { activeAt, previewBelongs } from './preview';
 import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
 import { lockedFor, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, type SetupWindow } from './pin';
@@ -165,6 +165,8 @@ export class FamilyDashPanel extends LitElement {
   /** Media's tabs: what's playing, and TV and Movies when Sonarr and Radarr are set up (deploy/family_dash_*arr.yaml). */
   @state() mediaTab: 'play' | ArrTab = 'play';
   @state() missOnly = false;
+  /** The library's Watching switch (v0.29): on shows the titles the app watches, off the others. Both tabs share it, as missOnly. */
+  @state() watching = true;
   /** The library's search and order, per tab, for this session only (v0.21). */
   @state() arrQ: Record<ArrTab, string> = { tv: '', mv: '' };
   @state() arrSort: Record<ArrTab, SortMode> = { tv: 'todo', mv: 'todo' };
@@ -388,7 +390,7 @@ export class FamilyDashPanel extends LitElement {
       if (dirty) this.pending = p;
     }
     if (this.sheet && (this.sleeping || this.artOn)) { this.sheet = null; this.preview = null; }
-    if (this.preview && this.sheet?.kind !== 'show') this.preview = null; // whatever swapped the sheet, no trailer starts on its own later
+    if (this.preview && !previewBelongs(this.preview.key, this.sheet)) this.preview = null; // whatever swapped the sheet, no trailer starts on its own later
     if (changed.has('view') && this.view === 'calendar') loadCalendar(this);
     const sun = this.hass.states['sun.sun']?.state;
     this.grade = this.gradeOverride ?? (sun === 'below_horizon' ? 'evening' : 'day');
@@ -726,12 +728,13 @@ export class FamilyDashPanel extends LitElement {
   /** The trailer closed (Close, Esc, backdrop or its end): the sheet stays, focus goes back to Preview. */
   closePreview = () => {
     if (!this.preview) return;
+    const key = this.preview.key;
     this.preview = null;
     // The end of a trailer is not a touch, so count it as one: without this, a long trailer's idle time is already used up
     // and the sheet (2 min) or the night clock would go a few seconds after the sheet comes back.
     this.lastTouch = this.now.getTime();
     this.lastReal = Date.now();
-    this.updateComplete.then(() => requestAnimationFrame(() => this.renderRoot.querySelector<HTMLElement>('.previewbtn')?.focus())); // queried: after a PIN the tapped button was rebuilt
+    this.updateComplete.then(() => requestAnimationFrame(() => this.renderRoot.querySelector<HTMLElement>(`.previewbtn[data-pv="${key}"]`)?.focus())); // queried: after a PIN the tapped button was rebuilt; data-pv is the row's own on Add
   };
 
   closeSheet = () => {
