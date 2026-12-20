@@ -1,11 +1,12 @@
 // Rules for the test:ui suite itself, so it stays honest:
 // - fixtures.sample/ (the made-up house test:ui uses when fixtures/ is absent) parses, ties together and names nothing real;
-// - every sleep left in scripts/interact.mjs says why (`// wait: <why>`), so a fixed wait never comes back by habit;
-// - scripts/ui-pool.mjs (the worker pool, the file-order merge, `--workers`, until) does what test:ui relies on.
+// - every sleep left in scripts/interact.mjs and every .mjs under scripts/ui/ says why (`// wait: <why>`), so a fixed wait never comes back by habit;
+// - the block files in scripts/ui/blocks/ are named and titled alike, one per block, and `--only` picks the right ones;
+// - scripts/ui-pool.mjs (the worker pool, the block-order merge, `--workers`, `--only`, until) does what test:ui relies on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { parseWorkers, report, runPool, until } from '../scripts/ui-pool.mjs';
+import { parseWorkers, pickBlocks, report, runPool, until } from '../scripts/ui-pool.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const json = (p: string) => JSON.parse(read(p));
@@ -74,13 +75,78 @@ test('fixtures.sample: it has what the 46 blocks look for', () => {
   assert.ok(states.some((s) => s.entity_id === 'sun.sun') && states.some((s) => s.entity_id === 'sensor.family_dash_latest') && dom('update').length >= 1, 'sun, the dashboard sensor and an update');
 });
 
-// ---------- the waits in scripts/interact.mjs ----------
+// ---------- the waits in scripts/interact.mjs, scripts/ui/helpers.mjs and scripts/ui/blocks/ ----------
 
-test('interact.mjs: every waitForTimeout( line says why with "// wait:"', () => {
-  const bad = read('scripts/interact.mjs').split('\n')
-    .map((line, i) => ({ line, n: i + 1 }))
-    .filter(({ line }) => line.includes('waitForTimeout(') && !line.includes('// wait:'));
-  assert.deepEqual(bad.map((b) => b.n), [], 'add a "// wait: <why>" comment, or wait for the thing the check reads (until, settled, a locator)');
+const BLOCKS_DIR = 'scripts/ui/blocks';
+const blockFiles = readdirSync(new URL(`../${BLOCKS_DIR}/`, import.meta.url)).sort();
+
+test('test:ui files: every waitForTimeout( line says why with "// wait:"', () => {
+  // Every .mjs under scripts/ui/, so a new helper file can't escape the guard.
+  const uiFiles = (readdirSync(new URL('../scripts/ui/', import.meta.url), { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.mjs')).sort().map((f) => `scripts/ui/${f}`);
+  const files = ['scripts/interact.mjs', ...uiFiles];
+  assert.ok(uiFiles.includes('scripts/ui/helpers.mjs') && uiFiles.length > blockFiles.length, 'the scan finds helpers.mjs and the block files');
+  const bad = files.flatMap((file) => read(file).split('\n')
+    .map((line, i) => ({ line, at: `${file}:${i + 1}` }))
+    .filter(({ line }) => line.includes('waitForTimeout(') && !line.includes('// wait:'))
+    .map((b) => b.at));
+  assert.deepEqual(bad, [], 'add a "// wait: <why>" comment, or wait for the thing the check reads (until, settled, a locator)');
+});
+
+// ---------- scripts/ui/blocks/ ----------
+
+/** What each block file says about itself, read as text (a test never imports a block: it would pull in the helpers and the harness). */
+const blockInfo = blockFiles.map((file) => {
+  const text = read(`${BLOCKS_DIR}/${file}`);
+  const m = text.match(/^export const title = '((?:[^'\\]|\\.)*)';$/m);
+  return { file, text, title: m ? m[1].replace(/\\(.)/g, '$1') : null };
+});
+
+test('blocks: 46 files, each named NN-slug.mjs, and nothing else in the folder', () => {
+  assert.equal(blockFiles.length, 46);
+  for (const f of blockFiles) assert.match(f, /^\d{2}[a-z]?-[a-z0-9-]+\.mjs$/, f);
+});
+
+test('blocks: each title starts with its file number, unpadded, and a dot; no number repeats', () => {
+  const numbers = blockInfo.map((b) => b.file.match(/^(\d{2}[a-z]?)-/)![1].replace(/^0/, ''));
+  for (const [i, b] of blockInfo.entries()) {
+    assert.ok(b.title, `${b.file} has an \`export const title = '...';\` line`);
+    assert.ok(b.title!.startsWith(`${numbers[i]}. `), `${b.file}: the title starts "${numbers[i]}. ", not "${b.title!.slice(0, 6)}"`);
+    assert.match(b.text, /^export default async function \(\) \{$/m, `${b.file} has a default function`);
+  }
+  assert.equal(new Set(numbers).size, numbers.length, 'no number repeats');
+});
+
+test('blocks: --only picks by the number in the title, not the padded file name', () => {
+  const list = blockInfo.map((b) => ({ file: b.file, title: b.title! }));
+  const files = (only: string | null) => pickBlocks(list, only).map((b) => b.file);
+  assert.deepEqual(files('3'), ['03-hold-to-unlock.mjs']);
+  assert.equal(files('12').length, 1);
+  assert.match(files('12')[0], /^12-/);
+  assert.equal(files('12b').length, 1);
+  assert.match(files('12b')[0], /^12b-/);
+  assert.equal(files('26').length, 1);
+  const preview = files('preview');
+  assert.equal(preview.length, 1);
+  assert.match(preview[0], /^44-/);
+  assert.deepEqual(files(null), blockFiles, 'no value keeps all 46, in name order');
+  assert.equal(files('').length, 46, 'an empty value is no value');
+  assert.equal(files('99').length, 0);
+  const order = files(null);
+  assert.ok(order.indexOf(order.find((f) => f.startsWith('12-'))!) < order.indexOf(order.find((f) => f.startsWith('12b-'))!), '12 comes before 12b');
+  assert.ok(order.indexOf(order.find((f) => f.startsWith('41-'))!) < order.indexOf(order.find((f) => f.startsWith('41b-'))!), '41 comes before 41b');
+});
+
+test('pickBlocks: sorts by file name, matches the title number exactly, and leaves the input alone', () => {
+  const b = (file: string, title: string) => ({ file, title });
+  const list = [b('12b-x.mjs', '12b. Sleep'), b('30-x.mjs', '30. Now'), b('03-x.mjs', '3. Light'), b('12-x.mjs', '12. Exit')];
+  const copy = [...list];
+  assert.deepEqual(pickBlocks(list, null).map((x) => x.file), ['03-x.mjs', '12-x.mjs', '12b-x.mjs', '30-x.mjs']);
+  assert.deepEqual(pickBlocks(list, '3').map((x) => x.file), ['03-x.mjs'], '3 is not 30');
+  assert.deepEqual(pickBlocks(list, '12').map((x) => x.file), ['12-x.mjs'], '12 is not 12b');
+  assert.deepEqual(pickBlocks(list, '12B').map((x) => x.file), ['12b-x.mjs'], 'the letter is any case');
+  assert.deepEqual(pickBlocks(list, 'LIGHT').map((x) => x.file), ['03-x.mjs'], 'a word matches the title in any case');
+  assert.deepEqual(list, copy, 'the input is not reordered');
 });
 
 // ---------- scripts/ui-pool.mjs ----------

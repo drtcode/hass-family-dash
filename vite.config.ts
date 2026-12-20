@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { transform } from 'esbuild';
 import { minifyTemplateLiterals } from 'rollup-plugin-minify-template-literals';
+import { pickSet } from './scripts/fixture-set.mjs';
 
 // Release builds set DASH_VERSION to the git tag (vX.Y.Z); local builds say vX.Y.Z-dev.
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -36,30 +37,30 @@ const HOSTS = [`127.0.0.1:${DEV_PORT}`, `localhost:${DEV_PORT}`];
 /**
  * Dev server only (apply: 'serve', so the build never sees it): answers /fixtures/* for src/dev/harness.ts and
  * test:ui. The set is chosen per directory, never per file: fixtures/ (the house snapshot, git-ignored) when it has
- * states.json, else fixtures.sample/ (a made-up house, committed). DASH_FIXTURES=house|sample forces one. A file the
- * chosen set lacks is a 404, so a house snapshot never mixes with the sample. Every answer says which set it came
- * from in `x-dash-fixtures`, and scripts/interact.mjs reads that once.
+ * states.json, else fixtures.sample/ (a made-up house, committed). DASH_FIXTURES=house|sample forces one, unless a request
+ * asks for one with an `x-dash-fixtures: house|sample` header, which wins (npm run shots sends it; scripts/fixture-set.mjs
+ * holds the rule and test/fixture-set.test.ts covers it). Any other header value is a 400. One page sends one value, so a page
+ * never mixes sets. A file the chosen set lacks is a 404, so a house snapshot never mixes with the sample. Every answer says
+ * which set it came from in `x-dash-fixtures`, and scripts/interact.mjs and scripts/shots.mjs read that once. test:ui sends no header.
  * It registers its middleware directly in configureServer (not in a returned function), so it runs before Vite
  * serves the project root's files; otherwise fixtures/ would always win. That also puts it ahead of Vite's own Host check
  * (DNS rebinding, since 6.0.9), so it makes the same check itself: any Host but 127.0.0.1 or localhost on DEV_PORT gets a 403.
  */
 function fixtureSet(): Plugin {
-  const choose = (): 'house' | 'sample' => {
-    const want = process.env.DASH_FIXTURES;
-    if (want && want !== 'house' && want !== 'sample') throw new Error(`DASH_FIXTURES must be "house" or "sample", not "${want}"`);
-    const haveHouse = existsSync(join('fixtures', 'states.json'));
-    if (want === 'house' && !haveHouse) throw new Error('DASH_FIXTURES=house needs fixtures/states.json: copy the house snapshot into fixtures/ (see CLAUDE.md), or leave DASH_FIXTURES unset');
-    return want ?? (haveHouse ? 'house' : 'sample');
-  };
+  const choose = (header?: string | string[]): ReturnType<typeof pickSet> =>
+    pickSet({ header, env: process.env.DASH_FIXTURES, haveHouse: existsSync(join('fixtures', 'states.json')) });
   return {
     name: 'family-dash-fixtures',
     apply: 'serve',
     configureServer(server) {
-      const first = choose(); // a bad DASH_FIXTURES stops the dev server here, with the message above
-      server.httpServer?.once('listening', () => console.log(`  fixtures: ${first === 'house' ? 'fixtures/ (house snapshot)' : 'fixtures.sample/ (made-up house)'}`));
+      const first = choose(); // a bad DASH_FIXTURES stops the dev server here, with the message in fixture-set.mjs
+      server.httpServer?.once('listening', () => console.log(`  fixtures: ${'set' in first && first.set === 'house' ? 'fixtures/ (house snapshot)' : 'fixtures.sample/ (made-up house)'}`));
       server.middlewares.use('/fixtures/', (req, res) => {
         if (!HOSTS.includes(req.headers.host ?? '')) { res.statusCode = 403; res.setHeader('content-length', '0'); res.end(); return; }
-        const set = choose();
+        const picked = choose(req.headers['x-dash-fixtures']);
+        // A header value that is neither house nor sample: 400 with an empty body, and no x-dash-fixtures answer (no set was served).
+        if ('status' in picked) { res.statusCode = picked.status; res.setHeader('content-length', '0'); res.end(); return; }
+        const set = picked.set;
         const name = basename((req.url ?? '').split('?')[0]);
         const file = join(set === 'house' ? 'fixtures' : 'fixtures.sample', name);
         res.setHeader('x-dash-fixtures', set);

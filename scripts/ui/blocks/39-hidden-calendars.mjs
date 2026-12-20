@@ -1,0 +1,49 @@
+// test:ui block 39: Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Water card on Security
+// Run alone: npm run test:ui -- --only 39
+import { check, settled, open, panel } from '../helpers.mjs';
+export const title = '39. Hidden calendars: Now and the chore chip follow the Calendar filter (this screen); Water card on Security';
+export default async function () {
+  {
+    const { page } = await open('?sun=up&sample=1&now=2026-12-17T07:42:00Z');
+    const p = panel(page);
+    const chore = () => page.evaluate(() => window.dash.el.stripItems().some((a) => a.id === 'chore'));
+    const agenda = () => p.locator('.card.agenda button.ev').count();
+    const n0 = await agenda();
+    check('Calendars: a chore on a shown calendar → chip', await chore());
+    check('Chore chip: the made-up chore reads "Compost, trash and recycling today"', await page.evaluate(() => window.dash.el.stripItems().find((a) => a.id === 'chore')?.title === 'Compost, trash and recycling today'));
+    await page.evaluate(() => window.dash.el.go('calendar')); await settled(page);
+    await p.locator('.cchip', { hasText: 'Family' }).click(); await settled(page);
+    await page.evaluate(() => window.dash.el.go('now')); await settled(page);
+    check('Calendars: a chore on a hidden calendar → no chip', !(await chore()));
+    const n1 = await agenda();
+    const evs = await page.evaluate(() => { const el = window.dash.el; return el.shownEvents.every((e) => !el.calHidden.includes(e.calendar)); });
+    check('Calendars: Now shows only the shown calendars', evs && n1 <= n0, `${n0} → ${n1}`);
+    await page.evaluate(() => window.dash.el.setCal({ hidden: ['calendar.family_example'] })); await settled(page);
+    const n2 = await agenda();
+    check('Calendars: hiding Family drops its events from Now', n2 < n0 && /hidden|calendar/i.test(await p.locator('.card.agenda').textContent()), `${n0} → ${n2}`);
+    await page.evaluate(() => window.dash.el.go('calendar')); await settled(page);
+    await p.locator('.cchip', { hasText: 'All' }).click(); await settled(page);
+    await page.evaluate(() => window.dash.el.go('now')); await settled(page);
+    check('Calendars: unhide brings them back on Now', await chore() && await agenda() === n0);
+    await page.evaluate(() => localStorage.removeItem('family-dash-calendar'));
+    await page.close();
+  
+    for (const vp of [{ width: 1097, height: 617 }, { width: 390, height: 844 }]) {
+      const { page: sp } = await open('?sun=up&view=security', vp);
+      const q = panel(sp);
+      const door = (await q.locator('.card.door').textContent().catch(() => '')) ?? '';
+      check(`Water (${vp.width}): no water rows in the door card`, !/water|Dry|Wet/i.test(door), door.replace(/\s+/g, ' ').slice(0, 80));
+      const rows = await q.locator('.card.water .facts div').count();
+      const leaks = await sp.evaluate(() => Object.values(window.dash.el.hass.states).filter((e) => e.attributes.device_class === 'moisture').length);
+      check(`Water (${vp.width}): every leak sensor listed`, rows === leaks && rows > 0, `${rows}/${leaks}`);
+      check(`Water (${vp.width}): battery shown where the device has one`, await q.locator('.card.water .bat').count() >= 1);
+      const id = await sp.evaluate(() => Object.values(window.dash.el.hass.states).find((e) => e.attributes.device_class === 'moisture').entity_id);
+      await sp.evaluate((i) => window.dash.set({ [i]: { state: 'on' } }), id); await settled(sp);
+      const wet = q.locator('.card.water dd.bad');
+      const red = await wet.first().evaluate((e) => getComputedStyle(e).color !== getComputedStyle(e.previousElementSibling).color).catch(() => false);
+      check(`Water (${vp.width}): wet shows red, and the strip still alerts`, await wet.count() === 1 && red && /Wet/.test(await wet.textContent())
+        && await sp.evaluate(() => window.dash.el.stripItems().some((a) => a.level === 'alert')));
+      await sp.close();
+    }
+  }
+}

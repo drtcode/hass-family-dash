@@ -1,0 +1,159 @@
+// test:ui block 40: TV & Movies (made-up Sonarr and Radarr behind the rest_commands)
+// Run alone: npm run test:ui -- --only 40
+import { check, settled, open, panel, advance, sheetLoaded, until } from '../helpers.mjs';
+export const title = '40. TV & Movies (made-up Sonarr and Radarr behind the rest_commands)';
+export default async function () {
+  {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
+    async function media(qs, vp = { width: 1097, height: 617 }) {
+      const o = await open(qs, vp);
+      await o.page.route('https://posters.example/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
+      await o.page.evaluate(() => window.dash.el.go('media'));
+      await settled(o.page);
+      return o;
+    }
+    const arrCalls = (page) => page.evaluate(() => window.__ARR__?.calls.map((c) => c[0]) ?? []);
+    {
+      const { page } = await media('?sun=up');
+      check('TV & Movies: no tabs without the rest_commands', await panel(page).locator('.mediah').count() === 0 && await panel(page).locator('.page-h h1', { hasText: 'Media' }).count() === 1);
+      await page.close();
+    }
+    {
+      const { page } = await media('?sun=up&arr=tv');
+      let tabs = [];
+      check('TV & Movies: only the configured tabs (TV only)', await until(async () => { tabs = await panel(page).locator('.mediah [role=tab]').allTextContents(); return tabs.length === 2 && /Playing/.test(tabs[0]) && /TV\s*12/.test(tabs[1]); }), tabs.join('|'));
+      await page.close();
+    }
+    {
+      const { page, calls } = await media('?sun=up&arr=1&arrfast=1');
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+      let ys;
+      check('TV & Movies: 5 posters across at 1097', await until(async () => { ys = await p.locator('button.poster').evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top))); return ys.filter((y) => y === ys[0]).length === 5; }), ys.slice(0, 6).join(','));
+      const first = await p.locator('button.poster .pchip').first().textContent();
+      check('TV & Movies: downloading sorts first, then missing', /Downloading/.test(first) && /missing/.test(await p.locator('button.poster .pchip').nth(2).textContent()), first);
+      const img = p.locator('button.poster img').first();
+      check('TV & Movies: posters load lazily with no referrer; no poster → placeholder', await img.getAttribute('referrerpolicy') === 'no-referrer' && await img.getAttribute('loading') === 'lazy'
+        && await p.locator('button.poster:not(:has(img)) .pmono').count() > 0);
+      await p.locator('button.missonly').click(); await settled(page);
+      const chips = await p.locator('button.poster .pchip').allTextContents();
+      check('TV & Movies: Missing only', chips.length === 3 && chips.every((c) => /missing/.test(c)), chips.join('|'));
+      await p.locator('button.missonly').click(); await settled(page);
+      check('TV & Movies: the Downloading queue (active, waiting, time left)', /2 active · 1 waiting/.test(await p.locator('.dlq .hd').textContent()) && /1[23] min/.test(await p.locator('.dlq').textContent()) && /Waiting/.test(await p.locator('.dlq').textContent()));
+      await p.locator('button.findall').click(); await settled(page);
+      let c1;
+      check('TV & Movies: Find all missing asks both apps', await until(async () => { c1 = await arrCalls(page); return c1.includes('family_dash_sonarr_search_missing') && c1.includes('family_dash_radarr_search_missing') && /Searching for/.test(await p.locator('button.findall').textContent()); }));
+      await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await sheetLoaded(page);
+      const m = p.locator('dash-modal');
+      const txt = (await m.textContent()).replace(/\s+/g, ' ');
+      check('TV & Movies: the sheet shows seasons, the missing episodes with air dates, and what\'s next', /Season 1/.test(txt) && /Season 2/.test(txt) && /E4/.test(txt) && /Missing · aired/.test(txt) && /Coming up/.test(txt) && /Watching/.test(txt) && /2 seasons/.test(txt), txt.slice(0, 160));
+      await m.locator('button.findshow').click(); await settled(page);
+      check('TV & Movies: Find the missing episodes → Searching…', /Searching/.test(await m.locator('button.findshow').textContent()));
+      await until(async () => /Found 1/.test(await m.locator('button.findshow').textContent()));
+      const last = await page.evaluate(() => window.__ARR__.calls.filter((c) => c[0] === 'family_dash_sonarr_episode_search').at(-1)?.[1]);
+      check('TV & Movies: it searches exactly the missing episode ids', JSON.stringify(last?.episode_ids) === JSON.stringify([1024, 1025]), JSON.stringify(last));
+      check('TV & Movies: found → "it’s in Downloading"', /Found 1 · it’s in Downloading/.test(await m.locator('button.findshow').textContent()), await m.locator('button.findshow').textContent());
+      await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
+      check('TV & Movies: Movies tab with its own chips', await until(async () => await p.locator('button.poster').count() === 8 && await p.locator('button.poster .pchip', { hasText: /^Missing$/ }).count() >= 1));
+      await page.evaluate(() => window.dash.el.go('now')); await settled(page);
+      const lists = async () => (await arrCalls(page)).filter((c) => !c.endsWith('_status'));
+      const n0 = (await lists()).length;
+      await advance(page, 6000); // 6 s of page time, so a poll that should have stopped has had its chance to fire
+      check('TV & Movies: no library calls while Media is closed (only the light status check)', (await lists()).length === n0, `${n0} → ${(await lists()).length}`);
+      await page.close();
+    }
+    {
+      const { page } = await media('?sun=up&arr=1&arrfast=1&user=kiosk');
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+      await p.locator('button.poster', { hasText: 'Planet Patrol' }).click(); await settled(page);
+      const b = p.locator('dash-modal button.findshow');
+      check('TV & Movies: a kid can find missing episodes', await until(async () => await b.isEnabled() && /Find the 3 missing/.test(await b.textContent())));
+      await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
+      await page.evaluate(() => window.dash.el.sleep()); await settled(page);
+      const n0 = (await arrCalls(page)).length;
+      await advance(page, 6000); // as above
+      check('TV & Movies: no calls while the screen sleeps', await p.locator('.night, .artmode').count() === 1 && (await arrCalls(page)).length === n0, `${n0} → ${(await arrCalls(page)).length}`);
+      await page.close();
+    }
+    { // Settings → Movies & TV (admins): addresses, Test, no key field
+      const settings = async (qs) => { const o = await open(qs); await panel(o.page).locator('button.gear').click(); await settled(o.page); return o; };
+      {
+        const { page, calls } = await settings('?sun=up&arr=1');
+        const p = panel(page);
+        check('Movies & TV settings: both address fields for an admin', await p.locator('input.arrurl').count() === 2);
+        check('Movies & TV settings: no API key field anywhere', await p.locator('dash-modal input').evaluateAll((els) => !els.some((e) => e.type === 'password' || /key/i.test((e.closest('label')?.textContent ?? '') + e.placeholder + e.className))));
+        await p.locator('input.arrurl.sonarr').fill('ftp://nope'); await p.locator('button.arrsave').first().click(); await settled(page);
+        check('Movies & TV settings: a bad address is refused before saving', !calls.some((c) => c.includes('input_text set_value')) && /http:\/\/host:port/.test(await p.locator('.arrst').first().textContent()));
+        await p.locator('input.arrurl.sonarr').fill('http://media.local:8989/'); await p.locator('button.arrsave').first().click(); await until(async () => /Connected ✓/.test(await p.locator('.arrst').first().textContent()));
+        check('Movies & TV settings: saving calls input_text.set_value with the clean address', calls.some((c) => c.includes('input_text set_value') && c.includes('family_dash_sonarr_url') && c.includes('http://media.local:8989') && !c.includes('8989/')), calls.filter((c) => c.includes('input_text')).join('|'));
+        check('Movies & TV settings: then Test says Connected with the version', /Connected ✓ \(v4\.0\)/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
+        await page.close();
+      }
+      { // self-signed HTTPS: a per-app switch; on → the _insecure twin of every call
+        const { page, calls } = await settings('?sun=up&arr=1&arrstatus=selfsigned');
+        const p = panel(page);
+        check('Movies & TV settings: a self-signed switch per app, off', await p.locator('input.arrinsecure').count() === 2 && !(await p.locator('input.arrinsecure.sonarr').isChecked()));
+        await p.locator('button.arrtest').first().click(); await settled(page);
+        check('Movies & TV settings: switch off → Test says Certificate not trusted', await until(async () => /Certificate not trusted/.test(await p.locator('.arrst').first().textContent())));
+        await p.locator('input.arrinsecure.sonarr').check(); await until(async () => /Connected ✓/.test(await p.locator('.arrst').first().textContent()));
+        check('Movies & TV settings: switch on → input_boolean.turn_on, then the _insecure Test connects', calls.some((c) => c.includes('input_boolean turn_on') && c.includes('family_dash_sonarr_insecure')) && /Connected ✓/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
+        check('Movies & TV settings: Radarr still uses the verified call', !calls.some((c) => c.includes('family_dash_radarr_') && c.includes('_insecure')));
+        await page.close();
+      }
+      {
+        const { page } = await open('?sun=up&arr=1&arrtwins=0');
+        await page.evaluate(() => window.dash.set({ 'input_text.family_dash_sonarr_url': { state: 'https://nas.local:9898' } }));
+        await panel(page).locator('button.gear').click(); await settled(page);
+        const p = panel(page);
+        check('Movies & TV settings: older package + https → "run the installer again" with the line, no switch', await p.locator('input.arrinsecure').count() === 0 && await p.locator('.arrold').count() === 1 && await p.locator('.arrconn .cmdbox').count() === 1);
+        await page.close();
+      }
+      for (const [st, want] of [['401', /Key wrong \(401\)/], ['down', /Can’t reach/]]) {
+        const { page } = await settings(`?sun=up&arr=1&arrstatus=${st}`);
+        const p = panel(page);
+        await p.locator('button.arrtest').nth(1).click(); await settled(page);
+        check(`Movies & TV settings: Test → ${want.source}`, await until(async () => want.test(await p.locator('.arrst').nth(1).textContent())), await p.locator('.arrst').nth(1).textContent());
+        await page.close();
+      }
+      {
+        const { page } = await open('?sun=up&arr=1&user=kiosk&adult=1');
+        await panel(page).locator('button.gear').click(); await settled(page);
+        check('Movies & TV settings: not for non-admins (the tablet in adult mode)', await panel(page).locator('.setsheet').count() === 1 && await panel(page).locator('input.arrurl, .cmdbox').count() === 0);
+        await page.close();
+      }
+      {
+        const { page } = await settings('?sun=up');
+        const box = (await panel(page).locator('.cmdbox').textContent()) ?? '';
+        check('Movies & TV settings: not installed → the --arr installer line to copy', /install\.sh \| bash -s -- --arr \S+\/\S+ \S{43}= v\d+\.\d+\.\d+$/.test(box.trim()), box);
+        await page.close();
+      }
+      {
+        const { page } = await media('?sun=up&arr=nourl');
+        const p = panel(page);
+        await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+        check('Movies & TV: installed but no address → admins see "Not set up" with a way to Settings', /Not set up/.test(await p.locator('.arrsetup').textContent()) && await p.locator('.arrsetup button').count() === 1);
+        await page.close();
+        const kid = await media('?sun=up&arr=nourl&user=kiosk');
+        check('Movies & TV: no address → no tabs for others', await panel(kid.page).locator('.mediah').count() === 0);
+        await kid.page.close();
+      }
+    }
+    {
+      const { page } = await media('?sun=up&arr=401');
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+      check('TV & Movies: a wrong key says so', /key is wrong \(see DEPLOY\)/.test(await p.locator('.arrerr').textContent()));
+      await page.close();
+    }
+    {
+      const { page } = await media('?sun=up&arr=1', { width: 390, height: 844 });
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+      const w = await page.evaluate(() => document.documentElement.scrollWidth);
+      check('TV & Movies (phone): same tabs, 3 across, nothing wider than the screen', await p.locator('.mediah [role=tab]').count() === 3 && w <= 390, String(w));
+      await page.close();
+    }
+  }
+}

@@ -8,8 +8,12 @@ hass-dash-ops repo, never here.
 - npm test (unit + docs checks), npm run build (450 KB max), npm run test:ui (needs npm run dev
   and a build; it needs no fixtures/, it falls back to fixtures.sample/), npm run shots
 - fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it. fixtures.sample/ is a made-up
-  house and is committed. DASH_FIXTURES=sample|house forces one set.
-- Screenshots show the house. Save them in hass-dash-ops, never here or in a PR.
+  house and is committed. DASH_FIXTURES=sample|house forces one set, unless a request asks for one with the
+  x-dash-fixtures header (npm run shots does, per page).
+- npm run shots [scale] [--house] [--workers N] runs four at a time on fixtures.sample/ (the made-up house); --house shows
+  the house. Screenshots from --house show the house: save them in hass-dash-ops, never here or in a PR.
+- The test:ui checks live one per file in scripts/ui/blocks/ (NN-slug.mjs, run in name order); shared helpers are in
+  scripts/ui/helpers.mjs. To change a check, read the helpers and that one block file only.
 - Harness: npm run dev, flags listed in README.md > Development
 - Throwaway scripts and copies go in /tmp, never in this repo.
 - test:ui prints the FAIL lines and one summary line (`test:ui: <n> pass, <m> fail, <k> blocks crashed`), so

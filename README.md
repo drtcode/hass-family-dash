@@ -134,7 +134,7 @@ npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
 npm run test:ui    # about 665 interaction checks in Chromium, four blocks at a time (needs `npm run dev` running and a build; fixtures/ is optional)
-npm run shots      # screenshots to shots/ (needs `npm run dev`)
+npm run shots      # [scale] [--house] [--workers N]: screenshots to shots/, four at a time, on the made-up house (needs `npm run dev`)
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
 npm run art-presets -- --all  # check each art style finds enough public-domain images
@@ -150,6 +150,10 @@ made-up house that is committed. The dev server picks one set of files, never a 
 `DASH_FIXTURES=sample npm run dev` serves the made-up house even when `fixtures/` is there; `DASH_FIXTURES=house`
 needs `fixtures/` and stops with a message when it is missing. This README has no screenshots: the harness can
 show your own private snapshot, so screenshots aren't committed.
+A request header, `x-dash-fixtures: sample` or `house`, picks the set for that request. It wins over `DASH_FIXTURES`
+(an empty header counts as none, any other value gets a 400, and `house` without `fixtures/` gets a 404). `npm run shots`
+sends it on every page: it shows the made-up house by default, and `-- --house` shows your own snapshot, so save those
+PNGs only in your private repo. `test:ui` sends no header.
 
 `npm run test:ui` runs every numbered block even when one crashes, then prints the FAIL lines and one summary
 line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). A line before it says
@@ -158,11 +162,13 @@ house (`?house=sample`) with a frozen daytime clock, so it works on any snapshot
 It runs four blocks at a time, each in its own browser context, and prints in block order. A check waits for what it
 reads, not for a fixed time. A full run takes about 2 minutes. Needs `npm run dev` and a build (`npm run build`) first;
 no `fixtures/` needed.
+The checks live one per file in `scripts/ui/blocks/`, run in name order, and share `scripts/ui/helpers.mjs`: to change
+a check, read the helpers and its block file only (`scripts/ui/blocks/03-….mjs` runs with `-- --only 3`).
 Options: `-- --only 44` (one block by number) or `-- --only preview` (blocks whose title has the word),
 `-- --list` (print the block titles, no browser), `-- --verbose` (print the PASS lines too),
 `-- --workers N` (blocks at a time; `--workers 1` runs them one by one).
 
-Every pull request into `main` runs the PR check (`.github/workflows/checks.yml`, job **test, build, test:ui**): `npm ci`,
+Every pull request into `main` and every push to `main` runs the PR check (`.github/workflows/checks.yml`, job **test, build, test:ui**): `npm ci`,
 `npm test`, `npm run build`, then `npm run test:ui` on `fixtures.sample/`. Read its result on the pull request instead of
 running test:ui by hand.
 

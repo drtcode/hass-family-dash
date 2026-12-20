@@ -1,20 +1,23 @@
 name: Checks
 
-# Every pull request into main runs the unit tests, the build and the interaction checks (npm run test:ui), so a reviewer reads
-# this result and does not run them by hand. There is no house snapshot on GitHub, so test:ui runs on fixtures.sample/ (a made-up house).
+# Every pull request into main and every push to main runs the unit tests, the build and the interaction checks (npm run test:ui),
+# so a reviewer reads this result and does not run them by hand, and every commit on main has its own result. There is no house snapshot on GitHub, so test:ui runs on fixtures.sample/ (a made-up house).
 # Runs on `pull_request`, never `pull_request_target`: a pull request from a fork runs with a read-only token and no secrets.
 # Actions are pinned to commits, not tags (the same commits as release.yml).
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
-# A newer push to the same pull request cancels the older run.
+# A newer push to the same pull request cancels the older run. On a push to main the PR number is empty, so the group is the commit:
+# every commit on main keeps its own result, and a quick second merge never cancels the first run.
 concurrency:
-  group: checks-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
