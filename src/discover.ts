@@ -36,6 +36,8 @@ export interface House {
   door?: Door;
   floors: Floor[];
   appliances: Appliance[];
+  /** Every calendar the house lists or discovers, hidden ones too, with colours assigned by position here. Only Settings → Calendars reads it. */
+  calendarsAll: Required<CalendarCfg>[];
   /** Whether the registries were there to group by room. */
   hasRooms: boolean;
 }
@@ -67,6 +69,52 @@ function hiddenBy(pattern: string, id: string, area?: string): boolean {
   return re.test(id);
 }
 
+/** One entry of the hide list as Settings shows it. `key` is the entry as stored in `config.hide`. */
+export interface HiddenRow { key: string; label: string; sub: string; kind: 'entity' | 'room' | 'pattern' | 'gone' }
+
+/** An entity's room (area id), straight from the registries: the entity's own area, else its device's. */
+export function areaLookup(h: Hass): (id: string) => string | undefined {
+  const reg = h.entities ?? {};
+  return (id) => {
+    const e = reg[id];
+    if (!e) return undefined;
+    return e.area_id ?? (e.device_id ? h.devices?.[e.device_id]?.area_id ?? undefined : undefined) ?? undefined;
+  };
+}
+
+/** First words of people's names stay capitalised in sentence case. */
+function keepWords(h: Hass): Set<string> {
+  const keep = new Set<string>();
+  for (const p of config.people ?? []) if (p.name) keep.add(p.name.toLowerCase());
+  for (const id of Object.keys(h.states)) {
+    if (id.startsWith('person.')) for (const w of String(h.states[id].attributes.friendly_name ?? '').split(/\s+/)) keep.add(w.toLowerCase());
+  }
+  return keep;
+}
+
+/**
+ * The hide list as people read it, for Settings → Names and hiding → Hidden now. An entity reads as its name and room,
+ * a room as "A whole room", a pattern as "Everything matching" with the pattern as written, and an entry that matches
+ * nothing in Home Assistant now as "Something removed from Home Assistant". No entity id shows (D22), except inside a
+ * pattern. Names and the room lookup come in as arguments so the list stays pure. Sorted by label.
+ */
+export function hiddenRows(h: Hass, hide: string[], names: Record<string, string>, areaOf: (id: string) => string | undefined): HiddenRow[] {
+  const keep = keepWords(h);
+  const roomName = (a: string) => (names[a] ?? sentence(h.areas?.[a]?.name ?? a, keep)).replace(/\s+general$/i, '');
+  const rows = hide.map((key): HiddenRow => {
+    if (key.includes('*')) return { key, label: 'Everything matching', sub: key, kind: 'pattern' };
+    const e = h.states[key];
+    if (e) {
+      const a = areaOf(key);
+      const label = names[key] ?? sentence(String(e.attributes.friendly_name ?? key.slice(key.indexOf('.') + 1).replace(/_/g, ' ')), keep);
+      return { key, label, sub: a ? roomName(a) : 'No room', kind: 'entity' };
+    }
+    if (h.areas?.[key]) return { key, label: roomName(key), sub: 'A whole room', kind: 'room' };
+    return { key, label: 'Something removed from Home Assistant', sub: 'Not in Home Assistant now', kind: 'gone' };
+  });
+  return rows.sort((x, y) => x.label.localeCompare(y.label) || x.key.localeCompare(y.key));
+}
+
 let cache: { key: unknown[]; house: House } | undefined;
 
 /** Cached per `hass` update: the registries and settings rarely change, states often. */
@@ -79,28 +127,25 @@ export function house(h: Hass): House {
 
 function build(h: Hass): House {
   const reg = h.entities ?? {};
-  const areaOf = (id: string): string | undefined => {
-    const e = reg[id];
-    if (!e) return undefined;
-    return e.area_id ?? (e.device_id ? h.devices?.[e.device_id]?.area_id ?? undefined : undefined) ?? undefined;
-  };
-  const keep = new Set<string>();
-  for (const p of config.people ?? []) if (p.name) keep.add(p.name.toLowerCase());
-  for (const id of Object.keys(h.states)) {
-    if (id.startsWith('person.')) for (const w of String(h.states[id].attributes.friendly_name ?? '').split(/\s+/)) keep.add(w.toLowerCase());
-  }
+  const areaOf = areaLookup(h);
+  const keep = keepWords(h);
   const areaName = (a?: string) => (a ? config.names[a] ?? sentence(h.areas?.[a]?.name ?? a, keep) : undefined);
   /** "Ground Floor General" → "Ground Floor": catch-all areas are named after their floor. */
   const roomLabel = (a?: string) => areaName(a)?.replace(/\s+general$/i, '');
   const deviceOf = (id: string) => reg[id]?.device_id ?? undefined;
   const friendly = (id: string) => sentence(String(h.states[id]?.attributes.friendly_name ?? id.slice(id.indexOf('.') + 1).replace(/_/g, ' ')));
 
-  const visible = (id: string): boolean => {
-    const e = reg[id];
-    if (e && (e.hidden || e.entity_category)) return false;
+  /** The settings' hide list: ids, room ids and patterns. It wins over every list, also one the settings name. */
+  const hiddenByConfig = (id: string): boolean => {
     const a = areaOf(id);
-    return !config.hide.some((p) => hiddenBy(p, id, a));
+    return config.hide.some((p) => hiddenBy(p, id, a));
   };
+  /** The registry's own rules: not hidden there, not a config or diagnostic entity. */
+  const registryShown = (id: string): boolean => {
+    const e = reg[id];
+    return !(e && (e.hidden || e.entity_category));
+  };
+  const visible = (id: string): boolean => registryShown(id) && !hiddenByConfig(id);
 
   const all = Object.keys(h.states).filter(visible);
   const byDomain = (d: string) => all.filter((id) => domain(id) === d);
@@ -134,11 +179,11 @@ function build(h: Hass): House {
     return n;
   };
 
-  /** A configured list (ids or {entity, name}) or the discovered one. */
+  /** A configured list (ids or {entity, name}) or the discovered one. Hide wins over a configured list too; the registry's hidden flag doesn't (a house that names an entity wants it). */
   const pick = (refs: Ref[] | undefined, found: () => string[], name: (id: string) => string): Item[] =>
     (refs ?? found().map((entity) => ({ entity }))).flatMap((r) => {
       const ref: ControlCfg = typeof r === 'string' ? { entity: r } : r;
-      if (!ref?.entity) return [];
+      if (!ref?.entity || hiddenByConfig(ref.entity)) return [];
       return [{ entity: ref.entity, name: ref.name ?? config.names[ref.entity] ?? name(ref.entity), area: areaOf(ref.entity) }];
     });
 
@@ -150,13 +195,15 @@ function build(h: Hass): House {
     .map((entity) => ({ entity } as PersonCfg)))
     .map((p, i) => ({ ...p, color: p.color ?? PALETTE[i % PALETTE.length] }));
 
-  const calendars = (config.calendars ?? byDomain('calendar').map((entity) => ({ entity } as CalendarCfg)))
+  // Colours come from the full list, so a calendar keeps its colour when another is hidden. Discovery here uses the registry rules only.
+  const calendarsAll = (config.calendars ?? Object.keys(h.states).filter((id) => domain(id) === 'calendar' && registryShown(id)).map((entity) => ({ entity } as CalendarCfg)))
     .map((c, i) => ({
       entity: c.entity,
       label: c.label ?? config.names[c.entity] ?? friendly(c.entity),
       chore: c.chore ?? CHORE.test(c.entity + ' ' + friendly(c.entity)),
       color: c.color ?? (c.chore ?? CHORE.test(c.entity) ? '#67635B' : PALETTE[i % PALETTE.length]),
     }));
+  const calendars = calendarsAll.filter((c) => !hiddenByConfig(c.entity));
 
   // ---- controls ----
   const scenes = pick(config.scenes, () => sorted(byDomain('scene')), (id) => friendly(id).replace(/\s+-\s+/g, ' '));
@@ -260,7 +307,7 @@ function build(h: Hass): House {
     .sort((x, y) => Number(x.area === OTHER) - Number(y.area === OTHER)); // appliances with no room go last
   if (loose.length) floors.push({ id: '_other', name: floors.length ? 'Other rooms' : 'Rooms', rooms: loose });
 
-  return { weather, people, calendars, scenes, lights, climate, leaks, cameras, media, door, floors, appliances, hasRooms };
+  return { weather, people, calendars, calendarsAll, scenes, lights, climate, leaks, cameras, media, door, floors, appliances, hasRooms };
 }
 
 /** The room an entity is in, as the dashboard names it ("Study"). */

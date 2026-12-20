@@ -127,6 +127,17 @@ if (q.get('hidecal') === '1') {
   const data = sysData();
   localStorage.setItem(SYS_DATA, JSON.stringify({ ...data, 'family-dash-settings': { ...(data['family-dash-settings'] as object | undefined), hide: ['calendar.family_example'] } }));
 }
+// ?hidelist=1: the house settings name two calendars, two scenes and two lights, and hide one of each, plus a room, a pattern and an entity
+// that is gone (the made-up ids are listed in HIDELIST below). Implies the sample calendars, as ?sample=1 does.
+const HIDELIST = {
+  hide: ['calendar.family_example', 'scene.hl_evening_example', 'light.hl_porch_example', 'hl_garage', 'fan.hl_*_example', 'light.gone_example'],
+  scenes: ['scene.hl_evening_example', 'scene.hl_morning_example'],
+  lights: ['light.hl_porch_example', 'light.hl_den_example'],
+};
+if (q.get('hidelist') === '1') {
+  const data = sysData();
+  localStorage.setItem(SYS_DATA, JSON.stringify({ ...data, 'family-dash-settings': { ...(data['family-dash-settings'] as object | undefined), hide: HIDELIST.hide } }));
+}
 if (q.get('now')) (window as any).__DASH_NOW__ = q.get('now');
 // The real loader.js sets this; ?oldloader=1 acts like an install from before v0.10.0.
 if (!q.get('oldloader')) (window as any).__FD_LOADER__ = 2;
@@ -226,7 +237,7 @@ async function boot() {
   if (q.get('update') === 'none') delete states['sensor.family_dash_latest']; // a house without the signed-update sensor, whatever the snapshot has
   else if (q.get('update')) states['sensor.family_dash_latest'] = { entity_id: 'sensor.family_dash_latest', state: q.get('update')!, attributes: {}, last_changed: '', last_updated: '' };
   if (q.get('sun')) states['sun.sun'] = { ...states['sun.sun'], state: q.get('sun') === 'up' ? 'above_horizon' : 'below_horizon' };
-  const sample = q.get('sample') === '1';
+  const sample = q.get('sample') === '1' || q.get('hidelist') === '1';
   // Made-up calendars. The entity id of Chores says "trash" because discover.ts marks chore calendars by that kind of word.
   const FAMILY = 'calendar.family_example', CHORES = 'calendar.chores_trash_example';
   if (sample) {
@@ -318,6 +329,20 @@ async function boot() {
       states[id] = { entity_id: id, state: i % 2 ? 'on' : 'off', attributes: { friendly_name: `Sample light ${i}`, supported_color_modes: ['brightness'], brightness: 128 }, last_changed: '', last_updated: '' };
       reg.entities[id] = { entity_id: id, area_id: lightArea };
     }
+  }
+  if (q.get('hidelist') === '1') { // made-up scenes, lights, a fan and two rooms for the hide list (see HIDELIST)
+    const mk = (id: string, name: string, state: string, area?: string) => {
+      states[id] = { entity_id: id, state, attributes: { friendly_name: name }, last_changed: '', last_updated: '' };
+      if (area) (reg.entities ??= {})[id] = { entity_id: id, area_id: area };
+    };
+    const floor = Object.keys(reg.floors ?? {})[0] ?? null;
+    reg.areas = { ...reg.areas, hl_hall: { area_id: 'hl_hall', name: 'Hall', floor_id: floor }, hl_garage: { area_id: 'hl_garage', name: 'Garage', floor_id: floor } };
+    mk('scene.hl_evening_example', 'Evening glow', '2026-12-10T20:00:00+00:00');
+    mk('scene.hl_morning_example', 'Morning bright', '2026-12-10T20:00:00+00:00');
+    mk('light.hl_porch_example', 'Porch lamp', 'on', 'hl_hall');
+    mk('light.hl_den_example', 'Den lamp', 'off', 'hl_hall');
+    mk('light.hl_garage_example', 'Garage light', 'off', 'hl_garage');
+    mk('fan.hl_vent_example', 'Vent fan', 'off', 'hl_hall');
   }
   // The first N scenes and N lights stay; the others are gone, so Now's column holds that many (the made-up house has 5 scenes and 9 lights).
   const keep = (flag: string, ids: string[]) => {
@@ -523,6 +548,7 @@ async function boot() {
   };
 
   const cfg = q.get('config') === '0' ? undefined : { ...(house as any) };
+  if (cfg && q.get('hidelist') === '1') Object.assign(cfg, { calendars: [{ entity: FAMILY }, { entity: CHORES }], scenes: HIDELIST.scenes, lights: HIDELIST.lights });
   if (cfg && q.get('noadults') === '1') delete cfg.adults;
   if (cfg && q.get('setadults') === '0') cfg.settingsAdults = ['person.nobody']; // no adult may edit tablet settings
   // ?people=4: that many invented people (by name, no login), whatever the house settings list (Add's For bar)
