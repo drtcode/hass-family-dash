@@ -20,6 +20,14 @@ export default async function () {
     check('Shown again in Settings: its events are back on Now without a reload', await until(async () => (await fromFamily()) > 0));
     await settled(page);
     check('Shown again in Settings: the agenda has them', /Swim lessons/.test(await p.locator('.card.agenda').textContent()));
+    // E9: a reload that fails keeps the events Now already has
+    const kept = await page.evaluate(async () => {
+      const el = window.dash.el, n = el.events.length;
+      el.hass.callApi = async () => { throw new Error('Home Assistant is down'); };
+      await (await import('/src/screens/calendar.ts')).loadEvents(el);
+      return { n, after: el.events.length };
+    });
+    check('A failed reload keeps the events Now has', kept.n > 0 && kept.after === kept.n, `${kept.n} → ${kept.after}`);
     await page.close();
   }
   {

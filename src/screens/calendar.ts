@@ -24,8 +24,11 @@ export const CAL_RANGES: Array<[CalRange, string]> = [['today', 'Today'], ['3day
 /** HA calendar features: create and delete events. */
 export const CAN_CREATE = 1, CAN_DELETE = 2, CAN_UPDATE = 4;
 
-/** Events from every calendar that's online, between two days of the house's calendar (end exclusive). */
-export async function fetchEvents(host: FamilyDashPanel, from: string, to: string): Promise<CalEvent[]> {
+/**
+ * Events from every calendar that's online, between two days of the house's calendar (end exclusive). A calendar whose call fails
+ * keeps its events from `last`, when given: a failed reload leaves what the screen already shows.
+ */
+export async function fetchEvents(host: FamilyDashPanel, from: string, to: string, last: CalEvent[] = []): Promise<CalEvent[]> {
   const h = host.hass!;
   const tz = h.config.time_zone;
   const start = zonedMidnight(from, tz);
@@ -35,7 +38,7 @@ export async function fetchEvents(host: FamilyDashPanel, from: string, to: strin
     try {
       const raw = await h.callApi<any[]>('GET', `calendars/${id}?start=${start.toISOString()}&end=${end.toISOString()}`);
       return parseEvents(id, raw, (d) => zonedMidnight(d, tz));
-    } catch { return []; }
+    } catch { return last.filter((e) => e.calendar === id); }
   }));
   return lists.flat().sort((a, b) => a.start.getTime() - b.start.getTime() || Number(b.allDay) - Number(a.allDay));
 }
@@ -44,7 +47,7 @@ export async function loadEvents(host: FamilyDashPanel) {
   if (!host.hass) return;
   const today = dayKey(host.now, host.hass.config.time_zone);
   const call = ++host.eventsCall;
-  const events = await fetchEvents(host, today, addDays(today, 8));
+  const events = await fetchEvents(host, today, addDays(today, 8), host.events);
   if (call !== host.eventsCall) return; // a newer call has run since: a slow first fetch must not overwrite its answer
   host.events = events;
   if (host.view === 'calendar') loadCalendar(host, true);
