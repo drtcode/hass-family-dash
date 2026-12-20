@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.27.0
+- **Docs and tests:** nothing changes on the screen: the dashboard's code is reorganised by screen (one code file and one CSS file each), so later changes land faster.
+- **No need to run `--arr` again.**
+
 ## v0.26.0
 - **Docs and tests:** the interaction checks live in one file per block (scripts/ui/blocks/), with the shared helpers in scripts/ui/helpers.mjs, so a change reads one block instead of one huge file; the PR check also runs on every push to main; `npm run shots` runs four at a time on the made-up house (`--house` for your own snapshot, `--workers N` for how many at once). The dashboard itself is unchanged.
 - **No need to run `--arr` again.**

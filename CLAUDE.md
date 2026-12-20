@@ -20,6 +20,9 @@ hass-dash-ops repo, never here.
   run `npm run test:ui 2>&1 | tail -30`. For a quick loop run one block: `npm run test:ui -- --only 44`
   (`-- --list` shows the blocks). A full run takes about 2 minutes (four blocks at a time; `-- --workers N`). Reviewers read
   the PR check (job "test, build, test:ui") instead of running it.
+- Code map: src/panel.ts is the shell and the state. Each screen lives in src/screens/, one code file and one CSS file
+  (<screen>.ts and <screen>.css.ts; media-arr.ts holds Sonarr and Radarr; shared.ts holds what screens share). src/styles.ts
+  keeps the tokens, the shared parts and the phone and tablet rules. Read panel.ts's header and the screen pair you change.
 
 ## How work lands
 - One branch per release: build/vX.Y.Z from main. One PR per release. Parts built in parallel use

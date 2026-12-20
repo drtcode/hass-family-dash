@@ -196,10 +196,10 @@ installed with no addresses; about 120 titles per tab for search and A–Z), `&a
 
 ## Where things live
 
-- `src/panel.ts`: the panel and its six views. `src/kiosk-guard.ts` opens and closes HA's sidebar for Exit. `src/discover.ts` finds the house's devices from HA's
+- `src/panel.ts`: the shell and the state (the panel). `src/screens/`: one code file and one CSS file per screen (`<screen>.ts` and `<screen>.css.ts`; `media-arr.ts` is Sonarr and Radarr; `shared.ts` holds what screens share). `src/kiosk-guard.ts` opens and closes HA's sidebar for Exit. `src/discover.ts` finds the house's devices from HA's
   registries (`hass.entities`, `devices`, `areas`, `floors`). `src/model.ts` turns HA state into what the
   views show.
-- `src/styles.ts`: the whole design system (tokens for both grades, one card, one control shape).
+- `src/styles.ts`: the tokens for both grades, the shared parts (one card, one control shape) and the phone and tablet rules; each screen's own rules sit in its `src/screens/<screen>.css.ts`.
 - `src/config.ts`: the settings and their defaults (all optional, see below). **`house.config.json`** holds this
   house's settings. They reach the panel through `panel_custom`'s `config:`, so `dash.js` carries no house data
   (files under `/local/` are public).
