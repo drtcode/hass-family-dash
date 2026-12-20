@@ -37,7 +37,8 @@ function minifyChunk(): Plugin {
  * chosen set lacks is a 404, so a house snapshot never mixes with the sample. Every answer says which set it came
  * from in `x-dash-fixtures`, and scripts/interact.mjs reads that once.
  * It registers its middleware directly in configureServer (not in a returned function), so it runs before Vite
- * serves the project root's files; otherwise fixtures/ would always win.
+ * serves the project root's files; otherwise fixtures/ would always win. That also puts it ahead of Vite's own Host check
+ * (DNS rebinding, since 6.0.9), so it makes the same check itself: any Host but 127.0.0.1:5173 or localhost:5173 gets a 403.
  */
 function fixtureSet(): Plugin {
   const choose = (): 'house' | 'sample' => {
@@ -54,6 +55,7 @@ function fixtureSet(): Plugin {
       const first = choose(); // a bad DASH_FIXTURES stops the dev server here, with the message above
       server.httpServer?.once('listening', () => console.log(`  fixtures: ${first === 'house' ? 'fixtures/ (house snapshot)' : 'fixtures.sample/ (made-up house)'}`));
       server.middlewares.use('/fixtures/', (req, res) => {
+        if (!['127.0.0.1:5173', 'localhost:5173'].includes(req.headers.host ?? '')) { res.statusCode = 403; res.setHeader('content-length', '0'); res.end(); return; }
         const set = choose();
         const name = basename((req.url ?? '').split('?')[0]);
         const file = join(set === 'house' ? 'fixtures' : 'fixtures.sample', name);

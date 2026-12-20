@@ -2,6 +2,7 @@
 
 ## v0.25.0
 - **Docs and tests:** the interaction checks run four at a time and wait for what they check, not a fixed time; without a house snapshot they use a made-up house; every pull request runs the tests, the build and the interaction checks.
+- **Docs and tests:** the dev server's tool (vite) is upgraded from 6.0.7 to 6.4.6, which closes a hole that let other websites read files from the computer running the dev server. The dashboard itself is unchanged.
 - **No need to run `--arr` again.**
 
 ## v0.24.0
