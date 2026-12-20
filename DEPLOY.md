@@ -211,7 +211,7 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
   sends the "delete" tag, but the HA call takes any tag id: anyone who can call HA's API can add any one existing tag to
   any one title (tags can steer an indexer, download client, release profile or notification). It never removes a tag
   and never deletes anything, so the worst case is a title hidden, or a title steered by a tag, until a grown-up fixes the tag in Sonarr or Radarr.
-- **Replace** (v0.30): it removes one download from the download client, blocklists that copy and starts a search for another. The HA call takes any whole-number queue id, so anyone who can call HA's API can drop any one download, one at a time. The worst case is a dropped download and a new search; nothing in the library is lost. The PIN keeps small hands out; it is not a boundary.
+- **Replace** (v0.30): it removes one download from the download client, blocklists that copy and starts a search for another. The HA call takes any whole-number queue id, so anyone who can call HA's API can drop any one download, one at a time. The worst case is a dropped download, that copy blocklisted (a grown-up can remove it from the Blocklist in Sonarr or Radarr) and a new search; nothing in the library is lost. The PIN keeps small hands out; it is not a boundary.
 
 Replace removes one download from the download client; nothing in the library is deleted.
 

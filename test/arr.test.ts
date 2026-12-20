@@ -88,15 +88,24 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
     const parts = [...code.matchAll(/^  (family_dash_\w+):\n((?:    .*\n?)*)/gm)].map((m) => [m[1], m[2]] as const);
     const isReplace = (n: string) => /^family_dash_(sonarr|radarr)_replace(_insecure)?$/.test(n);
     assert.equal(parts.filter(([n]) => isReplace(n)).length, 4, 'Replace: two apps, each with an _insecure twin');
+    assert.equal((code.match(/method:\s*delete/gi) ?? []).length, 4, 'DELETE only in the four Replace blocks, counted over the whole file');
+    const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let noReplace = code;
     for (const [n, body] of parts) {
       if (isReplace(n)) {
         assert.match(body, /^    method: delete$/m, n);
-        assert.ok(/^    url: .*\{\{ u if u is match\('[^']+'\) else 'invalid:' \}\}/m.test(body) && body.includes(`}}${REPLACE_URL}\n`), `${n}: only the one queue url`);
+        const app = n.split('_')[2];
+        assert.match(body, new RegExp(`^    url: "\\{% set u = states\\('input_text\\.family_dash_${app}_url'\\)[^%]*%\\}\\{\\{ u if u is match\\('[^']+'\\) else 'invalid:' \\}\\}${esc(REPLACE_URL)}$`, 'm'), `${n}: the whole url line is the helper and the one queue url`);
         assert.doesNotMatch(body, /payload:/, n);
+        noReplace = noReplace.replace(body, () => body.replace(/^    method: delete$/m, ''));
       } else assert.ok(!/method:\s*delete/i.test(body), `${n}: no DELETE request`);
     }
+    // the command names are exactly the dashboard's, each with its _insecure twin: nothing is added to the file unseen
+    const relay = code.slice(code.indexOf('\nrest_command:\n'));
+    const names = [...relay.matchAll(/^  (\w+):/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(names, [...Object.values(ARR), ...Object.values(ARR).map((c) => `${c}_insecure`)].sort(), 'rest_command names are exactly ARR and their _insecure twins');
     assert.ok(!/^\s*url: .*delete/im.test(code), 'no path that deletes');
-    assert.ok(!/delete/i.test(code.replace(/^    method: delete$/gm, '').replace(/family_dash_\w+_(make_delete_tag|mark_delete)(_insecure)?:/g, '').replace(/"label": "delete"/g, '')), 'no other "delete"');
+    assert.ok(!/delete/i.test(noReplace.replace(/family_dash_\w+_(make_delete_tag|mark_delete)(_insecure)?:/g, '').replace(/"label": "delete"/g, '')), 'no other "delete"');
     for (const m of code.matchAll(/make_delete_tag(?:_insecure)?:\n((?:    .*\n)*)/g)) assert.match(m[1], /payload: '\{"label": "delete"\}'/);
     const marks = [...code.matchAll(/mark_delete(?:_insecure)?:\n((?:    .*\n)*)/g)];
     assert.equal(marks.length, 4, 'two apps, each with an _insecure twin');
