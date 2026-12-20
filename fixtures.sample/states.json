@@ -1,0 +1,641 @@
+[
+  {
+    "entity_id": "person.robin_example",
+    "state": "home",
+    "attributes": {
+      "friendly_name": "Robin",
+      "id": "robin_example",
+      "user_id": "aaaa0000000000000000000000000001",
+      "editable": true,
+      "device_trackers": [],
+      "in_zones": [
+        "zone.home_example"
+      ]
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "person.sam_example",
+    "state": "home",
+    "attributes": {
+      "friendly_name": "Sam",
+      "id": "sam_example",
+      "user_id": "aaaa0000000000000000000000000002",
+      "editable": true,
+      "device_trackers": [],
+      "in_zones": [
+        "zone.home_example"
+      ]
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "person.kiosk_example",
+    "state": "home",
+    "attributes": {
+      "friendly_name": "Kiosk",
+      "id": "kiosk_example",
+      "user_id": "aaaa0000000000000000000000000003",
+      "editable": true,
+      "device_trackers": [],
+      "in_zones": [
+        "zone.home_example"
+      ]
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "zone.home_example",
+    "state": "3",
+    "attributes": {
+      "friendly_name": "Home zone",
+      "latitude": 0.0,
+      "longitude": 0.0,
+      "radius": 100,
+      "passive": false,
+      "persons": [
+        "person.robin_example",
+        "person.sam_example",
+        "person.kiosk_example"
+      ]
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sun.sun",
+    "state": "above_horizon",
+    "attributes": {
+      "next_dawn": "2026-12-12T07:20:00+00:00",
+      "next_dusk": "2026-12-11T16:30:00+00:00",
+      "next_midnight": "2026-12-12T00:00:00+00:00",
+      "next_noon": "2026-12-11T12:00:00+00:00",
+      "next_rising": "2026-12-12T08:00:00+00:00",
+      "next_setting": "2026-12-11T16:00:00+00:00",
+      "elevation": 12.0,
+      "azimuth": 190.0,
+      "rising": false,
+      "friendly_name": "Sun"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.kitchen_example",
+    "state": "on",
+    "attributes": {
+      "supported_color_modes": [
+        "brightness"
+      ],
+      "color_mode": "brightness",
+      "brightness": 200,
+      "friendly_name": "Kitchen ceiling",
+      "supported_features": 40
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.lounge_lamp_example",
+    "state": "off",
+    "attributes": {
+      "supported_color_modes": [
+        "brightness"
+      ],
+      "color_mode": null,
+      "brightness": null,
+      "friendly_name": "Lounge lamp",
+      "supported_features": 40
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.hallway_example",
+    "state": "on",
+    "attributes": {
+      "supported_color_modes": [
+        "onoff"
+      ],
+      "color_mode": "onoff",
+      "friendly_name": "Hallway light",
+      "supported_features": 8
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.study_example",
+    "state": "off",
+    "attributes": {
+      "supported_color_modes": [
+        "brightness"
+      ],
+      "color_mode": null,
+      "brightness": null,
+      "friendly_name": "Study desk",
+      "supported_features": 40
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.bedroom_example",
+    "state": "off",
+    "attributes": {
+      "supported_color_modes": [
+        "onoff"
+      ],
+      "color_mode": null,
+      "friendly_name": "Bedroom light",
+      "supported_features": 8
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.porch_example",
+    "state": "unavailable",
+    "attributes": {
+      "friendly_name": "Porch light",
+      "supported_features": 8
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.bathroom_example",
+    "state": "on",
+    "attributes": {
+      "supported_color_modes": [
+        "brightness"
+      ],
+      "color_mode": "brightness",
+      "brightness": 128,
+      "friendly_name": "Bathroom mirror",
+      "supported_features": 40
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.landing_example",
+    "state": "off",
+    "attributes": {
+      "supported_color_modes": [
+        "onoff"
+      ],
+      "color_mode": null,
+      "friendly_name": "Landing light",
+      "supported_features": 8
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "light.shed_example",
+    "state": "on",
+    "attributes": {
+      "supported_color_modes": [
+        "onoff"
+      ],
+      "color_mode": "onoff",
+      "friendly_name": "Shed light",
+      "supported_features": 8
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "switch.garden_pump_example",
+    "state": "off",
+    "attributes": {
+      "friendly_name": "Garden pump"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "fan.attic_example",
+    "state": "off",
+    "attributes": {
+      "friendly_name": "Attic fan",
+      "percentage": 0,
+      "supported_features": 1
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "scene.movie_night_example",
+    "state": "2026-12-10T20:00:00+00:00",
+    "attributes": {
+      "entity_id": [
+        "light.lounge_lamp_example",
+        "light.hallway_example"
+      ],
+      "id": "scene_0_example",
+      "icon": "mdi:lightbulb",
+      "friendly_name": "Movie night"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "scene.bright_example",
+    "state": "2026-12-10T20:00:00+00:00",
+    "attributes": {
+      "entity_id": [
+        "light.kitchen_example",
+        "light.study_example"
+      ],
+      "id": "scene_1_example",
+      "icon": "mdi:lightbulb",
+      "friendly_name": "Bright"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "scene.goodnight_example",
+    "state": "2026-12-10T20:00:00+00:00",
+    "attributes": {
+      "entity_id": [
+        "light.bedroom_example",
+        "light.hallway_example"
+      ],
+      "id": "scene_2_example",
+      "icon": "mdi:lightbulb",
+      "friendly_name": "Goodnight"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "scene.reading_example",
+    "state": "2026-12-10T20:00:00+00:00",
+    "attributes": {
+      "entity_id": [
+        "light.study_example",
+        "light.lounge_lamp_example"
+      ],
+      "id": "scene_3_example",
+      "icon": "mdi:lightbulb",
+      "friendly_name": "Reading"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "scene.away_example",
+    "state": "2026-12-10T20:00:00+00:00",
+    "attributes": {
+      "entity_id": [
+        "light.hallway_example",
+        "light.porch_example"
+      ],
+      "id": "scene_4_example",
+      "icon": "mdi:lightbulb",
+      "friendly_name": "Away"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "lock.front_door_example",
+    "state": "locked",
+    "attributes": {
+      "friendly_name": "Front door",
+      "supported_features": 0
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "binary_sensor.front_door_contact_example",
+    "state": "off",
+    "attributes": {
+      "device_class": "door",
+      "friendly_name": "Front door contact"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "climate.lounge_example",
+    "state": "heat",
+    "attributes": {
+      "hvac_modes": [
+        "off",
+        "heat",
+        "auto"
+      ],
+      "temperature_unit": "°C",
+      "min_temp": 5.0,
+      "max_temp": 30.0,
+      "target_temp_step": 0.5,
+      "current_temperature": 20.5,
+      "temperature": 21.0,
+      "hvac_action": "heating",
+      "preset_modes": [
+        "home",
+        "away",
+        "sleep"
+      ],
+      "preset_mode": "home",
+      "friendly_name": "Lounge heating",
+      "supported_features": 401
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "climate.bedroom_example",
+    "state": "heat",
+    "attributes": {
+      "hvac_modes": [
+        "off",
+        "heat"
+      ],
+      "temperature_unit": "°C",
+      "min_temp": 5.0,
+      "max_temp": 30.0,
+      "target_temp_step": 0.5,
+      "current_temperature": 18.5,
+      "temperature": 18.0,
+      "hvac_action": "idle",
+      "preset_modes": [
+        "home",
+        "away",
+        "sleep"
+      ],
+      "preset_mode": "sleep",
+      "friendly_name": "Bedroom heating",
+      "supported_features": 401
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "media_player.lounge_tv_example",
+    "state": "off",
+    "attributes": {
+      "source_list": [
+        "TV",
+        "HDMI 1",
+        "Streaming"
+      ],
+      "volume_level": 0.3,
+      "is_volume_muted": false,
+      "device_class": "tv",
+      "friendly_name": "Lounge TV",
+      "supported_features": 24381
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "media_player.kitchen_speaker_example",
+    "state": "off",
+    "attributes": {
+      "device_class": "speaker",
+      "friendly_name": "Kitchen speaker",
+      "supported_features": 152461
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "media_player.study_speaker_example",
+    "state": "idle",
+    "attributes": {
+      "volume_level": 0.3,
+      "is_volume_muted": false,
+      "device_class": "speaker",
+      "friendly_name": "Study speaker",
+      "supported_features": 152461
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "media_player.party_speakers_example",
+    "state": "off",
+    "attributes": {
+      "device_class": "speaker",
+      "group_members": [
+        "media_player.party_speakers_example",
+        "media_player.kitchen_speaker_example",
+        "media_player.study_speaker_example"
+      ],
+      "friendly_name": "Party speakers",
+      "supported_features": 152461
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "camera.front_example",
+    "state": "idle",
+    "attributes": {
+      "access_token": "sample-token-front",
+      "entity_picture": "/api/camera_proxy/camera.front_example?token=sample-token-front",
+      "friendly_name": "Front camera",
+      "supported_features": 2
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "camera.garden_example",
+    "state": "idle",
+    "attributes": {
+      "access_token": "sample-token-garden",
+      "entity_picture": "/api/camera_proxy/camera.garden_example?token=sample-token-garden",
+      "friendly_name": "Garden camera",
+      "supported_features": 2
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sensor.hall_remote_battery_example",
+    "state": "38",
+    "attributes": {
+      "device_class": "battery",
+      "unit_of_measurement": "%",
+      "friendly_name": "Hall remote battery"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sensor.kitchen_sink_leak_battery_example",
+    "state": "36",
+    "attributes": {
+      "device_class": "battery",
+      "unit_of_measurement": "%",
+      "friendly_name": "Kitchen sink leak battery"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sensor.front_door_contact_battery_example",
+    "state": "85",
+    "attributes": {
+      "device_class": "battery",
+      "unit_of_measurement": "%",
+      "friendly_name": "Front door contact battery"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sensor.study_button_battery_example",
+    "state": "64",
+    "attributes": {
+      "device_class": "battery",
+      "unit_of_measurement": "%",
+      "friendly_name": "Study button battery"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "binary_sensor.kitchen_sink_leak_example",
+    "state": "off",
+    "attributes": {
+      "device_class": "moisture",
+      "friendly_name": "Kitchen sink leak"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "binary_sensor.bathroom_floor_leak_example",
+    "state": "off",
+    "attributes": {
+      "device_class": "moisture",
+      "friendly_name": "Bathroom floor leak"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "binary_sensor.hallway_motion_example",
+    "state": "off",
+    "attributes": {
+      "device_class": "motion",
+      "friendly_name": "Hallway motion",
+      "last_tripped_time": "2026-12-11T08:00:00"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sensor.lounge_temperature_example",
+    "state": "20.5",
+    "attributes": {
+      "device_class": "temperature",
+      "unit_of_measurement": "°C",
+      "friendly_name": "Lounge temperature"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sensor.kitchen_humidity_example",
+    "state": "45",
+    "attributes": {
+      "device_class": "humidity",
+      "unit_of_measurement": "%",
+      "friendly_name": "Kitchen humidity"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "weather.home_example",
+    "state": "cloudy",
+    "attributes": {
+      "temperature_unit": "°C",
+      "pressure_unit": "hPa",
+      "wind_speed_unit": "km/h",
+      "visibility_unit": "km",
+      "precipitation_unit": "mm",
+      "temperature": 4.0,
+      "humidity": 90,
+      "pressure": 1012.0,
+      "wind_speed": 10.0,
+      "wind_bearing": 150.0,
+      "friendly_name": "Home weather",
+      "supported_features": 3
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "sensor.family_dash_latest",
+    "state": "v0.21.0",
+    "attributes": {
+      "friendly_name": "Family Dash latest"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "update.core_example",
+    "state": "off",
+    "attributes": {
+      "auto_update": false,
+      "display_precision": 0,
+      "installed_version": "2026.12.2",
+      "in_progress": false,
+      "latest_version": "2026.12.2",
+      "release_summary": null,
+      "release_url": "https://example.invalid/releases/core",
+      "skipped_version": null,
+      "title": "Core example",
+      "update_percentage": null,
+      "friendly_name": "Core update",
+      "supported_features": 15
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "calendar.family_events_example",
+    "state": "off",
+    "attributes": {
+      "message": "School concert",
+      "all_day": false,
+      "start_time": "2026-12-12 15:00:00",
+      "end_time": "2026-12-12 16:00:00",
+      "location": "",
+      "description": "",
+      "friendly_name": "Family events",
+      "supported_features": 7
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  },
+  {
+    "entity_id": "calendar.bin_days_example",
+    "state": "off",
+    "attributes": {
+      "message": "Bins out",
+      "all_day": true,
+      "start_time": "2026-12-14 00:00:00",
+      "end_time": "2026-12-15 00:00:00",
+      "location": "",
+      "description": "Bins out",
+      "friendly_name": "Bin days"
+    },
+    "last_changed": "2026-12-11T13:00:00+00:00",
+    "last_updated": "2026-12-11T13:00:00+00:00"
+  }
+]

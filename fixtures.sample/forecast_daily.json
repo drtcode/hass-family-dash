@@ -1,0 +1,72 @@
+{
+  "changed_states": [],
+  "service_response": {
+    "weather.home_example": {
+      "forecast": [
+        {
+          "condition": "cloudy",
+          "datetime": "2026-12-11T15:00:00+00:00",
+          "temperature": 6.0,
+          "templow": 1.0,
+          "precipitation": 0.0,
+          "humidity": 80,
+          "wind_speed": 12.0
+        },
+        {
+          "condition": "rainy",
+          "datetime": "2026-12-12T15:00:00+00:00",
+          "temperature": 7.0,
+          "templow": 2.0,
+          "precipitation": 0.0,
+          "humidity": 80,
+          "wind_speed": 12.0
+        },
+        {
+          "condition": "rainy",
+          "datetime": "2026-12-13T15:00:00+00:00",
+          "temperature": 8.0,
+          "templow": 3.0,
+          "precipitation": 0.0,
+          "humidity": 80,
+          "wind_speed": 12.0
+        },
+        {
+          "condition": "cloudy",
+          "datetime": "2026-12-14T15:00:00+00:00",
+          "temperature": 6.0,
+          "templow": 1.0,
+          "precipitation": 0.0,
+          "humidity": 80,
+          "wind_speed": 12.0
+        },
+        {
+          "condition": "partlycloudy",
+          "datetime": "2026-12-15T15:00:00+00:00",
+          "temperature": 7.0,
+          "templow": 2.0,
+          "precipitation": 0.0,
+          "humidity": 80,
+          "wind_speed": 12.0
+        },
+        {
+          "condition": "partlycloudy",
+          "datetime": "2026-12-16T15:00:00+00:00",
+          "temperature": 8.0,
+          "templow": 3.0,
+          "precipitation": 0.0,
+          "humidity": 80,
+          "wind_speed": 12.0
+        },
+        {
+          "condition": "sunny",
+          "datetime": "2026-12-17T15:00:00+00:00",
+          "temperature": 6.0,
+          "templow": 1.0,
+          "precipitation": 0.0,
+          "humidity": 80,
+          "wind_speed": 12.0
+        }
+      ]
+    }
+  }
+}

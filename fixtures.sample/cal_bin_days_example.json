@@ -1,0 +1,32 @@
+[
+  {
+    "start": {
+      "date": "2026-12-11"
+    },
+    "end": {
+      "date": "2026-12-12"
+    },
+    "summary": "Bins out",
+    "description": null,
+    "location": null,
+    "uid": "bin-1",
+    "recurrence_id": null,
+    "rrule": null,
+    "status": null
+  },
+  {
+    "start": {
+      "date": "2026-12-18"
+    },
+    "end": {
+      "date": "2026-12-19"
+    },
+    "summary": "Bins out",
+    "description": null,
+    "location": null,
+    "uid": "bin-2",
+    "recurrence_id": null,
+    "rrule": null,
+    "status": null
+  }
+]

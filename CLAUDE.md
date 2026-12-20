@@ -6,14 +6,16 @@ hass-dash-ops repo, never here.
 
 ## Commands
 - npm test (unit + docs checks), npm run build (450 KB max), npm run test:ui (needs npm run dev
-  and fixtures/), npm run shots
-- fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it.
+  and a build; it needs no fixtures/, it falls back to fixtures.sample/), npm run shots
+- fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it. fixtures.sample/ is a made-up
+  house and is committed. DASH_FIXTURES=sample|house forces one set.
 - Screenshots show the house. Save them in hass-dash-ops, never here or in a PR.
 - Harness: npm run dev, flags listed in README.md > Development
 - Throwaway scripts and copies go in /tmp, never in this repo.
 - test:ui prints the FAIL lines and one summary line (`test:ui: <n> pass, <m> fail, <k> blocks crashed`), so
   run `npm run test:ui 2>&1 | tail -30`. For a quick loop run one block: `npm run test:ui -- --only 44`
-  (`-- --list` shows the blocks). A full run takes about 10 minutes: run it in the background.
+  (`-- --list` shows the blocks). A full run takes about 2 minutes (four blocks at a time; `-- --workers N`). Reviewers read
+  the PR check (job "test, build, test:ui") instead of running it.
 
 ## How work lands
 - One branch per release: build/vX.Y.Z from main. One PR per release. Parts built in parallel use
