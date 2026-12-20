@@ -1,13 +1,15 @@
 // The docs rule (DEPLOY.md §4 → Release checklist), the parts a machine can hold:
 // - package.json's version is the CHANGELOG's top section;
+// - on a release branch (build/vX.Y.Z), package.json and the CHANGELOG say that version (part branches skip);
 // - deploy/arr.hash records the arr package (scripts/arr-package.mjs writes it), and when the package changed since
 //   the previous CHANGELOG version, the top section says "Run the `--arr` installer line again".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error plain JS module
-import { arrNoteOk, changelogSection } from '../scripts/release.mjs';
+import { arrNoteOk, changelogSection, checkFiles } from '../scripts/release.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const num = (v: string) => v.slice(1).split('.').map(Number);
@@ -40,6 +42,36 @@ test('docs: package.json version is the top CHANGELOG section', () => {
   const v = `v${JSON.parse(read('package.json')).version}`;
   const top = /^## (v\d+\.\d+\.\d+)/m.exec(read('CHANGELOG.md'))?.[1];
   assert.equal(top, v, `package.json says ${v}; the CHANGELOG's top section is ${top}`);
+});
+
+/** Problems with a release branch's version files, or null when `branch` is not a release branch (main, a part branch build/vX.Y.Z-<part>, no git). */
+export function releaseBranchProblems(branch: string, pkgText: string, changelogText: string): string[] | null {
+  const m = /^build\/(v\d+\.\d+\.\d+)$/.exec(branch);
+  return m ? checkFiles(m[1], pkgText, changelogText) : null;
+}
+
+/** The branch under test: the pull request's head in CI, else the checked-out branch ('' without git). */
+function currentBranch(): string {
+  if (process.env.GITHUB_HEAD_REF) return process.env.GITHUB_HEAD_REF;
+  try { return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* no git here: not a release branch */ return ''; }
+}
+
+test('releaseBranchProblems: a release branch needs its own version in package.json and the CHANGELOG', () => {
+  const pkg = (v: string) => JSON.stringify({ version: v });
+  const log = (v: string) => `# Changelog\n\n## v${v}\n- something\n\n## v0.28.0\n- older\n`;
+  assert.ok(releaseBranchProblems('build/v0.29.0', pkg('0.28.0'), log('0.28.0'))?.length, 'old version fails');
+  assert.ok(releaseBranchProblems('build/v0.29.0', pkg('0.29.0'), log('0.28.0'))?.length, 'no heading fails');
+  assert.ok(releaseBranchProblems('build/v0.29.0', pkg('0.28.0'), log('0.29.0'))?.length, 'old package.json fails');
+  assert.deepEqual(releaseBranchProblems('build/v0.29.0', pkg('0.29.0'), log('0.29.0')), [], 'both match passes');
+  for (const b of ['build/v0.29.0-A', 'main', 'HEAD', '']) assert.equal(releaseBranchProblems(b, pkg('0.1.0'), ''), null, `${b || '(none)'} skips`);
+});
+
+test('docs: on a release branch, package.json and the CHANGELOG say the branch\'s version', (t) => {
+  const branch = currentBranch();
+  const problems = releaseBranchProblems(branch, read('package.json'), read('CHANGELOG.md'));
+  if (problems === null) return t.skip('not a release branch');
+  const v = branch.slice('build/v'.length);
+  assert.deepEqual(problems, [], `${problems.join(' ')} Bump package.json to ${v} and add \`## v${v}\` to CHANGELOG.md (DEPLOY.md > Release checklist)`);
 });
 
 test('docs: a changed arr package says "Run the `--arr` installer line again" (deploy/arr.hash)', () => {
