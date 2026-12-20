@@ -1,4 +1,4 @@
-// The security view: cameras, doors and water, and the camera sheet, as functions of the panel.
+// The security view: cameras, doors and leaks, and the camera sheet, as functions of the panel.
 import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
 import { mdiCctv, mdiLock, mdiLockOpenVariant, mdiBatteryOutline } from '@mdi/js';
@@ -30,13 +30,13 @@ export function sheetCamera(host: FamilyDashPanel, id: string, name: string): Te
 }
 
 /** Every leak sensor: Dry, Wet (red) or Offline, with its battery when the device has one. */
-export function renderWater(host: FamilyDashPanel): TemplateResult | typeof nothing {
+export function renderLeaks(host: FamilyDashPanel): TemplateResult | typeof nothing {
   const h = host.hass!;
   const leaks = house(h).leaks;
   if (!leaks.length) return nothing;
   const wet = leaks.filter((l) => h.states[l.entity]?.state === 'on').length;
-  return html`<section class="card water" aria-labelledby="wt">
-      <div class="hd"><h2 id="wt">Water</h2><span>${wet ? html`<b class="bad">${wet} wet</b>` : 'All dry'}</span></div>
+  return html`<section class="card leaks" aria-labelledby="lk">
+      <div class="hd"><h2 id="lk">Leaks</h2><span>${wet ? html`<b class="bad">${wet} wet</b>` : 'All dry'}</span></div>
       <dl class="facts leaks">
         ${leaks.map((l) => {
         const e = h.states[l.entity];
@@ -74,7 +74,7 @@ export function renderSecurity(host: FamilyDashPanel): TemplateResult {
               <div><dt>Lock battery</dt><dd class="num">${battery ? `${round(Number(battery.state))}%` : '–'}</dd></div>
             </dl>
           </section>` : nothing}
-          ${renderWater(host)}
+          ${renderLeaks(host)}
         </div>
         <section class="card" aria-labelledby="cm">
           <div class="hd"><h2 id="cm">Cameras</h2><span>${icon(mdiCctv, 'i')}</span></div>
