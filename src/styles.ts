@@ -341,4 +341,5 @@ const responsive = css`
   }
 `;
 
+// The order here is the cascade: the slices sit in the order the rules always had. Do not reorder them.
 export const styles = css`${base}${mediaStyles}${swipes}${headerStyles}${adultBarStyles}${stripStyles}${cards}${nowStyles}${roomsStyles}${securityStyles}${appliancesStyles}${nowAppliancesStyles}${pinPadStyles}${mediaTailStyles}${version}${calendarStyles}${settingsStyles}${detail}${nightArt}${responsive}`;

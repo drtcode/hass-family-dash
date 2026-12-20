@@ -1,3 +1,10 @@
+// The panel: the shell and the state of the family dashboard. It holds every @state and @property field, the timers and
+// listeners, the lifecycle, navigation and swipes, idle, dim, wake, night and art, `call`, `toggle`, `openSheet` and
+// `closeSheet`, and render() with the renderSheet() dispatcher.
+// Each screen has its own pair in src/screens/: <screen>.ts (its code, as functions that take the panel as `host`) and
+// <screen>.css.ts (its CSS). The screens are the only outside callers of the members here, so those members are not
+// `private`. test:ui and the harness also reach some members from the page (loadArr, pingArr, whoList, stripItems,
+// shownEvents, setCal, savePins and others): keep them here.
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import {
