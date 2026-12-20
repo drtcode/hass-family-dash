@@ -68,14 +68,12 @@ export default async function () {
       check('Preview: changing view closes it', await modals(page) === 0 && !stub(page));
       await page.close();
     }
-    { // no trailer, a bad id, a show
+    { // no trailer, a bad id, a show: no button
       const page = await lib('?sun=up&arr=1&arrfast=1');
       const p = panel(page);
       for (const t of ['The Long Way Home', 'Comet Summer']) {
         await show(page, t);
-        check(`Preview: ${t} → "No preview", disabled, no icon, no red`, /^No preview$/.test((await btn(page).textContent()).trim()) && await btn(page).isDisabled() && await btn(page).locator('svg').count() === 0);
-        await btn(page).click({ force: true }).catch(() => {}); await settled(page);
-        check(`Preview: tapping "No preview" on ${t} opens nothing`, await p.locator('dash-preview').count() === 0 && await modals(page) === 1);
+        check(`Preview: ${t} has no Preview button at all (no "No preview" either)`, await btn(page).count() === 0 && !/preview/i.test(await p.locator('dash-modal .showhead').textContent()));
         await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
       }
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
@@ -85,14 +83,15 @@ export default async function () {
     }
     { // offline: the browser, and Radarr down
       const page = await lib('?sun=up&arr=1&preview=offline');
+      const p = panel(page);
       await show(page, 'Sea of Lanterns');
-      check('Preview: browser offline → "Preview offline", disabled, the offline icon', /^Preview offline$/.test((await btn(page).textContent()).trim()) && await btn(page).isDisabled() && await btn(page).locator('svg').count() === 1);
+      check('Preview: browser offline → no Preview button (v0.29: nothing to tap while it cannot play)', await btn(page).count() === 0 && await p.locator('dash-modal .showhead').count() === 1);
       await page.close();
       const q = await lib('?sun=up&arr=1');
       await show(q, 'Sea of Lanterns');
       await q.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
       await settled(q);
-      check('Preview: Radarr down → "Preview offline", disabled', /^Preview offline$/.test((await btn(q).textContent()).trim()) && await btn(q).isDisabled());
+      check('Preview: Radarr down → no Preview button', await btn(q).count() === 0 && await panel(q).locator('dash-modal .showhead').count() === 1);
       await q.close();
     }
     { // the player says no, or says nothing
@@ -259,17 +258,17 @@ export default async function () {
       { // offline: the browser, and Radarr down (the results stay on screen)
         const page = await lib('?sun=up&arr=1&arrfast=1&preview=offline');
         await addOpen(page);
-        const b = pvBtn(page, 'The Kite Festival');
-        check('Add Preview: browser offline → "Preview offline", disabled, the offline icon', /^Preview offline$/.test((await b.textContent()).trim()) && await b.isDisabled() && await b.locator('svg').count() === 1);
+        check('Add Preview: browser offline → no Preview button on any result', await panel(page).locator('dash-modal .frow').count() > 0 && await panel(page).locator('dash-modal .previewbtn').count() === 0);
         await page.close();
         const q = await lib('?sun=up&arr=1&arrfast=1');
         await addOpen(q);
+        check('Add Preview: before the outage two results have a button', await panel(q).locator('dash-modal .previewbtn').count() === 2);
         await q.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
         await settled(q);
-        check('Add Preview: Radarr down → "Preview offline", disabled, on Add and on the movie’s page', /^Preview offline$/.test((await pvBtn(q, 'The Kite Festival').textContent()).trim()) && await pvBtn(q, 'The Kite Festival').isDisabled());
+        check('Add Preview: Radarr down → the buttons go, the results stay', await panel(q).locator('dash-modal .frow').count() > 0 && await panel(q).locator('dash-modal .previewbtn').count() === 0);
         await q.evaluate(() => window.dash.el.closeSheet()); await settled(q);
         await show(q, 'Sea of Lanterns');
-        check('Movie page: Radarr down → "Preview offline", disabled', /^Preview offline$/.test((await btn(q).textContent()).trim()) && await btn(q).isDisabled());
+        check('Movie page: Radarr down → no Preview button', await btn(q).count() === 0 && await panel(q).locator('dash-modal .showhead').count() === 1);
         await q.close();
       }
       { // the switch: with Movie previews off, Add shows no Preview either
@@ -304,7 +303,7 @@ export default async function () {
         const q = await lib('?sun=up&arr=1&arrfast=1&preview=offline', 'Movies', { width: 390, height: 844 });
         await addOpen(q);
         f = await fit(q);
-        check('Add Preview (phone): "Preview offline" keeps its full words and still fits', f.bad.length === 0 && f.w <= 390 && f.words.includes('Preview offline'), JSON.stringify(f));
+        check('Add Preview (phone): offline → no buttons, rows still fit', f.rows >= 5 && f.bad.length === 0 && f.w <= 390 && await panel(q).locator('dash-modal .previewbtn').count() === 0, JSON.stringify(f));
         await q.close();
       }
       { // reduced motion
