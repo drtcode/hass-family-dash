@@ -7,7 +7,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && cp deploy/loader.js dist/ && node scripts/size.mjs",
-    "test": "node scripts/arr-package.mjs --check && node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "test": "node scripts/arr-package.mjs --check && node scripts/chores-package.mjs --check && node --experimental-strip-types --no-warnings --test test/*.test.ts",
     "test:ui": "node scripts/interact.mjs",
     "package": "node scripts/package.mjs",
     "shots": "node scripts/shots.mjs",

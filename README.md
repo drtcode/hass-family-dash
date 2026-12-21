@@ -130,6 +130,28 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
   other than the default, Watching, Delete, Replace, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
+## House chores
+
+Optional: Rooms gets a chore list when the **House chores** integration is installed (a small Home Assistant add-on of
+our own; it keeps the chores in `/config/house_chores.db`, which HA's backups include). Without it, Rooms looks as it did.
+- **Set up** in 2 steps (DEPLOY §3c): run the installer line with `--chores`, then add **House chores** in Settings →
+  Devices & services.
+- **Room cards:** each shows its most urgent chore with a round tick to mark it done, a badge (overdue, today, soon)
+  and **+N more**. Tap the name to open the room's sheet. A room with nothing due says when the next chore is.
+- **A room's sheet** has a **Controls · Chores** switch. Chores lists everything for that room, by category: **Done**,
+  **Snooze** (hide it for a few days), **Skip** (this time only) and **Edit**. Done shows a toast with **Undo** for 8 seconds.
+- **All chores** and **Chore report** sit on their own bar under the floor tabs. All chores groups by Overdue, Due today and
+  Coming up, with filters. The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
+  room by category grid, who did what, and the history (**Download CSV**).
+- **Manage chores** (grown-ups): add, edit and archive chores, categories, where whole-house chores show, and the daily summary.
+  A chore for the whole house or a whole floor gets a card of its own when no room takes it.
+- **Now** shows a chip when something is overdue or due today.
+- **The wall tablet** is view only until a grown-up's PIN: no tick, no editing.
+- **Offline:** if Home Assistant or the integration can't be reached, the chores keep their last view with its age and the
+  ticks are off.
+- **Setting:** `choresHouseArea`, **Whole-house chores show in** (All chores → Manage chores; see Settings below).
+- **Harness:** `?chores=` (see Development).
+
 ## Development
 
 Built with Lit and TypeScript into one ES module, `dist/dash.js`.
@@ -192,6 +214,8 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 `?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?nologin=1` (the last person has no login), `?pinsfail=1` (the PIN record can't be read),
 `?user=tablet` (a tablet user linked to the kid-safe person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 
+House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=0` (no integration installed). Without the flag the harness has no integration.
+
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
 `&arrold=1|019|021|023|029` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, or v0.29 without the Replace calls),
@@ -247,6 +271,7 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 | `night`, `grownUpSeconds`, `lowBattery` | 21–6 h after 3 idle min; 120 s; 40 % | numbers (`grownUpSeconds`: adult mode ends after this long without a touch) |
 | `appliances` | devices that look like appliances (by name, model and integration) | `[{ "device": "…", "kind": "dryer", "name": "Dryer" }]` to add or rename one (`entity` works in place of `device`); `hide` takes a device id |
 | `fridgeDoorMinutes`, `cooktopAlertMinutes` | 2; 120 | when an open fridge door or an oven left on raises an alert |
+| `choresHouseArea` | an area named General, Everywhere or Whole house if there is one, else a Whole house card on the first floor | **Whole-house chores show in**: an area id, or `none` for the Whole house card. House layer only: admins set it in All chores → Manage chores |
 | `updateSensor` | `sensor.family_dash_latest` | the sensor holding the newest signed release |
 
 List entries can be plain ids or `{ "entity": "…", "name": "…" }`.
