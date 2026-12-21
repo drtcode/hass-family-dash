@@ -6,7 +6,8 @@ import { check, settled, open, panel, advance, hold, grownUp, until } from '../h
 export const title = '49. House chores in Rooms: lines, sheet, snooze, form, report, kid-safe, offline, missing';
 export default async function () {
   const T = { width: 1097, height: 617 }, P = { width: 390, height: 844 };
-  const rooms = (flag, vp = T, more = '') => open(`?sun=up&view=rooms&chores=${flag}${more}`, vp);
+  // The checks name the sample house's rooms (Lounge, Kitchen), so every page reads fixtures.sample/ even in a house run.
+  const rooms = (flag, vp = T, more = '') => open(`?sun=up&view=rooms&chores=${flag}${more}`, vp, { fixtures: 'sample' });
   const toastText = (p) => p.locator('.ch-toast span').first().textContent().catch(() => '');
   /** The sheet's title (dash-modal draws it in its own shadow root, so textContent can't see it). */
   const head = (m) => m.evaluate((el) => el.label);
@@ -171,7 +172,7 @@ export default async function () {
   }
   {
     // Now: the chip, never red, opens All chores
-    const { page } = await open('?sun=up&chores=1', T);
+    const { page } = await open('?sun=up&chores=1', T, { fixtures: 'sample' });
     const p = panel(page);
     const chip = p.locator('.strip .chip', { hasText: 'Chores' });
     check('Now: a Chores chip says how many are overdue and due today', (await chip.count()) === 1 && /\d+ chores? overdue/.test(await chip.textContent()));
@@ -219,12 +220,12 @@ export default async function () {
   {
     // The integration missing, or no chores: nothing about chores shows
     for (const flag of ['0', null]) {
-      const { page } = await open(`?sun=up&view=rooms${flag === null ? '' : '&chores=0'}`, T);
+      const { page } = await open(`?sun=up&view=rooms${flag === null ? '' : '&chores=0'}`, T, { fixtures: 'sample' });
       const p = panel(page);
       const html = await p.evaluate((el) => el.shadowRoot.innerHTML);
       check(`Missing (${flag === null ? 'no flag' : 'chores=0'}): no chore line, bar, chip or sheet side`, !/ch-line|ch-bars|All chores|Chore report/.test(html));
       await page.close();
-      const now = await open(`?sun=up${flag === null ? '' : '&chores=0'}`, T);
+      const now = await open(`?sun=up${flag === null ? '' : '&chores=0'}`, T, { fixtures: 'sample' });
       check(`Missing (${flag === null ? 'no flag' : 'chores=0'}): no Chores chip on Now`, (await panel(now.page).locator('.strip .chip', { hasText: 'Chores' }).count()) === 0);
       await now.page.close();
     }
@@ -251,7 +252,7 @@ export default async function () {
     await press(page, p.getByRole('tab', { name: /All chores/ }));
     check('Phone (390): All chores fits the width', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await page.close();
-    const rm = await open('?sun=up&view=rooms&chores=1', T);
+    const rm = await open('?sun=up&view=rooms&chores=1', T, { fixtures: 'sample' });
     await rm.page.emulateMedia({ reducedMotion: 'reduce' });
     await press(rm.page, panel(rm.page).getByRole('tab', { name: /All chores/ }));
     check('Reduced motion: a chore row does not fade', await panel(rm.page).locator('.ch-row').first().evaluate((el) => getComputedStyle(el).transitionDuration.split(',').every((d) => parseFloat(d) === 0)));

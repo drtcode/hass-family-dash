@@ -92,9 +92,11 @@ export async function settled(page) {
   }).catch(() => { /* the page navigated or closed: nothing left to wait for */ });
 }
 
-export async function open(qs, viewport = { width: 1280, height: 800 }, { clock = true } = {}) {
+/** `fixtures: 'sample'` makes this page read the made-up house whatever the dev server serves by default (for a block that names the sample's rooms). */
+export async function open(qs, viewport = { width: 1280, height: 800 }, { clock = true, fixtures } = {}) {
   const page = await browser.newPage({ viewport });
   page.__clock = clock;
+  if (fixtures) await page.route(`${base}fixtures/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-dash-fixtures': fixtures } }));
   const calls = [];
   page.on('console', (m) => { if (m.text().startsWith('[mock] callService')) calls.push(m.text()); });
   await page.goto(base + qs, { waitUntil: 'networkidle' });
