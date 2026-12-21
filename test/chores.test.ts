@@ -5,7 +5,7 @@ import {
   defaultHouseArea, defaultSnoozeDays, everyText, extraCards, extraFloorTabs, formError, hiddenUntilText, historyCsv, historyOutcome,
   isVisible, makePlaceOf, nextDue, pctText, pickCategory, placeKey, placeName, resolveHouseArea, roomCategories, showFrom, snoozeError,
   snoozeUntil, sortVMs, stripText, whereFromValue, whereOptions, whereValue,
-  buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, planImport, pollKind, previewText, rowChanged, rowDraft, rowInput,
+  buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowInput,
 } from '../src/chores.ts';
 import type { ChoreVM } from '../src/chores.ts';
 import type { Chore, ChoreCategory, ChoresSnapshot, HistoryItem, Occurrence } from '../src/chores-types.ts';
@@ -588,13 +588,25 @@ test('mock: subscribe sends the snapshot at once and again after a change; offli
 
 // ---------- v0.31.1: the poll keeps "fresh" true while the list is quiet ----------
 
-test('pollKind: a newer answer is applied; the same one, or an older one that lost a race, only refreshes the time', () => {
-  const held = { rev: 5, today: TODAY };
+test('pollKind: a changed answer is applied; the same one, or an older one of the same run that lost a race, only refreshes the time', () => {
+  const held = { rev: 5, today: TODAY, boot: 'a' };
   assert.equal(pollKind(null, held), 'apply');
-  assert.equal(pollKind(held, { rev: 6, today: TODAY }), 'apply');
-  assert.equal(pollKind(held, { rev: 5, today: TODAY }), 'touch');
-  assert.equal(pollKind(held, { rev: 4, today: TODAY }), 'touch');
-  assert.equal(pollKind(held, { rev: 5, today: '2026-01-06' }), 'apply'); // midnight moves "today" without a change
+  assert.equal(pollKind(held, { rev: 6, today: TODAY, boot: 'a' }), 'apply');
+  assert.equal(pollKind(held, { rev: 5, today: TODAY, boot: 'a' }), 'touch');
+  assert.equal(pollKind(held, { rev: 4, today: TODAY, boot: 'a' }), 'touch');
+  assert.equal(pollKind(held, { rev: 5, today: '2026-01-06', boot: 'a' }), 'apply'); // midnight moves "today" without a change
+});
+
+test('a restart of the integration (new boot, rev back at 1) replaces the held list: it is never shown as fresh (HA4)', () => {
+  const held = { rev: 40, today: TODAY, boot: 'a' };
+  const after = { rev: 1, today: TODAY, boot: 'b' };
+  assert.equal(pollKind(held, after), 'apply');
+  assert.equal(isOlderAnswer(held, after), false);
+  assert.equal(isOlderAnswer(held, { rev: 39, today: TODAY, boot: 'a' }), true);
+  // the integration without a boot id (0.31.0): a lower rev is taken as the newer list, so nothing stays frozen
+  assert.equal(pollKind({ rev: 40, today: TODAY }, { rev: 1, today: TODAY }), 'apply');
+  assert.equal(isOlderAnswer({ rev: 40, today: TODAY }, { rev: 1, today: TODAY }), false);
+  assert.equal(isOlderAnswer(null, after), false);
 });
 
 test('staleness after a quiet 10 minutes: a poll every 30 s keeps the snapshot fresh; without one it turns stale after 2 minutes', () => {

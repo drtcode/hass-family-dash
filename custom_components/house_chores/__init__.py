@@ -11,6 +11,7 @@ the dash, the sensors and the summary all agree on the date.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import date, datetime
 from typing import Any, Callable
 
@@ -58,6 +59,8 @@ class ChoresRuntime:
         self.hass = hass
         self.store = store
         self.rev = 0
+        # A new id each time the integration starts: `rev` starts again at 0 then, so the dash tells a restart from a late answer by this.
+        self.boot = uuid.uuid4().hex
         self.data: dict = {}
         self._subscribers: set[Callable[[dict], None]] = set()
         self._listeners: set[Callable[[], None]] = set()
@@ -98,7 +101,7 @@ class ChoresRuntime:
     async def _reload(self) -> None:
         snapshot = await self.hass.async_add_executor_job(self.store.snapshot, self.today())
         self.rev += 1
-        self.data = {**snapshot, "rev": self.rev}
+        self.data = {**snapshot, "rev": self.rev, "boot": self.boot}
 
     def snapshot(self) -> dict:
         return self.data

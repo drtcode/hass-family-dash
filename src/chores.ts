@@ -32,7 +32,7 @@
 //     firstDueError(value, today)  the "First due on" date check (v0.31.1)  firstDueText(value, today)  the words under the date
 //     rowDraft(chore) / rowChanged(chore, draft) / rowInput(chore, draft)   a Manage chores row edited in place
 //   Fresh, export, import (v0.31.1)
-//     pollKind(held, got)          what a polled answer does: 'apply' | 'touch'     POLL_MS   the 30 s poll
+//     pollKind(held, got)          what a polled answer does: 'apply' | 'touch'     isOlderAnswer(held, got)  a late answer of the same run     POLL_MS   the 30 s poll
 //     buildExport(snap, nameOf)    the export file       exportFileName(today)    parseImport(text, today)   untrusted JSON -> rows
 //     planImport(file, snap, places)  what an import would write      previewText(plan)   "12 chores: 9 new, 3 already there"
 //     band(ok, total)              'hi' | 'mid' | 'lo' | 'none'           completion(report)   done / (done + skipped + overdue in period)
@@ -390,9 +390,17 @@ export function historyCsv(items: HistoryItem[], names: { category: (id: string)
 
 // ---------- v0.31.1: polling, first due date, inline rows ----------
 
-/** A polled answer with a newer snapshot is applied; the same one (or an older one that lost a race with a push) only refreshes the time. */
-export const pollKind = (held: Pick<ChoresSnapshot, 'rev' | 'today'> | null, got: Pick<ChoresSnapshot, 'rev' | 'today'>): 'apply' | 'touch' =>
-  !held || got.rev > held.rev || (got.rev === held.rev && got.today !== held.today) ? 'apply' : 'touch';
+type Held = Pick<ChoresSnapshot, 'rev' | 'today' | 'boot'>;
+/**
+ * True when `got` is an older answer of the same run of the integration (same `boot`, lower `rev`): a poll that lost a race with a push.
+ * A different or missing `boot` means the integration restarted (or is the older one without it): `rev` started again, so a lower
+ * number is the newer list, and it must replace the held one (HA4: never keep showing a pre-restart list as fresh).
+ */
+export const isOlderAnswer = (held: Held | null, got: Held): boolean => !!held && !!got.boot && got.boot === held.boot && got.rev < held.rev;
+/** A polled answer that differs from the held snapshot (another rev, another boot, or a new day) is applied; the same one only refreshes the time. */
+export const pollKind = (held: Held | null, got: Held): 'apply' | 'touch' =>
+  !held || isOlderAnswer(held, got) ? (held ? 'touch' : 'apply')
+    : got.rev !== held.rev || got.boot !== held.boot || got.today !== held.today ? 'apply' : 'touch';
 
 const isDay = (k: unknown): k is string => {
   if (typeof k !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(k)) return false;

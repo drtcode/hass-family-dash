@@ -20,7 +20,7 @@ import {
   allChoresGroups, avgLateText, band, cardLine, catchAllMap, choreVMs, completion, dayText, defaultSnoozeDays, extraCards, extraFloorTabs,
   formError, hiddenUntilText, historyCsv, historyOutcome, ICON_KEYS, isVisible, makePlaceOf, OTHER_PLACE, pctText, pickCategory, placeName, plural,
   resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS, POLL_MS,
-  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, parseImport, planImport, pollKind, previewText, rowChanged, rowDraft, rowInput,
+  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowInput,
   type ChoreVM, type ImportPlan, type PlaceCard, type RowDraft,
 } from '../chores';
 import {
@@ -67,9 +67,9 @@ function fresh(host: FamilyDashPanel) {
   staleTimer = window.setTimeout(() => host.requestUpdate(), STALE_MS + 500);
   if (was) host.requestUpdate();
 }
-/** A newer snapshot (never an older one) replaces the last. */
+/** A snapshot replaces the last, unless it is an older answer of the same run of the integration (a restart starts `rev` again, so then it does replace). */
 export function applySnap(host: FamilyDashPanel, s: ChoresSnapshot) {
-  if (host.chores && s.rev < host.chores.rev) return;
+  if (isOlderAnswer(host.chores, s)) return;
   host.chores = s;
   fresh(host);
 }
@@ -532,6 +532,7 @@ async function saveForm(host: FamilyDashPanel) {
   // One independent chore per ticked place, one after another; the first failure stops the rest.
   for (const w of where) {
     try {
+      if (!host.canWrite || stale(host)) throw new Error(host.canWrite ? 'Home Assistant stopped answering.' : 'The PIN time ended.');
       const r = await saveChore(host.hass!, { ...formInput(d, w), name } as ChoreInput, { id: d.id, by: byName(host), ...(d.id || !d.first_due ? {} : { first_due: d.first_due }) });
       applySnap(host, r.snapshot);
       made.push(w);
@@ -695,8 +696,10 @@ async function runImport(host: FamilyDashPanel) {
   const say = (text: string, end = false) => impUi(host, { plan: end ? null : plan, text, busy: !end });
   let n = 0, last = '';
   try {
-    for (const k of plan.make) { say(`Adding ${++n} of ${plan.make.length + plan.add.length}…`); last = k.name; const r = await saveCategory(h, k); applySnap(host, r.snapshot); ids.set(k.name.trim().toLowerCase(), r.id); }
+    const live = () => { if (!host.canWrite || stale(host)) throw new Error(host.canWrite ? 'Home Assistant stopped answering.' : 'The PIN time ended.'); };
+    for (const k of plan.make) { live(); say(`Adding ${++n} of ${plan.make.length + plan.add.length}…`); last = k.name; const r = await saveCategory(h, k); applySnap(host, r.snapshot); ids.set(k.name.trim().toLowerCase(), r.id); }
     for (const a of plan.add) {
+      live();
       say(`Adding ${++n} of ${plan.make.length + plan.add.length}…`); last = a.label;
       applySnap(host, (await saveChore(h, { ...a.input, category_id: ids.get(a.category.trim().toLowerCase()) ?? '' }, { by: byName(host), first_due: a.first_due })).snapshot);
     }

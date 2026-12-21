@@ -70,6 +70,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
   const events: Ev[] = [];
   const settings: ChoresSettings = { summary_enabled: false, summary_time: '08:00', summary_targets: [] };
   let rev = 1;
+  const boot = 'mock-boot';
   const snapSubs = new Set<(s: ChoresSnapshot) => void>();
   let down = false;
 
@@ -118,7 +119,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
   // ----- snapshot and push -----
   const snapshot = (): ChoresSnapshot => ({
     today: todayKey, categories: categories.map((c) => ({ ...c })), chores: chores.filter((c) => c.active).map((c) => ({ ...c })),
-    open: open.map((o) => ({ ...o })), settings: { ...settings, summary_targets: [...settings.summary_targets] }, rev,
+    open: open.map((o) => ({ ...o })), settings: { ...settings, summary_targets: [...settings.summary_targets] }, rev, boot,
   });
   let pushTimer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
@@ -208,7 +209,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     // first_due: a new chore's first due day (the server ignores it on an edit)
     const fd = msg.first_due;
     if (msg.chore_id === undefined && fd !== undefined && fd !== null) {
-      const e = firstDueError(fd, todayKey);
+      const e = fd === '' ? 'First due must be a date like 2026-10-02, within ten years of today.' : firstDueError(fd, todayKey); // the server refuses '' too
       if (e) throw fail('invalid', e);
     }
     if (msg.chore_id !== undefined) {

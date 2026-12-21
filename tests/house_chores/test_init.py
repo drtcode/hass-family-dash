@@ -109,6 +109,16 @@ async def test_list_returns_a_snapshot(hass, setup, hass_ws_client):
     assert set(snap["settings"]) == {"summary_enabled", "summary_time", "summary_targets"}
 
 
+async def test_snapshot_has_a_boot_id_that_stays_while_rev_moves(hass, setup, hass_ws_client):
+    # The dash tells a restart (rev starts again at 0) from a late answer by this id.
+    client = await hass_ws_client(hass)
+    first = (await call(client, "list"))["result"]
+    assert isinstance(first["boot"], str) and len(first["boot"]) == 32
+    await add_chore(client, setup)
+    second = (await call(client, "list"))["result"]
+    assert second["rev"] > first["rev"] and second["boot"] == first["boot"]
+
+
 async def test_chore_save_edit_and_validation(hass, setup, hass_ws_client):
     client = await hass_ws_client(hass)
     cid, snap = await add_chore(client, setup)

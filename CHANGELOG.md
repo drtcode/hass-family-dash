@@ -2,6 +2,7 @@
 
 ## v0.31.1
 - **Fixed:** chores no longer grey out after a couple of quiet minutes. The dash now asks the House chores integration for the list every 30 seconds, so only a real loss of connection turns the ticks off.
+- **Fixed:** after Home Assistant restarts, a tablet that was left open now takes the new list at once instead of showing the old one. Importing or adding several chores stops if the PIN time ends. (This needs the `--chores` line below to be fully right; the dash still recovers without it.)
 - **First due on:** a new chore can start on a day you pick, in the past (it starts overdue, tick it if it was done) or up to 10 years ahead. Left empty it is first due today plus its "every", as before.
 - **Several places:** when adding a chore, tick as many rooms as you like (or floors, or the whole house) and one chore is made for each. They are independent copies.
 - **Manage chores:** the table edits in place (name, category, place, every, show early, snooze), and has **Export chores** and **Import chores** (a JSON file; it shows what it will add first).
