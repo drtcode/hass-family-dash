@@ -21,6 +21,8 @@
 //                     ?arr=big: about 120 titles per tab (search, A–Z); more flags at the top of src/dev/arr-mock.ts
 //                     &preview=slow|error|offline|real  the Preview button on a movie: a local stub that never answers (slow), reports an error, a browser
 //                     that is offline, or the real youtube-nocookie.com (default: the stub, src/dev/preview-stub.html)
+//   ?chores=1         House chores: a made-up integration with about 20 chores (empty: none; many: 80; offline: the socket drops after the first
+//                     snapshot; 0 or no flag: the integration is missing); more at the top of src/dev/chores-mock.ts
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
@@ -48,6 +50,7 @@ import { adults, mediaKind } from '../model';
 import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
 import { arrMock } from './arr-mock';
+import { choresMock } from './chores-mock';
 
 /** The harness's test PIN. Only here and in scripts/ui/ and scripts/shots.mjs; never logged. */
 const TEST_PIN = '2580';
@@ -412,6 +415,7 @@ async function boot() {
   };
 
   const arr = q.get('arr') ? arrMock(q.get('arr')!, NOW) : null;
+  const chores = q.get('chores') && q.get('chores') !== '0' ? choresMock(q.get('chores')!, NOW, TZ, reg.areas ?? {}, reg.floors ?? {}, () => hass.user) : null;
   if (arr) for (const [id, state] of Object.entries({ 'input_text.family_dash_sonarr_url': '', 'input_text.family_dash_radarr_url': '', ...arr.urls })) states[id] = { entity_id: id, state, attributes: { max: 255 }, last_changed: '', last_updated: '' };
   // &arrtwins=0 is a package from before the _insecure twins: a snapshot of a house that has them must not show their switches
   if (arr && q.get('arrtwins') === '0') for (const id of Object.keys(states)) if (/^input_boolean\.family_dash_\w+_insecure$/.test(id)) delete states[id];
@@ -433,7 +437,7 @@ async function boot() {
       // a user whose name isn't on the list, linked to the kid-safe person (whose name is)
       : q.get('user') === 'tablet' ? { id: String(states[personNamed(KID_NAME) ?? '']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
       : { id: 'd', name: 'Admin', is_admin: true },
-    config: { time_zone: TZ, unit_system: { temperature: '°C' } },
+    config: { time_zone: TZ, unit_system: { temperature: '°C' }, ...(q.get('chores') ? { components: chores ? chores.components : ['light'] } : {}) },
     async callService(domain, service, data = {}) {
       const id = String(data.entity_id);
       console.info('[mock] callService', domain, service, data);
@@ -475,6 +479,7 @@ async function boot() {
       return cal[id] as T;
     },
     async callWS<T>(msg: Record<string, unknown>): Promise<T> {
+      if (chores && String(msg.type).startsWith('house_chores/')) return chores.callWS(msg) as Promise<T>;
       if (msg.type === 'frontend/get_user_data' && q.get('pinsfail') === '1') throw new Error('unknown command');
       if (msg.type === 'frontend/get_user_data') return { value: userData()[String(msg.key)] ?? null } as T;
       if (msg.type === 'frontend/set_user_data') {
@@ -521,6 +526,7 @@ async function boot() {
     },
     connection: {
       async subscribeMessage<T>(cb: (m: T) => void, msg: Record<string, unknown>) {
+        if (chores && msg.type === 'house_chores/subscribe') return chores.subscribe(cb as (m: unknown) => void);
         if (msg.type === 'camera/webrtc/offer') {
           cam.subs++;
           let live = true;
