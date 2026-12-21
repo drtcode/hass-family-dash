@@ -47,10 +47,10 @@ import {
 } from './screens/now';
 import { renderAppliance, renderClimate, renderRoom, renderRooms, sheetAppliance, sheetDevice } from './screens/rooms';
 import {
-  applySnap, choresStrip, formTitle, newChoresUi, placeLabel, renderChoreToast, sheetChoreForm, sheetManage, sheetPlace, sheetSnooze, snoozeLabel, writeSheet,
+  choresHass, choresStrip, formTitle, newChoresUi, placeLabel, renderChoreToast, sheetChoreForm, sheetManage, sheetPlace, sheetSnooze, snoozeLabel, startChores, writeSheet,
   type ChoresUi,
 } from './screens/chores';
-import { choresAvailable, subscribeChores } from './chores-api';
+import { choresAvailable } from './chores-api';
 import type { ChoresSnapshot } from './chores-types';
 import { renderSecurity, sheetCamera } from './screens/security';
 
@@ -394,6 +394,7 @@ export class FamilyDashPanel extends LitElement {
     if (!this.hass) return;
     if (changed.has('hass')) {
       if (!this.started) { this.started = true; this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }
+      choresHass(this);
       // Drop optimistic states once HA agrees (or after they go stale)
       const p = { ...this.pending };
       let dirty = false;
@@ -428,11 +429,10 @@ export class FamilyDashPanel extends LitElement {
   }
 
   /** House chores: one snapshot at once, then one after every change. Absent integration: nothing happens (HA5). */
-  private async subscribeChores() {
+  private subscribeChores() {
     const h = this.hass!;
     if (!choresAvailable(h)) return;
-    const off = await subscribeChores(h, (s) => applySnap(this, s), (m) => { this.choresErr = m; });
-    this.unsubs.push(async () => off());
+    this.unsubs.push(startChores(this)); // the live feed, and the poll that keeps "fresh" true while the list is quiet
   }
 
   /** The Now strip's chores chip opens Rooms on All chores. */

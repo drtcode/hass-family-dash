@@ -24,7 +24,7 @@ export const choresStyles = css`
   .ch-tick:hover:not(:disabled) { background: var(--glow); border-color: var(--lamp); color: var(--glow-ink); }
   .ch-tick:active:not(:disabled) { transform: scale(.94); }
   .ch-tick:disabled, .ch-ibtn:disabled, .ch-btn:disabled, .ch-add:disabled { opacity: .45; cursor: default; }
-  .ch-tick:focus-visible, .ch-ibtn:focus-visible, .ch-btn:focus-visible, .ch-open:focus-visible, .ch-link:focus-visible, .ch-in:focus-visible, .ch-un:focus-visible, .ch-x:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+  .ch-in:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; } /* buttons: the global rule in styles.ts */
   .ch-open { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; text-align: left; }
   .ch-open b { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 16px; }
   .ch-open.none { color: var(--muted); font-size: 13px; font-weight: 500; }
@@ -113,6 +113,28 @@ export const choresStyles = css`
   .ch-catrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
   .ch-catrow input { flex: 1; }
   .ch-catrow select { width: auto; min-width: 140px; }
+
+  /* The Add form's tick boxes (several places), Manage chores' fields in the table, export and import */
+  .ch-places { border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 4px 12px; margin: 0; min-width: 0; }
+  .ch-places > div { max-height: 240px; overflow-y: auto; }
+  .ch-places legend { font-size: 13px; font-weight: 600; color: var(--muted); padding: 0 6px; }
+  .ch-places .fld.chk.in { padding-left: 28px; }
+  .ch-places hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  .ch-hb { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .ch-file { cursor: pointer; position: relative; }
+  .ch-file:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
+  .ch-table.wide:has(.ch-ri) { min-width: 840px; }
+  .ch-table.wide:has(.ch-ri) th, .ch-table.wide:has(.ch-ri) td { padding: 8px 5px; }
+  .ch-ri { width: 100%; min-width: 0; padding: 0 8px; }
+  .ch-ri[type='number'] { width: 66px; }
+  th > .ch-ri { min-width: 140px; }
+  select.ch-ri { min-width: 118px; }
+  .ch-end { display: flex; flex-direction: column; gap: 6px; }
+  .ch-rowerr td { padding-top: 0; }
+  .ch-rowerr .ch-err { position: sticky; left: 8px; width: max-content; max-width: 520px; }
+  .ch-imp { background: var(--well); border-radius: var(--r-ctl); padding: 12px 16px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+  .ch-imp p { font-weight: 600; }
+  .ch-imp ul { padding-left: 20px; font-size: 13px; }
 
   /* Snooze prompt */
   .ch-snooze { display: flex; flex-direction: column; gap: 16px; }

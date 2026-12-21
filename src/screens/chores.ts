@@ -1,4 +1,4 @@
-// House chores in Rooms (v0.31.0): the chore line on a room card, the chore-only cards, the room sheet's Chores side, All chores,
+// House chores in Rooms (v0.31.0; v0.31.1 adds the poll, First due on, several places, inline rows, export and import): the chore line on a room card, the chore-only cards, the room sheet's Chores side, All chores,
 // Chore report, Manage chores, the edit form, the snooze prompt and the Done toast, as functions of the panel.
 // Why one file: they share one view of the chores (ctx: the snapshot, the places and the sorted rows) and one set of writes (doAct),
 // so a rule such as "view only on the kid-safe tablet" or "no action while the snapshot is stale" is written once.
@@ -14,17 +14,17 @@ import { house, sentence, type Floor } from '../discover';
 import { categoryIcon } from '../icons';
 import { adults, choresAlert, type AlertVM } from '../model';
 import { mergeSection, SETTINGS_KEY } from '../settings';
-import { addDays } from '../time';
 import type { Chore, ChoreInput, ChoreReport, ChoresSnapshot, HistoryItem, WhereKind } from '../chores-types';
 import {
-  allChoresGroups, avgLateText, band, cardLine, catchAllMap, choreVMs, completion, dayText, defaultSnoozeDays, everyText, extraCards, extraFloorTabs,
+  allChoresGroups, avgLateText, band, cardLine, catchAllMap, choreVMs, completion, dayText, defaultSnoozeDays, extraCards, extraFloorTabs,
   formError, hiddenUntilText, historyCsv, historyOutcome, ICON_KEYS, isVisible, makePlaceOf, OTHER_PLACE, pctText, pickCategory, placeName, plural,
-  resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS,
-  type ChoreVM, type PlaceCard,
+  resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS, POLL_MS,
+  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, parseImport, planImport, pollKind, previewText, rowChanged, rowDraft, rowInput,
+  type ChoreVM, type ImportPlan, type PlaceCard, type RowDraft,
 } from '../chores';
 import {
-  act, archiveChore, choresAvailable, choresStale, history, report as loadReportData, saveCategory, saveChore, staleLine, undo, updateSettings,
-  type ChoreAction,
+  act, archiveChore, choresAvailable, choresStale, history, listChores, report as loadReportData, saveCategory, saveChore, socketUp, staleLine, subscribeChores,
+  undo, updateSettings, type ChoreAction,
 } from '../chores-api';
 import { icon, kidUser, type Sheet } from './shared';
 
@@ -33,20 +33,23 @@ import { icon, kidUser, type Sheet } from './shared';
 export interface Toast { id: number; text: string; undo?: number | string; err?: boolean }
 export interface FormDraft {
   id?: string; occ?: string; name: string; description: string; category_id: string; where: string;
-  reset_days: string; show_before_days: string; snooze_days: string; fixed: boolean; error: string; busy: boolean;
+  /** A new chore: every place ticked (one chore each) and the first due day; an edit keeps the single `where`. */
+  places: string[]; first_due: string; reset_days: string; show_before_days: string; snooze_days: string; fixed: boolean; error: string; busy: boolean;
 }
 export interface ReportState { days: 30 | 90 | 365; data: ChoreReport | null; all: HistoryItem[] | null; busy: boolean; err: string }
 /** What the chores screens keep on the panel (one object, replaced as a whole, so Lit sees every change). */
 export interface ChoresUi {
   cat: string; roomCat: string; place: string; snoozed: boolean; next30: boolean; days: 30 | 90 | 365;
   report: ReportState | null; toast: Toast | null; leaving: string[]; snoozeN: string; form: FormDraft | null; busy: boolean;
+  /** Manage chores: rows edited in place (only changed rows), and an import in preview, running or done. */
+  rows: Record<string, RowDraft>; imp: { plan: ImportPlan | null; text: string; busy: boolean } | null;
 }
-export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false });
+export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false, rows: {}, imp: null });
 const ui = (host: FamilyDashPanel, p: Partial<ChoresUi>) => { host.choresUi = { ...host.choresUi, ...p }; };
 
 /** True when the House chores integration is loaded. Everything below is absent when it is not. */
 export const choresOn = (host: FamilyDashPanel): boolean => !!host.hass && choresAvailable(host.hass);
-const stale = (host: FamilyDashPanel) => choresStale(host.choresAt, Date.now(), !host.choresErr);
+const stale = (host: FamilyDashPanel) => choresStale(host.choresAt, Date.now(), !host.choresErr && (!host.hass || socketUp(host.hass)));
 /** A button that writes is off while the snapshot is stale or a write is running. */
 const off = (host: FamilyDashPanel) => stale(host) || host.choresUi.busy;
 /** The adult's name for `by`: only when a grown-up unlocked the kid-safe tablet (else the server uses the login's name). */
@@ -54,14 +57,54 @@ const byName = (host: FamilyDashPanel): string | undefined => (host.adultBy ? ad
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 let staleTimer = 0;
-/** A newer snapshot (never an older one) replaces the last; a timer redraws when this one turns stale. */
-export function applySnap(host: FamilyDashPanel, s: ChoresSnapshot) {
-  if (host.chores && s.rev < host.chores.rev) return;
-  host.chores = s;
+/** Any good answer from the integration (a push, a poll or a write): the time moves on, the error clears, and the stale timer starts again. */
+function fresh(host: FamilyDashPanel) {
+  const was = stale(host);
   host.choresAt = Date.now();
   host.choresErr = '';
   clearTimeout(staleTimer);
   staleTimer = window.setTimeout(() => host.requestUpdate(), STALE_MS + 500);
+  if (was) host.requestUpdate();
+}
+/** A newer snapshot (never an older one) replaces the last. */
+export function applySnap(host: FamilyDashPanel, s: ChoresSnapshot) {
+  if (host.chores && s.rev < host.chores.rev) return;
+  host.chores = s;
+  fresh(host);
+}
+
+let ask: (() => void) | null = null;
+let wasUp = true;
+/** The panel calls this when `hass` changes: a socket that was down and is up again asks for the list at once. */
+export function choresHass(host: FamilyDashPanel) {
+  const up = !host.hass || socketUp(host.hass);
+  if (up && !wasUp) ask?.();
+  wasUp = up;
+}
+
+/**
+ * The live feed plus the poll. "Fresh" means the integration answered lately, not that something changed (it only pushes on a change), so
+ * while the panel is open the list is asked for every 30 s, when the tab shows again and when the socket comes back. A failed ask keeps the
+ * last snapshot and its time. A feed that failed (or dropped) leaves the poll to keep the screens fresh; the next page load subscribes again.
+ * Returns the stop (timers and the feed).
+ */
+export function startChores(host: FamilyDashPanel): () => Promise<void> {
+  let stopped = false, asking = false, off = () => {};
+  const poll = async () => {
+    const h = host.hass;
+    if (stopped || asking || !h || !socketUp(h)) return;
+    asking = true;
+    try {
+      const s = await listChores(h);
+      if (!stopped) { if (pollKind(host.chores, s) === 'apply') applySnap(host, s); else fresh(host); }
+    } catch { /* no answer: keep the last snapshot and its time; after 2 minutes the screens show it as stale (HA4) */ } finally { asking = false; }
+  };
+  const onVis = () => { if (!document.hidden) void poll(); };
+  const timer = window.setInterval(onVis, POLL_MS);
+  document.addEventListener('visibilitychange', onVis);
+  ask = () => void poll();
+  void subscribeChores(host.hass!, (s) => applySnap(host, s), (m) => { host.choresErr = m; void poll(); }).then((o) => { if (stopped) o(); else off = o; });
+  return async () => { stopped = true; clearInterval(timer); clearTimeout(staleTimer); document.removeEventListener('visibilitychange', onVis); off(); ask = null; };
 }
 
 let toastTimer = 0;
@@ -72,7 +115,9 @@ function toast(host: FamilyDashPanel, t: Omit<Toast, 'id'>) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { if (host.choresUi.toast?.id === id) ui(host, { toast: null }); }, 8000);
 }
-const failed = (host: FamilyDashPanel, e: unknown) => toast(host, { text: e instanceof Error ? e.message : "Couldn't reach the chore list. Try again in a moment.", err: true });
+/** An Error from chores-api already has plain words; anything else gets a general line. */
+const why = (e: unknown) => (e instanceof Error ? e.message : 'Try again in a moment.');
+const failed = (host: FamilyDashPanel, e: unknown) => toast(host, { text: why(e), err: true });
 
 // ---------- what the screens know about the house and the chores ----------
 
@@ -339,7 +384,7 @@ async function loadReport(host: FamilyDashPanel, days: 30 | 90 | 365) {
     const data = await loadReportData(host.hass!, days);
     if (host.choresUi.report?.days === days) ui(host, { report: { days, data, all: null, busy: false, err: '' } });
   } catch (e) {
-    if (host.choresUi.report?.days === days) ui(host, { report: { days, data: null, all: null, busy: false, err: e instanceof Error ? e.message : 'Try again in a moment.' } });
+    if (host.choresUi.report?.days === days) ui(host, { report: { days, data: null, all: null, busy: false, err: why(e) } });
   }
 }
 
@@ -358,10 +403,14 @@ async function downloadCsv(host: FamilyDashPanel) {
   const c = ctx(host);
   const items = (await allHistory(host)) ?? host.choresUi.report?.data?.history;
   if (!c || !items) return;
-  const text = historyCsv(items, { category: c.cat, place: (h) => c.name(KINDS(h.where_kind, h.where_id)) });
+  saveFile(historyCsv(items, { category: c.cat, place: (h) => c.name(KINDS(h.where_kind, h.where_id)) }), 'text/csv', 'chore-history.csv');
+}
+
+/** Hands text to the browser as a download (client side only). */
+function saveFile(text: string, type: string, name: string) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  a.download = 'chore-history.csv';
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
@@ -453,6 +502,7 @@ export function openForm(host: FamilyDashPanel, e: Event | undefined, o: { id?: 
   ui(host, { toast: null, form: {
     id: ch?.id, occ: c.snap.open.find((x) => x.chore_id === ch?.id)?.id, name: ch?.name ?? '', description: ch?.description ?? '',
     category_id: ch?.category_id ?? c.snap.categories[0]?.id ?? '', where: ch ? whereValue(ch) : whereOf(o.place),
+    places: ch ? [] : [whereOf(o.place)], first_due: c.snap.today,
     reset_days: String(ch?.reset_days ?? 7), show_before_days: String(ch?.show_before_days ?? 0), snooze_days: String(ch?.snooze_days ?? 1),
     fixed: ch?.fixed_schedule ?? false, error: '', busy: false,
   } });
@@ -462,25 +512,37 @@ export function openForm(host: FamilyDashPanel, e: Event | undefined, o: { id?: 
 export const formTitle = (host: FamilyDashPanel): string => (host.choresUi.form?.id ? `Edit ${host.choresUi.form.name || 'chore'}` : 'Add chore');
 
 const setForm = (host: FamilyDashPanel, p: Partial<FormDraft>) => { if (host.choresUi.form) ui(host, { form: { ...host.choresUi.form, ...p } }); };
-const formInput = (d: FormDraft): Partial<ChoreInput> => ({
-  name: d.name, description: d.description, category_id: d.category_id, ...whereFromValue(d.where), reset_days: Number(d.reset_days),
+const formInput = (d: FormDraft, where: string): Partial<ChoreInput> => ({
+  name: d.name, description: d.description, category_id: d.category_id, ...whereFromValue(where), reset_days: Number(d.reset_days),
   show_before_days: Number(d.show_before_days === '' ? 0 : d.show_before_days), snooze_days: Number(d.snooze_days === '' ? 0 : d.snooze_days), fixed_schedule: d.fixed,
 });
 
 async function saveForm(host: FamilyDashPanel) {
-  const d = host.choresUi.form;
-  if (!d || d.busy) return;
-  const input = formInput(d);
-  const err = !host.canWrite ? 'A grown-up’s PIN is needed to change chores.' : stale(host) ? staleLine(host.choresAt, Date.now()) : formError(input);
+  const d = host.choresUi.form, c = ctx(host);
+  if (!d || !c || d.busy) return;
+  const where = d.id ? [d.where] : d.places;
+  const input = formInput(d, where[0] ?? 'house');
+  const err = !host.canWrite ? 'A grown-up’s PIN is needed to change chores.' : stale(host) ? staleLine(host.choresAt, Date.now())
+    : !where.length ? 'Tick at least one place.' : formError(input) ?? (d.id ? null : firstDueError(d.first_due, c.snap.today));
   if (err) { setForm(host, { error: err }); return; }
   setForm(host, { busy: true, error: '' });
-  try {
-    const r = await saveChore(host.hass!, { ...input, name: d.name.trim() } as ChoreInput, { id: d.id, by: byName(host) });
-    applySnap(host, r.snapshot);
-    const due = r.snapshot.open.find((x) => x.chore_id === r.id)?.due;
-    toast(host, { text: d.id ? `${d.name.trim()} saved. The open one keeps its due date.` : `Added ${d.name.trim()}${due ? `. Due ${dayText(due)}.` : '.'}` });
-    host.closeSheet();
-  } catch (e) { setForm(host, { busy: false, error: e instanceof Error ? e.message : 'Try again in a moment.' }); }
+  const name = d.name.trim(), made: string[] = [];
+  let due: string | undefined;
+  // One independent chore per ticked place, one after another; the first failure stops the rest.
+  for (const w of where) {
+    try {
+      const r = await saveChore(host.hass!, { ...formInput(d, w), name } as ChoreInput, { id: d.id, by: byName(host), ...(d.id ? {} : { first_due: d.first_due }) });
+      applySnap(host, r.snapshot);
+      made.push(w);
+      due = r.snapshot.open.find((x) => x.chore_id === r.id)?.due;
+    } catch (e) {
+      setForm(host, { busy: false, places: (host.choresUi.form?.places ?? d.places).filter((x) => !made.includes(x)),
+        error: `${made.length ? `${plural(made.length, 'place')} done. ` : ''}Couldn't add it to ${c.name(w)}: ${why(e)}` });
+      return;
+    }
+  }
+  toast(host, { text: d.id ? `${name} saved. The open one keeps its due date.` : made.length > 1 ? `${name} added to ${made.length} places.` : `Added ${name}${due ? `. Due ${dayText(due)}.` : '.'}` });
+  host.closeSheet();
 }
 
 async function archive(host: FamilyDashPanel) {
@@ -490,8 +552,13 @@ async function archive(host: FamilyDashPanel) {
     applySnap(host, (await archiveChore(host.hass!, d.id, byName(host))).snapshot);
     toast(host, { text: `${d.name} archived. Its history stays.` });
     host.closeSheet();
-  } catch (e) { setForm(host, { error: e instanceof Error ? e.message : 'Try again in a moment.' }); }
+  } catch (e) { setForm(host, { error: why(e) }); }
 }
+
+/** The Where list with the chore's own place added when it is not in it (a room that is gone, or a catch-all). */
+const whereList = (c: Ctx, sel: string | string[]): Ctx['where'] => [...c.where, ...[sel].flat().filter((v) => v && !c.where.some((o) => o.value === v)).map((v) => ({ value: v, label: c.name(v), indent: false }))];
+/** <option>s for a Where select. */
+const whereOpts = (c: Ctx, sel: string) => whereList(c, sel).map((o) => (o.divider ? html`<option disabled>──────────</option>` : html`<option value=${o.value} ?selected=${o.value === sel}>${o.indent ? '\u00a0\u00a0\u00a0\u00a0' : ''}${o.label}</option>`));
 
 export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
   const c = ctx(host);
@@ -499,30 +566,36 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
   if (!c || !d) return html``;
   const set = (p: Partial<FormDraft>) => setForm(host, { ...p, error: '' });
   const val = (e: Event) => (e.target as HTMLInputElement).value;
-  const opts = c.where.some((o) => o.value === d.where) ? c.where : [...c.where, { value: d.where, label: c.name(d.where), indent: false }];
   const open = c.snap.open.find((x) => x.chore_id === d.id);
+  // A new chore asks Where before Description, so the places are on screen on a short tablet.
+  const desc = html`<label class="fld">Description<textarea class="ch-in" rows="2" maxlength="500" .value=${d.description} @input=${(e: Event) => set({ description: val(e) })}></textarea></label>`;
   const reset = Number(d.reset_days);
   const num = (label: string, key: 'reset_days' | 'show_before_days' | 'snooze_days', min: number) => html`<label class="fld">${label}
     <input class="ch-in" type="number" min=${min} inputmode="numeric" .value=${d[key]} @input=${(e: Event) => set({ [key]: val(e) })}></label>`;
   return html`<form class="addform ch-form" novalidate @submit=${(e: Event) => { e.preventDefault(); void saveForm(host); }}>
       ${staleBanner(host)}
       <label class="fld">Name<input class="ch-in" type="text" maxlength="100" .value=${d.name} @input=${(e: Event) => set({ name: val(e) })}></label>
-      <label class="fld">Description<textarea class="ch-in" rows="2" maxlength="500" .value=${d.description} @input=${(e: Event) => set({ description: val(e) })}></textarea></label>
+      ${d.id ? desc : nothing}
       <div class="ch-two">
         <label class="fld">Category<select class="ch-in" @change=${(e: Event) => set({ category_id: val(e) })}>${c.snap.categories.map((k) => html`<option value=${k.id} ?selected=${k.id === d.category_id}>${k.name}</option>`)}</select></label>
-        <label class="fld">Where<select class="ch-in" @change=${(e: Event) => set({ where: val(e) })}>
-          ${opts.map((o) => (o.divider ? html`<option disabled>──────────</option>` : html`<option value=${o.value} ?selected=${o.value === d.where}>${o.indent ? '\u00a0\u00a0\u00a0\u00a0' : ''}${o.label}</option>`))}</select></label>
+        ${d.id ? html`<label class="fld">Where<select class="ch-in" @change=${(e: Event) => set({ where: val(e) })}>${whereOpts(c, d.where)}</select></label>`
+    : html`<label class="fld">First due on<input class="ch-in" type="date" .value=${d.first_due} @input=${(e: Event) => set({ first_due: val(e) })}></label>`}
       </div>
+      ${d.id ? nothing : html`<fieldset class="ch-places"><legend>Where: tick every place that needs it</legend><div>${whereList(c, d.places).map((o) => (o.divider ? html`<hr>` : html`
+        <label class="fld chk ${o.indent ? 'in' : ''}"><input type="checkbox" .checked=${d.places.includes(o.value)} @change=${(e: Event) => {
+    const on = (e.target as HTMLInputElement).checked;
+    set({ places: whereList(c, d.places).filter((x) => !x.divider && (x.value === o.value ? on : d.places.includes(x.value))).map((x) => x.value) });
+  }}><span>${o.label}${o.value.startsWith('floor:') ? ' · whole floor' : ''}</span></label>`))}</div></fieldset>${desc}`}
       <div class="ch-three">${num('Every (days)', 'reset_days', 1)}${num('Show early (days)', 'show_before_days', 0)}${num('Snooze (days)', 'snooze_days', 0)}</div>
       <label class="fld chk"><input type="checkbox" .checked=${d.fixed} @change=${(e: Event) => set({ fixed: (e.target as HTMLInputElement).checked })}><span>Keep a fixed schedule (next due counts from the old due date)</span></label>
       <p class="muted ch-note">${d.id && open ? `New periods apply from the next one. The open one stays due ${dayText(open.due)}; use Restart schedule to move it.`
-    : Number.isInteger(reset) && reset >= 1 ? `First due ${dayText(addDays(c.snap.today, reset))} (today + every).` : ''}</p>
+    : `${firstDueText(d.first_due, c.snap.today)}${Number.isInteger(reset) && reset >= 1 ? ` Then every ${plural(reset, 'day')}.` : ''}`}</p>
       ${d.id ? html`<div class="ch-two"><button type="button" class="ch-btn" ?disabled=${off(host) || !d.occ} @click=${async () => { if (d.occ && await doAct(host, d.occ, 'restart')) host.closeSheet(); }}>Restart schedule</button>
         <hold-button class="ch-arch" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Archive chore" spoken=${`Archive ${d.name}, hold`} duration="1200"
           ?disabled=${off(host)} @confirm=${() => archive(host)}></hold-button></div>` : nothing}
       <div class="formfoot">
         ${d.error ? html`<p class="ch-err" role="alert">${d.error}</p>` : nothing}
-        <button class="save" type="submit" ?disabled=${d.busy || stale(host)}>${d.busy ? 'Saving…' : d.id ? 'Save changes' : 'Add chore'}</button>
+        <button class="save" type="submit" ?disabled=${d.busy || stale(host)}>${d.busy ? 'Saving…' : d.id ? 'Save changes' : d.places.length > 1 ? `Add to ${d.places.length} places` : 'Add chore'}</button>
       </div></form>`;
 }
 
@@ -558,6 +631,77 @@ async function saveCat(host: FamilyDashPanel, e: Event, id?: string) {
   } catch (x) { failed(host, x); }
 }
 
+// Manage chores: a row's cells are fields for grown-ups; a changed row shows Save and Cancel (the other fields go back unchanged).
+const putRow = (host: FamilyDashPanel, id: string, p: RowDraft | null) => {
+  const rows = { ...host.choresUi.rows };
+  if (p) rows[id] = p; else delete rows[id];
+  ui(host, { rows });
+};
+async function saveRow(host: FamilyDashPanel, ch: Chore) {
+  const d = host.choresUi.rows[ch.id];
+  if (!d || d.busy) return;
+  const input = rowInput(ch, d);
+  const err = !host.canWrite ? 'A grown-up’s PIN is needed to change chores.' : stale(host) ? staleLine(host.choresAt, Date.now()) : formError(input);
+  if (err) { putRow(host, ch.id, { ...d, error: err }); return; }
+  putRow(host, ch.id, { ...d, busy: true, error: '' });
+  try {
+    applySnap(host, (await saveChore(host.hass!, input as ChoreInput, { id: ch.id, by: byName(host) })).snapshot);
+    putRow(host, ch.id, null);
+    toast(host, { text: `${input.name} saved. The open one keeps its due date.` });
+  } catch (e) { if (host.choresUi.rows[ch.id]) putRow(host, ch.id, { ...d, busy: false, error: why(e) }); }
+}
+
+/** One table row of Manage chores. (The sheet only opens for a grown-up, so every cell is a field.) */
+function manageRow(host: FamilyDashPanel, c: Ctx, ch: Chore): TemplateResult {
+  const d = host.choresUi.rows[ch.id], cur = d ?? rowDraft(ch), o = c.snap.open.find((x) => x.chore_id === ch.id), dis = stale(host);
+  const set = (p: Partial<RowDraft>) => { const n = { ...cur, ...p, error: '' }; putRow(host, ch.id, rowChanged(ch, n) ? n : null); };
+  const val = (e: Event) => (e.target as HTMLInputElement).value;
+  const num = (key: 'reset' | 'show' | 'snooze', label: string, min: number) => html`<td><input class="ch-in ch-ri" type="number" min=${min} inputmode="numeric" aria-label=${`${label}, ${ch.name}`}
+    .value=${cur[key]} ?disabled=${dis} @input=${(e: Event) => set({ [key]: val(e) })}></td>`;
+  return html`<tr><th scope="row"><input class="ch-in ch-ri" type="text" maxlength="100" aria-label=${`Name of ${ch.name}`} .value=${cur.name} ?disabled=${dis} @input=${(e: Event) => set({ name: val(e) })}></th>
+      <td><select class="ch-in ch-ri" aria-label=${`Room of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ where: val(e) })}>${whereOpts(c, cur.where)}</select></td>
+      <td><select class="ch-in ch-ri" aria-label=${`Category of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ category_id: val(e) })}>${c.snap.categories.map((k) => html`<option value=${k.id} ?selected=${k.id === cur.category_id}>${k.name}</option>`)}</select></td>
+      ${num('reset', 'Every (days)', 1)}${num('show', 'Show early (days)', 0)}${num('snooze', 'Snooze (days)', 0)}<td class="num">${o ? dayText(o.due) : '—'}</td>
+      <td><div class="ch-end"><button class="ch-btn" aria-label=${`Edit ${ch.name}`} ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, { id: ch.id })}>Edit</button>${d ? html`
+        <button class="ch-btn ch-go" aria-label=${`Save ${ch.name}`} ?disabled=${off(host)} @click=${() => saveRow(host, ch)}>Save</button>
+        <button class="ch-btn" aria-label=${`Cancel changes to ${ch.name}`} ?disabled=${d.busy} @click=${() => putRow(host, ch.id, null)}>Cancel</button>` : nothing}</div></td></tr>
+    ${d?.error ? html`<tr class="ch-rowerr"><td colspan="8"><p class="ch-err" role="alert">${d.error}</p></td></tr>` : nothing}`;
+}
+
+// Export and import: client side only, no new server command. The file is untrusted (parseImport), names are only ever drawn as text.
+function exportChores(host: FamilyDashPanel) {
+  const c = ctx(host);
+  if (c) saveFile(JSON.stringify(buildExport(c.snap, c.name), null, 2), 'application/json', exportFileName(c.snap.today));
+}
+const impUi = (host: FamilyDashPanel, imp: ChoresUi['imp']) => ui(host, { imp });
+
+async function readImport(host: FamilyDashPanel, f: File | undefined) {
+  const c = ctx(host);
+  if (!f || !c) return;
+  // Over the limit is refused before the file is read at all.
+  const r = parseImport(f.size > IMPORT_MAX_BYTES ? ' '.repeat(IMPORT_MAX_BYTES + 1) : await f.text().catch(() => ''), c.snap.today);
+  const places = [{ value: 'house', name: 'Whole house' }, ...c.fl.map((x) => ({ value: `floor:${x.id}`, name: x.name })), ...c.all.map((x) => ({ value: `area:${x.id}`, name: x.name }))];
+  const plan = 'file' in r ? planImport(r.file, c.snap, places) : null;
+  impUi(host, { plan, text: plan ? previewText(plan) : 'error' in r ? r.error : '', busy: false });
+}
+
+/** Writes the plan with chore/save and category/save, one by one, with progress; the first failure stops it and says where. */
+async function runImport(host: FamilyDashPanel) {
+  const imp = host.choresUi.imp, plan = imp?.plan;
+  if (!plan || imp.busy || !host.canWrite || stale(host)) return;
+  const h = host.hass!, ids = new Map((host.chores?.categories ?? []).map((k) => [k.name.trim().toLowerCase(), k.id]));
+  const say = (text: string, end = false) => impUi(host, { plan: end ? null : plan, text, busy: !end });
+  let n = 0, last = '';
+  try {
+    for (const k of plan.make) { say(`Adding ${++n} of ${plan.make.length + plan.add.length}…`); last = k.name; const r = await saveCategory(h, k); applySnap(host, r.snapshot); ids.set(k.name.trim().toLowerCase(), r.id); }
+    for (const a of plan.add) {
+      say(`Adding ${++n} of ${plan.make.length + plan.add.length}…`); last = a.label;
+      applySnap(host, (await saveChore(h, { ...a.input, category_id: ids.get(a.category.trim().toLowerCase()) ?? '' }, { by: byName(host), first_due: a.first_due })).snapshot);
+    }
+  } catch (e) { say(`Stopped at ${last} (${n - 1} of ${plan.make.length + plan.add.length} done): ${why(e)}`, true); return; }
+  say(`Added ${plural(plan.add.length, 'chore')}.${leftOutText(plan) ? ` Left out: ${leftOutText(plan)}.` : ''}`, true);
+}
+
 export function sheetManage(host: FamilyDashPanel): TemplateResult {
   const c = ctx(host);
   if (!c) return html`<p class="muted">${host.choresErr || 'Loading chores…'}</p>`;
@@ -569,22 +713,25 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
     return i < 0 ? 998 : i;
   };
   const chores = [...c.snap.chores].sort((a, b) => floorRank(a) - floorRank(b) || a.name.localeCompare(b.name));
-  const placeOfChore = (ch: Chore) => c.name(KINDS(ch.where_kind, ch.where_id));
   const edit = host.settingsMode === 'house';
   const admin = !!h.user?.is_admin;
-  const sum = c.snap.settings.summary_enabled;
+  const sum = c.snap.settings.summary_enabled, imp = host.choresUi.imp;
   const catRow = (id: string | undefined, name: string, ic: string) => html`<div class="ch-catrow">${id ? icon(categoryIcon(ic), 'i ch-ci') : nothing}
     <input class="ch-in" type="text" maxlength="40" .value=${name} aria-label=${id ? `Name of ${name}` : 'New category name'} placeholder=${id ? '' : 'New category'}>
     <select class="ch-in" aria-label="Icon">${ICON_KEYS.map((k) => html`<option value=${k} ?selected=${k === ic}>${ICON_WORD[k]}</option>`)}</select>
     <button class="ch-btn" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, id)}>${id ? 'Save' : 'Add category'}</button></div>`;
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
-        <button class="addbtn" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, {})}>${icon(mdiPlus)}Add chore</button></div>
-      <div class="ch-scroll"><table class="ch-table wide"><thead><tr><th scope="col">Chore</th><th scope="col">Room</th><th scope="col">Category</th><th scope="col">Every</th><th scope="col">Show early</th><th scope="col">Snooze</th><th scope="col">Next due</th><th scope="col"><span class="ch-vh">Edit</span></th></tr></thead>
-        <tbody>${chores.map((ch) => { const o = c.snap.open.find((x) => x.chore_id === ch.id); return html`<tr><th scope="row">${ch.name}</th><td>${placeOfChore(ch)}</td>
-          <td><span class="ch-cn">${icon(categoryIcon(c.snap.categories.find((k) => k.id === ch.category_id)?.icon), 'i ch-ci')}${c.cat(ch.category_id)}</span></td>
-          <td>${everyText(ch.reset_days).replace('every ', '')}</td><td>${plural(ch.show_before_days, 'day')}</td><td>${plural(ch.snooze_days, 'day')}</td><td class="num">${o ? dayText(o.due) : '—'}</td>
-          <td><button class="ch-btn" aria-label=${`Edit ${ch.name}`} ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, { id: ch.id })}>Edit</button></td></tr>`; })}</tbody></table></div>
+        <div class="ch-hb"><button class="ch-btn" @click=${() => exportChores(host)}>Export chores</button>
+          <label class="ch-btn ch-file">Import chores<input class="ch-vh" type="file" accept=".json,application/json" aria-label="Import chores" ?disabled=${off(host)}
+            @change=${(e: Event) => { const i = e.target as HTMLInputElement; void readImport(host, i.files?.[0]); i.value = ''; }}></label>
+          <button class="addbtn" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, {})}>${icon(mdiPlus)}Add chore</button></div></div>
+      ${imp ? html`<div class="ch-imp" role="status"><p>${imp.text}</p>
+        ${imp.plan?.bad.length ? html`<ul class="muted">${imp.plan.bad.slice(0, 5).map((m) => html`<li>${m}</li>`)}</ul>` : nothing}
+        <div class="ch-foot">${imp.plan?.add.length ? html`<button class="ch-btn ch-go" ?disabled=${off(host)} @click=${() => runImport(host)}>Import ${plural(imp.plan.add.length, 'chore')}</button>` : nothing}
+          <button class="ch-btn" ?disabled=${imp.busy} @click=${() => impUi(host, null)}>${imp.plan ? 'Cancel' : 'Close'}</button></div></div>` : nothing}
+      <div class="ch-scroll"><table class="ch-table wide"><thead><tr><th scope="col">Chore</th><th scope="col">Room</th><th scope="col">Category</th><th scope="col">Every (days)</th><th scope="col">Show early (days)</th><th scope="col">Snooze (days)</th><th scope="col">Next due</th><th scope="col"><span class="ch-vh">Edit, Save, Cancel</span></th></tr></thead>
+        <tbody>${chores.map((ch) => manageRow(host, c, ch))}</tbody></table></div>
       <h3 class="sh">Categories</h3>
       ${c.snap.categories.map((k) => catRow(k.id, k.name, k.icon))}${catRow(undefined, '', 'broom')}
       <h3 class="sh">Settings</h3>

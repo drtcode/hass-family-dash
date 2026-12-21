@@ -29,6 +29,12 @@
 //     allChoresGroups(vms, filter) the All chores groups, with titles
 //   Forms, report
 //     formError(input)             plain-words check of the 4.5 limits    ICON_KEYS   the category icon keys
+//     firstDueError(value, today)  the "First due on" date check (v0.31.1)  firstDueText(value, today)  the words under the date
+//     rowDraft(chore) / rowChanged(chore, draft) / rowInput(chore, draft)   a Manage chores row edited in place
+//   Fresh, export, import (v0.31.1)
+//     pollKind(held, got)          what a polled answer does: 'apply' | 'touch'     POLL_MS   the 30 s poll
+//     buildExport(snap, nameOf)    the export file       exportFileName(today)    parseImport(text, today)   untrusted JSON -> rows
+//     planImport(file, snap, places)  what an import would write      previewText(plan)   "12 chores: 9 new, 3 already there"
 //     band(ok, total)              'hi' | 'mid' | 'lo' | 'none'           completion(report)   done / (done + skipped + overdue in period)
 //     historyOutcome(item)         text and tone for a history row       historyCsv(items, names)   the Download CSV text
 
@@ -53,6 +59,8 @@ export const OTHER_PLACE = 'other';
 export const UNDO_MS = 120_000;
 /** The dash treats a snapshot older than this as stale (HA4). */
 export const STALE_MS = 120_000;
+/** While the panel is open the dash asks the integration for the list this often: "fresh" means it answered, not that something changed. */
+export const POLL_MS = 30_000;
 
 // ---------- dates and words ----------
 
@@ -379,3 +387,127 @@ export function historyCsv(items: HistoryItem[], names: { category: (id: string)
   ])];
   return rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 }
+
+// ---------- v0.31.1: polling, first due date, inline rows ----------
+
+/** A polled answer with a newer snapshot is applied; the same one (or an older one that lost a race with a push) only refreshes the time. */
+export const pollKind = (held: Pick<ChoresSnapshot, 'rev' | 'today'> | null, got: Pick<ChoresSnapshot, 'rev' | 'today'>): 'apply' | 'touch' =>
+  !held || got.rev > held.rev || (got.rev === held.rev && got.today !== held.today) ? 'apply' : 'touch';
+
+const isDay = (k: unknown): k is string => {
+  if (typeof k !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(k)) return false;
+  const [y, m, d] = k.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+};
+/** The "First due on" check, in plain words (null when fine). A past day is allowed: the chore starts overdue. The server allows 3650 days either side. */
+export const firstDueError = (v: unknown, today: string): string | null =>
+  !isDay(v) ? 'Pick the day it is first due.' : Math.abs(daysBetween(today, v)) > 3650 ? 'First due: pick a day within 10 years of today.' : null;
+/** The words under the date: "First due Fri, Dec 25 (today)", "(3 days ago)", "(in 5 days)". Empty while the date isn't one. */
+export function firstDueText(v: string, today: string): string {
+  const n = isDay(v) ? daysBetween(today, v) : NaN;
+  return isNaN(n) ? '' : `First due ${dayText(v)} (${n === 0 ? 'today' : n < 0 ? `${plural(-n, 'day')} ago` : `in ${plural(n, 'day')}`}).`;
+}
+
+/** What a Manage chores row can change in place; strings, as typed. */
+export interface RowDraft { name: string; category_id: string; where: string; reset: string; show: string; snooze: string; error: string; busy: boolean }
+export const rowDraft = (c: Chore): RowDraft => ({ name: c.name, category_id: c.category_id, where: whereValue(c), reset: String(c.reset_days), show: String(c.show_before_days), snooze: String(c.snooze_days), error: '', busy: false });
+/** True when the draft differs from the chore (then the row shows Save and Cancel). */
+export const rowChanged = (c: Chore, d: RowDraft): boolean => (['name', 'category_id', 'where', 'reset', 'show', 'snooze'] as const).some((k) => d[k] !== rowDraft(c)[k]);
+/** The chore/save input for a row: the edited cells, everything else as the chore has it. */
+export const rowInput = (c: Chore, d: RowDraft): Partial<ChoreInput> => ({
+  name: d.name.trim(), description: c.description, category_id: d.category_id, ...whereFromValue(d.where), reset_days: Number(d.reset),
+  show_before_days: Number(d.show || 0), snooze_days: Number(d.snooze || 0), fixed_schedule: c.fixed_schedule,
+});
+
+// ---------- v0.31.1: export and import (client side; the file is untrusted) ----------
+
+export const IMPORT_MAX_BYTES = 200 * 1024;
+const IMPORT_MAX_CHORES = 500;
+export interface ExportChore {
+  name: string; description: string; category: string; where_kind: WhereKind; where_name: string; where_id: string | null;
+  reset_days: number; show_before_days: number; snooze_days: number; fixed_schedule: boolean; next_due: string | null;
+}
+export interface ExportFile { format: 'house-chores'; version: 1; categories: Array<{ name: string; icon: string }>; chores: ExportChore[] }
+/** The download's name: house-chores-2026-12-11.json. */
+export const exportFileName = (today: string): string => `house-chores-${today}.json`;
+
+/** The export: categories and active chores, places by id and by name (the dash's room or floor name), the open due date. No history. */
+export function buildExport(s: ChoresSnapshot, nameOf: (where: string) => string): ExportFile {
+  const cats = [...s.categories].sort((a, b) => a.sort - b.sort);
+  return {
+    format: 'house-chores', version: 1, categories: cats.map((c) => ({ name: c.name, icon: c.icon })),
+    chores: s.chores.map((c) => ({
+      name: c.name, description: c.description, category: cats.find((k) => k.id === c.category_id)?.name ?? '', where_kind: c.where_kind, where_name: nameOf(whereValue(c)),
+      where_id: c.where_id, reset_days: c.reset_days, show_before_days: c.show_before_days, snooze_days: c.snooze_days, fixed_schedule: c.fixed_schedule,
+      next_due: s.open.find((o) => o.chore_id === c.id)?.due ?? null,
+    })),
+  };
+}
+
+export interface ParsedImport { categories: Array<{ name: string; icon: string }>; rows: ExportChore[]; bad: string[] }
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const NOT_FILE = 'That is not a chores file this dash can read.';
+
+/**
+ * Reads an export file's text without trusting it: JSON.parse inside try, every field type-checked, the form's limits applied.
+ * A row that fails goes to `bad` (with its number); the rest still import.
+ */
+export function parseImport(text: string, today: string): { error: string } | { file: ParsedImport } {
+  if (text.length > IMPORT_MAX_BYTES) return { error: 'That file is too big: 200 KB and 500 chores at most.' };
+  let j: unknown;
+  try { j = JSON.parse(text); } catch { return { error: NOT_FILE }; }
+  if (!isObj(j) || j.format !== 'house-chores' || j.version !== 1 || !Array.isArray(j.chores)) return { error: NOT_FILE };
+  if (j.chores.length > IMPORT_MAX_CHORES) return { error: 'That file is too big: 200 KB and 500 chores at most.' };
+  const categories = (Array.isArray(j.categories) ? j.categories : []).slice(0, 20).filter((c): c is Record<string, unknown> => isObj(c) && typeof c.name === 'string')
+    .map((c) => ({ name: (c.name as string).trim(), icon: (ICON_KEYS as readonly unknown[]).includes(c.icon) ? (c.icon as string) : 'other' }));
+  const rows: ExportChore[] = [], bad: string[] = [];
+  const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
+  j.chores.forEach((r, i) => {
+    const e = isObj(r) ? r : {};
+    // Defaults first, then one check of the types and one of the form's limits.
+    const x = { name: e.name, description: e.description ?? '', category: e.category, where_kind: e.where_kind, where_name: e.where_name ?? '', where_id: e.where_kind === 'house' ? null : e.where_id,
+      reset_days: e.reset_days, show_before_days: e.show_before_days ?? 0, snooze_days: e.snooze_days ?? 0, fixed_schedule: !!e.fixed_schedule, next_due: e.next_due ?? null } as ExportChore;
+    const fine = str(x.name, 100) && str(x.category, 40) && str(x.description, 500) && str(x.where_name, 100) && (x.where_kind === 'house' || ((x.where_kind === 'area' || x.where_kind === 'floor') && str(x.where_id, 200)))
+      && [x.reset_days, x.show_before_days, x.snooze_days].every(Number.isInteger) && typeof (e.fixed_schedule ?? false) === 'boolean' && !(x.next_due && firstDueError(x.next_due, today));
+    const err = fine ? !x.category.trim() ? 'needs a category.' : formError({ ...x, category_id: 'x', where_kind: 'house', where_id: null }) : 'is not a chore the dash can read.';
+    if (err) bad.push(`Row ${i + 1}: ${err}`);
+    else rows.push({ ...x, name: x.name.trim(), category: x.category.trim(), where_name: x.where_name.trim() });
+  });
+  return { file: { categories, rows, bad } };
+}
+
+export interface ImportAdd { label: string; category: string; input: Omit<ChoreInput, 'category_id'>; first_due?: string }
+export interface ImportPlan { make: Array<{ name: string; icon: string }>; add: ImportAdd[]; same: number; noPlace: string[]; noCat: string[]; bad: string[]; total: number }
+const norm = (s: string) => s.trim().toLowerCase();
+
+/**
+ * What an import would write. "Already there" = same name and same place. A place matches by id when it exists, else by its name (one match
+ * of the same kind), else the chore "needs a place". Categories match by name; new ones are made up to the limit of 20.
+ * `places` are `{ value: 'house' | 'floor:<id>' | 'area:<id>', name }`.
+ */
+export function planImport(f: ParsedImport, s: ChoresSnapshot, places: Array<{ value: string; name: string }>): ImportPlan {
+  const have = new Set(s.chores.map((c) => `${norm(c.name)}|${whereValue(c)}`)), cats = new Set(s.categories.map((c) => norm(c.name)));
+  const out: ImportPlan = { make: [], add: [], same: 0, noPlace: [], noCat: [], bad: f.bad, total: f.rows.length + f.bad.length };
+  for (const r of f.rows) {
+    const named = places.filter((p) => p.value.startsWith(`${r.where_kind}:`) && !!r.where_name && norm(p.name) === norm(r.where_name));
+    const where = r.where_kind === 'house' ? 'house' : places.find((p) => p.value === `${r.where_kind}:${r.where_id}`)?.value ?? (named.length === 1 ? named[0].value : '');
+    if (!where) { out.noPlace.push(r.name); continue; }
+    const key = `${norm(r.name)}|${where}`;
+    if (have.has(key)) { out.same++; continue; }
+    if (!cats.has(norm(r.category))) {
+      if (cats.size >= 20) { out.noCat.push(r.name); continue; }
+      cats.add(norm(r.category));
+      out.make.push({ name: r.category, icon: f.categories.find((c) => norm(c.name) === norm(r.category))?.icon ?? 'other' });
+    }
+    have.add(key); // the file's own repeats count as already there
+    out.add.push({ label: r.name, category: r.category, input: { name: r.name, description: r.description, ...whereFromValue(where), reset_days: r.reset_days,
+      show_before_days: r.show_before_days, snooze_days: r.snooze_days, fixed_schedule: r.fixed_schedule }, ...(r.next_due ? { first_due: r.next_due } : {}) });
+  }
+  return out;
+}
+
+/** What an import leaves out, as words: "3 already there, 2 need a place". */
+export const leftOutText = (p: ImportPlan): string => ([[p.same, 'already there'], [p.noPlace.length, 'need a place'], [p.noCat.length, 'need a category (20 is the most)'], [p.bad.length, "can't be read"]] as const)
+  .filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(', ');
+/** The preview line: "12 chores: 9 new, 3 already there", then what else can't come in. */
+export const previewText = (p: ImportPlan): string => `${plural(p.total, 'chore')}: ${p.add.length} new, ${p.same} already there${p.noPlace.length + p.noCat.length + p.bad.length ? `, ${leftOutText({ ...p, same: 0 })}` : ''}`;
