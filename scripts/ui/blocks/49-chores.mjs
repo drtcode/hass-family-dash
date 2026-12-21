@@ -78,8 +78,8 @@ export default async function () {
     check('Snooze: Undo brings it back', (await m.locator('.ch-row.dim', { hasText: 'Vacuum' }).count()) === 0);
     // The form: validate, save, category fallback
     await press(page, m.getByRole('button', { name: 'Add a chore here' }));
-    check('Form: Add opens with this room ticked in the Where list, and First due on set to today', (await head(m)) === 'Add chore' && (await m.locator('.ch-places input:checked').count()) === 1
-      && /lounge/i.test(await m.locator('.ch-places input:checked + span').textContent()) && (await m.locator('input[type=date]').inputValue()) === '2026-12-11');
+    check('Form: Add opens with this room ticked in the Where list, and First due on empty (optional)', (await head(m)) === 'Add chore' && (await m.locator('.ch-places input:checked').count()) === 1
+      && /lounge/i.test(await m.locator('.ch-places input:checked + span').textContent()) && (await m.locator('input[type=date]').inputValue()) === '');
     await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
     check('Form: an empty name is refused in plain words', /Give the chore a name/.test(await m.textContent()));
     await m.locator('input[type=text]').fill('Wipe the skirting');
@@ -87,7 +87,7 @@ export default async function () {
     await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
     check('Form: Every 0 is refused', /Every/.test(await m.locator('.ch-err').textContent()));
     await m.locator('input[type=number]').first().fill('7'); await settled(page);
-    check('Form: the hint says when it is first due, and what comes after', /First due Fri, Dec 11 \(today\)\. Then every 7 days\./.test(await m.textContent()));
+    check('Form: the hint says when it is first due, and what comes after', /Leave the date empty: first due Fri, Dec 18 \(today \+ every 7 days\)\./.test(await m.textContent()));
     await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
     await until(async () => /Added Wipe the skirting/.test(await toastText(p)));
     check('Form: Save adds it, shows the due day and returns to the room sheet', /Added Wipe the skirting\. Due \w+, \w+ \d+\./.test(await toastText(p)) && (await m.getByRole('tab', { name: /^Chores/ }).count()) === 1 && (await m.locator('.ch-row', { hasText: 'Wipe the skirting' }).count()) === 1);
@@ -303,7 +303,7 @@ export default async function () {
     await toAdd();
     const list = await m.locator('.ch-places label').allTextContents();
     check('Add: Where is a list of tick boxes: Whole house, floors, rooms (with the floors marked)', list[0] === 'Whole house' && list.some((t) => /Ground floor · whole floor/.test(t)) && list.some((t) => t.trim() === 'Kitchen'));
-    check('Add: from Manage, Whole house is ticked and First due on is today', (await m.locator('.ch-places input:checked').count()) === 1 && (await pick('Whole house').isChecked()) && (await m.locator('input[type=date]').inputValue()) === '2026-12-11');
+    check('Add: from Manage, Whole house is ticked and First due on is empty', (await m.locator('.ch-places input:checked').count()) === 1 && (await pick('Whole house').isChecked()) && (await m.locator('input[type=date]').inputValue()) === '');
     await m.locator('input[type=text]').fill('Sample sweep');
     await pick('Whole house').uncheck(); await settled(page);
     await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));

@@ -401,7 +401,7 @@ const isDay = (k: unknown): k is string => {
 };
 /** The "First due on" check, in plain words (null when fine). A past day is allowed: the chore starts overdue. The server allows 3650 days either side. */
 export const firstDueError = (v: unknown, today: string): string | null =>
-  !isDay(v) ? 'Pick the day it is first due.' : Math.abs(daysBetween(today, v)) > 3650 ? 'First due: pick a day within 10 years of today.' : null;
+  v === '' ? null : !isDay(v) ? 'Pick the day it is first due.' : Math.abs(daysBetween(today, v)) > 3650 ? 'First due: pick a day within 10 years of today.' : null;
 /** The words under the date: "First due Fri, Dec 25 (today)", "(3 days ago)", "(in 5 days)". Empty while the date isn't one. */
 export function firstDueText(v: string, today: string): string {
   const n = isDay(v) ? daysBetween(today, v) : NaN;

@@ -627,7 +627,8 @@ test('firstDueError: a day within 3650 days either side; past is fine; anything 
   assert.equal(firstDueError('2036-01-03', TODAY), null); // 3650 days
   assert.match(firstDueError('2036-01-04', TODAY)!, /within 10 years/);
   assert.match(firstDueError('2016-01-05', TODAY)!, /within 10 years/);
-  for (const bad of ['', '2026-1-5', '2026-02-30', 'tomorrow', '2026-13-01', null, undefined, 20260105]) assert.match(firstDueError(bad, TODAY)!, /Pick the day/, String(bad));
+  assert.equal(firstDueError('', TODAY), null); // empty: the server starts it at today + every
+  for (const bad of ['2026-1-5', '2026-02-30', 'tomorrow', '2026-13-01', null, undefined, 20260105]) assert.match(firstDueError(bad, TODAY)!, /Pick the day/, String(bad));
 });
 
 test('firstDueText names the day and how far away it is', () => {

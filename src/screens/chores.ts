@@ -10,6 +10,7 @@ import {
   mdiMinus, mdiMinusCircleOutline, mdiPencilOutline, mdiPlus,
 } from '@mdi/js';
 import { config } from '../config';
+import { addDays } from '../time';
 import { house, sentence, type Floor } from '../discover';
 import { categoryIcon } from '../icons';
 import { adults, choresAlert, type AlertVM } from '../model';
@@ -502,7 +503,7 @@ export function openForm(host: FamilyDashPanel, e: Event | undefined, o: { id?: 
   ui(host, { toast: null, form: {
     id: ch?.id, occ: c.snap.open.find((x) => x.chore_id === ch?.id)?.id, name: ch?.name ?? '', description: ch?.description ?? '',
     category_id: ch?.category_id ?? c.snap.categories[0]?.id ?? '', where: ch ? whereValue(ch) : whereOf(o.place),
-    places: ch ? [] : [whereOf(o.place)], first_due: c.snap.today,
+    places: ch ? [] : [whereOf(o.place)], first_due: '',
     reset_days: String(ch?.reset_days ?? 7), show_before_days: String(ch?.show_before_days ?? 0), snooze_days: String(ch?.snooze_days ?? 1),
     fixed: ch?.fixed_schedule ?? false, error: '', busy: false,
   } });
@@ -531,7 +532,7 @@ async function saveForm(host: FamilyDashPanel) {
   // One independent chore per ticked place, one after another; the first failure stops the rest.
   for (const w of where) {
     try {
-      const r = await saveChore(host.hass!, { ...formInput(d, w), name } as ChoreInput, { id: d.id, by: byName(host), ...(d.id ? {} : { first_due: d.first_due }) });
+      const r = await saveChore(host.hass!, { ...formInput(d, w), name } as ChoreInput, { id: d.id, by: byName(host), ...(d.id || !d.first_due ? {} : { first_due: d.first_due }) });
       applySnap(host, r.snapshot);
       made.push(w);
       due = r.snapshot.open.find((x) => x.chore_id === r.id)?.due;
@@ -579,7 +580,7 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
       <div class="ch-two">
         <label class="fld">Category<select class="ch-in" @change=${(e: Event) => set({ category_id: val(e) })}>${c.snap.categories.map((k) => html`<option value=${k.id} ?selected=${k.id === d.category_id}>${k.name}</option>`)}</select></label>
         ${d.id ? html`<label class="fld">Where<select class="ch-in" @change=${(e: Event) => set({ where: val(e) })}>${whereOpts(c, d.where)}</select></label>`
-    : html`<label class="fld">First due on<input class="ch-in" type="date" .value=${d.first_due} @input=${(e: Event) => set({ first_due: val(e) })}></label>`}
+    : html`<label class="fld">First due on (optional)<input class="ch-in" type="date" .value=${d.first_due} @input=${(e: Event) => set({ first_due: val(e) })}></label>`}
       </div>
       ${d.id ? nothing : html`<fieldset class="ch-places"><legend>Where: tick every place that needs it</legend><div>${whereList(c, d.places).map((o) => (o.divider ? html`<hr>` : html`
         <label class="fld chk ${o.indent ? 'in' : ''}"><input type="checkbox" .checked=${d.places.includes(o.value)} @change=${(e: Event) => {
@@ -589,7 +590,8 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
       <div class="ch-three">${num('Every (days)', 'reset_days', 1)}${num('Show early (days)', 'show_before_days', 0)}${num('Snooze (days)', 'snooze_days', 0)}</div>
       <label class="fld chk"><input type="checkbox" .checked=${d.fixed} @change=${(e: Event) => set({ fixed: (e.target as HTMLInputElement).checked })}><span>Keep a fixed schedule (next due counts from the old due date)</span></label>
       <p class="muted ch-note">${d.id && open ? `New periods apply from the next one. The open one stays due ${dayText(open.due)}; use Restart schedule to move it.`
-    : `${firstDueText(d.first_due, c.snap.today)}${Number.isInteger(reset) && reset >= 1 ? ` Then every ${plural(reset, 'day')}.` : ''}`}</p>
+    : d.first_due ? `${firstDueText(d.first_due, c.snap.today)}${Number.isInteger(reset) && reset >= 1 ? ` Then every ${plural(reset, 'day')}.` : ''}`
+      : Number.isInteger(reset) && reset >= 1 ? `Leave the date empty: first due ${dayText(addDays(c.snap.today, reset))} (today + every ${plural(reset, 'day')}).` : ''}</p>
       ${d.id ? html`<div class="ch-two"><button type="button" class="ch-btn" ?disabled=${off(host) || !d.occ} @click=${async () => { if (d.occ && await doAct(host, d.occ, 'restart')) host.closeSheet(); }}>Restart schedule</button>
         <hold-button class="ch-arch" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Archive chore" spoken=${`Archive ${d.name}, hold`} duration="1200"
           ?disabled=${off(host)} @confirm=${() => archive(host)}></hold-button></div>` : nothing}

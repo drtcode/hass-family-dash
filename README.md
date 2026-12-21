@@ -144,11 +144,20 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   Coming up, with filters. The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
   room by category grid, who did what, and the history (**Download CSV**).
 - **Manage chores** (grown-ups): add, edit and archive chores, categories, where whole-house chores show, and the daily summary.
-  A chore for the whole house or a whole floor gets a card of its own when no room takes it.
+  A chore for the whole house or a whole floor gets a card of its own when no room takes it. Name, category, place, every, show
+  early and snooze edit in the table itself: change a cell, then **Save** (or **Cancel**) at the end of that row.
+- **Adding a chore:** **First due on** is optional. Leave it empty and the chore is first due today plus its "every"; pick a day
+  (a past one starts overdue, and ticking it done starts the cycle from today) up to 10 years either side. Tick **several places**
+  and the dash makes one independent chore for each (they don't stay linked; edit each on its own).
+- **Export and import** (Manage chores): **Export chores** downloads `house-chores-<date>.json` (chores and categories, no
+  history); **Import chores** reads such a file, shows "12 chores: 9 new, 3 already there" first, then adds the new ones (same
+  name in the same place counts as already there; a place is matched by id, then by name). It is for moving or seeding a list,
+  not a backup: the database `/config/house_chores.db` is in HA's own backups. Limits: 200 KB and 500 chores.
 - **Now** shows a chip when something is overdue or due today.
 - **The wall tablet** is view only until a grown-up's PIN: no tick, no editing.
-- **Offline:** if Home Assistant or the integration can't be reached, the chores keep their last view with its age and the
-  ticks are off.
+- **Offline:** the dash asks the integration for the list every 30 seconds. If Home Assistant or the integration doesn't answer
+  for 2 minutes (or the connection is down), the chores keep their last view with its age and the ticks are off. A quiet house
+  is not offline.
 - **Setting:** `choresHouseArea`, **Whole-house chores show in** (All chores → Manage chores; see Settings below).
 - **Harness:** `?chores=` (see Development).
 
