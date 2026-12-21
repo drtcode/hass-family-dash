@@ -88,6 +88,10 @@ export function renderChip(host: FamilyDashPanel, a: AlertVM): TemplateResult {
     return html`<button class="chip ${a.level} more" @click=${(e: Event) => host.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
   }
+  if (a.id === 'chores') { // House chores (v0.31.0): a tap opens Rooms > All chores
+    return html`<button class="chip ${a.level} more" @click=${() => host.openChores()}>
+        ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
+  }
   if (a.appliance && !a.action) {
     return html`<button class="chip ${a.level} more" @click=${(e: Event) => host.openSheet({ kind: 'appliance', id: a.appliance! }, e)}>
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;

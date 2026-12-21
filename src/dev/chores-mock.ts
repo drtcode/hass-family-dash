@@ -56,7 +56,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
   const todayKey = dayKey(now, tz);
   const areaList = Object.values(areas);
   const floorList = Object.values(floors).sort((a, b) => (a.level ?? 0) - (b.level ?? 0));
-  let seq = 1;
+  let seq = 1000; // new ids start above the seeded chore_N and occ_N, so an added chore never shares an id with a sample one
   const id = (p: string) => `${p}_${(seq++).toString(36)}`;
 
   const categories: ChoreCategory[] = [
