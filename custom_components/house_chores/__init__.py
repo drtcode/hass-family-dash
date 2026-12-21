@@ -35,7 +35,7 @@ from .const import (
     PUSH_DEBOUNCE,
     REPORT_DAYS,
 )
-from .logic import clean_by, validate_category, validate_input, validate_snooze_days, validate_time
+from .logic import clean_by, validate_category, validate_first_due, validate_input, validate_snooze_days, validate_time
 from .report import build_report, classify, period_start, summary_message
 from .store import ChoreStore, StoreError
 
@@ -192,8 +192,15 @@ class ChoresRuntime:
             fields = validate_input(raw, areas, floors)
         except ValueError as err:
             raise invalid(err) from None
+        today = self.today()
+        first_due = None
+        if chore_id is None:  # only a new chore takes a first due date; an edit ignores it
+            try:
+                first_due = validate_first_due(raw.get("first_due"), today)
+            except ValueError as err:
+                raise invalid(err) from None
         saved = await self._run(
-            self.store.save_chore, fields, chore_id, self.today(), dt_util.utcnow(), by, user_id)
+            self.store.save_chore, fields, chore_id, today, dt_util.utcnow(), by, user_id, first_due)
         await self._changed()
         return saved
 

@@ -304,3 +304,12 @@ def test_sql_is_parameterised(store):
     cid = add(store, name="Robert'); DROP TABLE chores;--")
     assert next(c for c in store.snapshot(TODAY)["chores"] if c["id"] == cid)["name"].startswith("Robert'")
     assert rows(store, "SELECT COUNT(*) AS n FROM chores") == [{"n": 1}]
+
+
+def test_new_chore_with_first_due_opens_there_and_edit_keeps_it(store):
+    first = date(2025, 12, 1)
+    cid = store.save_chore(FIELDS, None, TODAY, NOW, None, None, first)
+    assert open_of(store, cid)["due"] == first.isoformat()
+    # an edit never moves the open date, and a first_due passed with it is ignored
+    store.save_chore({**FIELDS, "name": "Renamed"}, cid, TODAY, NOW, None, None, date(2030, 1, 1))
+    assert open_of(store, cid)["due"] == first.isoformat()

@@ -14,6 +14,11 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
+try:
+    import probatio as vol
+except ImportError:
+    import voluptuous as vol
+
 from custom_components.house_chores.const import DOMAIN, EVENT_UPDATED
 
 TZ = "America/Vancouver"
@@ -124,6 +129,63 @@ async def test_chore_save_edit_and_validation(hass, setup, hass_ws_client):
     assert ok["success"]
     res = await call(client, "chore/save", chore_id="missing", **chore_payload(setup))
     assert res["error"]["code"] == "not_found"
+
+
+async def test_first_due_on_a_new_chore_by_websocket(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)  # today is Mon 2026-01-05
+    expect = {"2025-10-02": "2025-10-02", "2026-01-05": "2026-01-05", "2026-07-04": "2026-07-04"}
+    for given, due in expect.items():
+        cid, snap = await add_chore(client, setup, name=f"Filter {given}", first_due=given)
+        assert next(o for o in snap["open"] if o["chore_id"] == cid)["due"] == due
+    # absent or null: today + every N days, as before
+    cid, snap = await add_chore(client, setup, name="Plain")
+    assert next(o for o in snap["open"] if o["chore_id"] == cid)["due"] == "2026-01-12"
+    cid, snap = await add_chore(client, setup, name="Null", first_due=None)
+    assert next(o for o in snap["open"] if o["chore_id"] == cid)["due"] == "2026-01-12"
+    # the edge of the ten-year window is fine, one day past it is not
+    await add_chore(client, setup, name="Far", first_due="2036-01-03")
+    await add_chore(client, setup, name="Long ago", first_due="2016-01-08")
+    count = len(hass.data[DOMAIN].snapshot()["chores"])
+    for bad in ("2036-01-04", "2016-01-07", "2026-13-01", "yesterday", "5/1/2026", "", 20260105, True, ["2026-01-05"]):
+        res = await call(client, "chore/save", **chore_payload(setup, name="Nope", first_due=bad))
+        assert not res["success"] and res["error"]["code"] == "invalid", bad
+        assert "First due must be a date like 2026-10-02" in res["error"]["message"]
+    assert len(hass.data[DOMAIN].snapshot()["chores"]) == count  # nothing was written
+
+
+async def test_first_due_is_ignored_on_an_edit(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, _ = await add_chore(client, setup, first_due="2025-12-20")
+    for given in ("2030-01-01", "not a date"):  # even a bad value does not matter on an edit
+        res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, name="Renamed", first_due=given))
+        assert res["success"], given
+        snap = res["result"]["snapshot"]
+        assert snap["chores"][0]["name"] == "Renamed"
+        assert next(o for o in snap["open"] if o["chore_id"] == cid)["due"] == "2025-12-20"
+
+
+async def test_a_past_first_due_is_overdue_and_a_future_one_respects_show_before(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    await add_chore(client, setup, name="Filter", reset_days=182, show_before_days=14, first_due="2025-10-02")
+    await add_chore(client, setup, name="Later", reset_days=30, show_before_days=3, first_due="2026-01-20")
+    await add_chore(client, setup, name="Soon", reset_days=30, show_before_days=3, first_due="2026-01-07")
+    await hass.async_block_till_done()
+    overdue = hass.states.get("sensor.house_chores_overdue")
+    assert overdue.state == "1" and overdue.attributes["chores"][0]["name"] == "Filter"
+    assert overdue.attributes["chores"][0]["due"] == "2025-10-02"
+    assert hass.states.get("sensor.house_chores_due_today").state == "0"
+    # "Soon" shows early (due in 2 days, 3 days of notice) and "Later" is hidden: same rule as ever
+    from custom_components.house_chores import logic as lg
+    from datetime import date
+    today = date(2026, 1, 5)
+    assert lg.bucket(today, date(2025, 10, 2), 14, None) == "overdue"
+    assert lg.bucket(today, date(2026, 1, 7), 3, None) == "soon"
+    assert lg.bucket(today, date(2026, 1, 20), 3, None) == "later"
+    # snoozing an overdue chore still works from its old due date
+    filter_id = overdue.attributes["chores"][0]["id"]
+    await hass.services.async_call(DOMAIN, "snooze", {"chore_id": filter_id, "days": 3}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.house_chores_overdue").state == "0"
 
 
 async def test_area_deleted_after_save_keeps_the_chore(hass, setup, hass_ws_client):
@@ -301,6 +363,35 @@ async def test_services(hass, setup, hass_ws_client):
             blocking=True)
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "snooze", {"chore_id": cid, "days": 0}, blocking=True)
+
+
+async def test_add_chore_service_takes_first_due(hass, setup):
+    runtime = hass.data[DOMAIN]
+    base = {"category_id": "cleaning", "where_kind": "house", "reset_days": 182}
+
+    async def add(name, **extra):
+        return (await hass.services.async_call(
+            DOMAIN, "add_chore", {**base, "name": name, **extra}, blocking=True, return_response=True))["id"]
+
+    def due_of(cid):
+        return next(o for o in runtime.snapshot()["open"] if o["chore_id"] == cid)["due"]
+
+    assert due_of(await add("Past", first_due="2025-10-02")) == "2025-10-02"
+    assert due_of(await add("Today", first_due="2026-01-05")) == "2026-01-05"
+    assert due_of(await add("Future", first_due="2026-03-01")) == "2026-03-01"
+    assert due_of(await add("Absent")) == "2026-07-06"  # 2026-01-05 + 182
+    assert due_of(await add("Null", first_due=None)) == "2026-07-06"
+    # a YAML date written without quotes arrives as a date object; it reads the same
+    from datetime import date
+    assert due_of(await add("Yaml", first_due=date(2025, 10, 2))) == "2025-10-02"
+    count = len(runtime.snapshot()["chores"])
+    from homeassistant.exceptions import ServiceValidationError
+    for bad in ("2036-01-04", "2016-01-07", "2026-02-30", "last Tuesday", "", 5):
+        with pytest.raises(ServiceValidationError):
+            await add("Nope", first_due=bad)
+    with pytest.raises(vol.Invalid):  # a list never reaches the runtime: the service schema refuses it
+        await add("Nope", first_due=["2026-01-05"])
+    assert len(runtime.snapshot()["chores"]) == count
 
 
 # ---- sensors, midnight, DST -------------------------------------------------------------------

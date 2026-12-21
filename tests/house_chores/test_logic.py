@@ -205,3 +205,45 @@ def test_validate_time():
     for v in ("8:00", "24:00", "12:60", "noon", 5):
         with pytest.raises(ValueError):
             lg.validate_time(v)
+
+
+# ---- first_due (v0.31.1) -----------------------------------------------------------------------
+
+TODAY = date(2026, 1, 5)
+
+
+def bad_first_due(value):
+    with pytest.raises(ValueError) as err:
+        lg.validate_first_due(value, TODAY)
+    assert err.value.args[0] == "first_due"
+    assert "First due must be a date like 2026-10-02" in err.value.args[1]
+
+
+def test_first_due_absent_means_default():
+    assert lg.validate_first_due(None, TODAY) is None
+
+
+def test_first_due_past_today_future_are_fine():
+    assert lg.validate_first_due("2025-10-02", TODAY) == date(2025, 10, 2)
+    assert lg.validate_first_due("2026-01-05", TODAY) == TODAY
+    assert lg.validate_first_due("2026-07-04", TODAY) == date(2026, 7, 4)
+
+
+def test_first_due_ten_year_limit():
+    lg.validate_first_due((TODAY + timedelta(days=3650)).isoformat(), TODAY)
+    lg.validate_first_due((TODAY - timedelta(days=3650)).isoformat(), TODAY)
+    bad_first_due((TODAY + timedelta(days=3651)).isoformat())
+    bad_first_due((TODAY - timedelta(days=3651)).isoformat())
+
+
+@pytest.mark.parametrize("value", [
+    "", "yesterday", "2026-13-01", "2026-02-30", "2026-1-5", "20261005", "2026/10/02",
+    "2026-W40-4", " 2026-10-02", "2026-10-02 ", "2026-10-02T00:00", 20261002, True, 5.5, [], {},
+])
+def test_first_due_bad_format_or_type(value):
+    bad_first_due(value)
+
+
+def test_validate_input_leaves_first_due_out_of_the_fields():
+    out = lg.validate_input({**GOOD, "first_due": "2026-10-02"}, AREAS, FLOORS)
+    assert "first_due" not in out

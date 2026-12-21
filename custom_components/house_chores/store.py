@@ -376,8 +376,10 @@ class ChoreStore:
     # ---- writes: chores and categories ---------------------------------------------------
 
     def save_chore(self, fields: dict, chore_id: str | None, today: date, now: datetime,
-                   by: str | None, user_id: str | None) -> str:
-        """Add a chore (with its first open occurrence at today + reset) or edit one."""
+                   by: str | None, user_id: str | None, first_due: date | None = None) -> str:
+        """Add a chore (with its first open occurrence at first_due, else today + reset) or edit one.
+
+        first_due is for a new chore only and is already validated; an edit ignores it."""
         with self._tx() as conn:
             if conn.execute(
                 "SELECT 1 FROM categories WHERE id = ? AND archived = 0", (fields["category_id"],)
@@ -394,7 +396,7 @@ class ChoreStore:
                     "INSERT INTO chores (category_id, where_kind, where_id, name, description, reset_days, "
                     "show_before_days, snooze_days, fixed_schedule, id, active, created_at, updated_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)", (*args, chore_id, _ts(now), _ts(now)))
-                due = today + timedelta(days=fields["reset_days"])
+                due = first_due or today + timedelta(days=fields["reset_days"])
                 conn.execute(
                     "INSERT INTO occurrences (id, chore_id, due, state, created_at) VALUES (?, ?, ?, 'open', ?)",
                     (_id(), chore_id, due.isoformat(), _ts(now)))

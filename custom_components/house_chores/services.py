@@ -42,6 +42,7 @@ ADD_SCHEMA = vol.Schema({
     vol.Optional("show_before_days"): vol.Coerce(int),
     vol.Optional("snooze_days"): vol.Coerce(int),
     vol.Optional("fixed_schedule"): cv.boolean,
+    vol.Optional("first_due"): vol.Any(None, cv.string),
     vol.Optional("by"): cv.string,
 })
 
