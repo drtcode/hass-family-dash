@@ -12,6 +12,7 @@ An install is these files under `/config`:
 | `www/family-dash/dash.js`, `loader.js` | The dashboard |
 | `packages/family_dash.yaml` | The panel and your house settings |
 | `packages/family_dash_arr.yaml` (optional) | TV & Movies: fixed calls to Sonarr and Radarr, and their address helpers (§3b) |
+| `custom_components/house_chores/` (optional) | House chores: the chore list in Rooms, stored in HA (§3c) |
 | `packages/family_dash_updater.yaml` + `family_dash/update.py` | Signed updates: a sensor that watches GitHub, and the action that installs a release after checking its signature |
 
 ## 1. Install from GitHub (one command)
@@ -214,6 +215,47 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
 - **Replace** (v0.30): it removes one download from the download client, blocklists that copy and starts a search for another. The HA call takes any whole-number queue id, so anyone who can call HA's API can drop any one download, one at a time. The worst case is a dropped download, that copy blocklisted (a grown-up can remove it from the Blocklist in Sonarr or Radarr) and a new search; nothing in the library is lost. The PIN keeps small hands out; it is not a boundary.
 
 Replace removes one download from the download client; nothing in the library is deleted.
+
+## 3c. House chores. Optional
+
+Rooms gets a chore list when the **House chores** integration is installed: each room card shows its most urgent
+chore, a room's sheet has a Chores side, and **All chores** and **Chore report** sit under the floor tabs. Without the
+integration Rooms looks as it did, and nothing else in the dashboard changes.
+
+**How it works.** A small Home Assistant integration, `custom_components/house_chores/`, keeps the chores and what was
+done in one SQLite file, `/config/house_chores.db`. Home Assistant's backups include `/config`, so the chores and their
+history are in them. The dashboard talks to the integration through Home Assistant's own connection, so only people
+signed in to HA can read or change chores. Nothing leaves the house, and the integration needs no extra Python
+packages. It is not part of the signed release: the installer line pins one commit and checks every file against the
+list in `deploy/chores.files` (`npm test` keeps that list current).
+
+1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--chores` first, with your repo, public key
+   and the commit or tag you want (the same values as the `--arr` line):
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/TAG/install.sh | bash -s -- --chores OWNER/REPO PUBKEY TAG
+   ```
+   It downloads the integration's files, checks each one's SHA-256 against the list, swaps the folder in as one step
+   (the old folder comes back if anything fails), runs `ha core check` and restarts HA. It never edits
+   `configuration.yaml`.
+2. **Add it.** In Home Assistant: Settings → Devices & services → **Add integration** → **House chores**. One entry
+   is all a house needs. Reload the dashboard: Rooms now shows chores.
+3. **Daily summary (optional).** Switch it on in the dashboard (Manage chores). Then, on the integration's page,
+   choose **Configure** and pick **Send to** (one or more `notify` services, such as a phone's) and **Send at** (the
+   time). It sends one message a day with what is overdue and due today, and stays quiet when there is nothing to say.
+4. **Updating.** When the changelog says **Run the `--chores` installer line again**, do; otherwise the integration
+   stays as it is. Your chores are not touched, and the database upgrades itself.
+
+**Sensors.** The integration adds **Overdue** and **Due today** counts (`sensor.house_chores_overdue`,
+`sensor.house_chores_due_today`) for automations and cards, and the services `house_chores.complete`, `skip`, `snooze`,
+`restart_schedule` and `add_chore` for automations and voice (Developer tools → Actions lists them).
+
+**Know the limit.** Any signed-in HA user, the kid-safe tablet included, can change chores through HA's API, as they
+can switch a light. The wall tablet is view only until a PIN, but the PIN keeps small hands out; it is not a boundary.
+Every change is logged with the HA user who made it.
+
+**Removing it.** Settings → Devices & services → House chores → ⋮ → **Delete**, then delete
+`/config/custom_components/house_chores/` and restart HA. To forget the chores too, delete `/config/house_chores.db`;
+keep it if you may add the integration again. The `--chores` line changes nothing else, so there is nothing more to undo.
 
 ## 4. Publishing a release (maintainer)
 
