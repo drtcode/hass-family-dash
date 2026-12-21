@@ -127,7 +127,7 @@ async def ws_act(hass, connection, msg, runtime) -> None:
     connection.send_result(msg["id"], {"action_id": action_id, "snapshot": runtime.snapshot()})
 
 
-@websocket_api.websocket_command(_schema({vol.Required("type"): WS_UNDO, vol.Required("action_id"): int}))
+@websocket_api.websocket_command(_schema({vol.Required("type"): WS_UNDO, vol.Required("action_id"): vol.All(int, vol.Range(min=0, max=2**63 - 1))}))
 @_guarded
 async def ws_undo(hass, connection, msg, runtime) -> None:
     by, user_id = _who(runtime, connection, msg)
@@ -166,7 +166,7 @@ async def ws_chore_archive(hass, connection, msg, runtime) -> None:
     vol.Optional("category_id"): str,
     vol.Optional("name"): vol.Any(str, None),
     vol.Optional("icon"): vol.Any(str, None),
-    vol.Optional("sort"): vol.Any(int, None),
+    vol.Optional("sort"): vol.Any(vol.All(int, vol.Range(min=0, max=2**31 - 1)), None),
 }))
 @_guarded
 async def ws_category_save(hass, connection, msg, runtime) -> None:

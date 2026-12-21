@@ -230,9 +230,9 @@ packages. It is not part of the signed release: the installer line pins one comm
 list in `deploy/chores.files` (`npm test` keeps that list current).
 
 1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--chores` first, with your repo, public key
-   and the commit or tag you want (the same values as the `--arr` line):
+   and the full commit id of the release (a tag can be moved, a commit can't; the same values as the `--arr` line):
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/TAG/install.sh | bash -s -- --chores OWNER/REPO PUBKEY TAG
+   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- --chores OWNER/REPO PUBKEY COMMIT
    ```
    It downloads the integration's files, checks each one's SHA-256 against the list, swaps the folder in as one step
    (the old folder comes back if anything fails), runs `ha core check` and restarts HA. It never edits

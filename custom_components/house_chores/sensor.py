@@ -31,6 +31,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 class ChoreCountSensor(SensorEntity):
     """Count of visible chores in one bucket."""
 
+    # Chore names stay in house_chores.db only; the recorder keeps the counts, not a second copy of the names.
+    _unrecorded_attributes = frozenset({"chores"})
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_icon = "mdi:broom"
