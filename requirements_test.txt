@@ -1,0 +1,7 @@
+# Test-only dependencies for the House chores integration (never shipped). Exact versions (DEP4).
+# pytest-homeassistant-custom-component 0.13.375 pins Home Assistant 2026.10.4 and pytest 9.0.3. It needs Python 3.14.
+pytest-homeassistant-custom-component==0.13.375
+pytest==9.0.3
+# Not pinned by the package, and newer releases break its Bluetooth test patch. These are Home Assistant 2026.10.4's own pins.
+habluetooth==7.1.2
+bleak==3.0.2

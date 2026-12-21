@@ -1,0 +1,454 @@
+"""The integration inside a test Home Assistant: setup, websocket commands, services, sensors,
+midnight, the daily summary, the options flow and a time zone with a DST change."""
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import floor_registry as fr
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
+
+from custom_components.house_chores.const import DOMAIN, EVENT_UPDATED
+
+TZ = "America/Vancouver"
+
+
+@pytest.fixture
+async def setup(hass: HomeAssistant, tmp_path, freezer):
+    """Set up the integration at Mon 2026-01-05 10:00 local time, with a made-up kitchen and floor."""
+    hass.config.config_dir = str(tmp_path)
+    await hass.config.async_set_time_zone(TZ)
+    freezer.move_to("2026-01-05 18:00:00+00:00")  # 10:00 in Vancouver
+    areas = ar.async_get(hass)
+    kitchen = areas.async_create("Kitchen Example")
+    floor = fr.async_get(hass).async_create("Main Example")
+    entry = MockConfigEntry(domain=DOMAIN, title="House chores")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    yield {"entry": entry, "kitchen": kitchen.id, "floor": floor.floor_id, "areas": areas}
+    if entry.state.recoverable or entry.state.value == "loaded":
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
+async def call(client, type_, **payload):
+    await client.send_json_auto_id({"type": f"{DOMAIN}/{type_}", **payload})
+    return await client.receive_json()
+
+
+def chore_payload(ctx, **changes):
+    return {"category_id": "cleaning", "where_kind": "area", "where_id": ctx["kitchen"], "name": "Wipe bench",
+            "description": "", "reset_days": 7, "show_before_days": 0, "snooze_days": 0, "fixed_schedule": False,
+            **changes}
+
+
+async def add_chore(client, ctx, **changes):
+    res = await call(client, "chore/save", **chore_payload(ctx, **changes))
+    assert res["success"], res
+    return res["result"]["id"], res["result"]["snapshot"]
+
+
+# ---- setup, unload, config flow --------------------------------------------------------------
+
+
+async def test_setup_and_unload(hass, setup):
+    entry = setup["entry"]
+    assert entry.state.value == "loaded"
+    assert DOMAIN in hass.data
+    for name in ("complete", "skip", "snooze", "restart_schedule", "add_chore"):
+        assert hass.services.has_service(DOMAIN, name)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert DOMAIN not in hass.data
+    assert not hass.services.has_service(DOMAIN, "complete")
+    assert await hass.config_entries.async_setup(entry.entry_id)  # and it comes back
+    await hass.async_block_till_done()
+    assert hass.services.has_service(DOMAIN, "complete")
+
+
+async def test_database_lives_in_the_config_folder(hass, setup, tmp_path):
+    assert (tmp_path / "house_chores.db").exists()
+
+
+async def test_config_flow_is_single_instance(hass, tmp_path):
+    hass.config.config_dir = str(tmp_path)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] == "form"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert (again["type"], again["reason"]) == ("abort", "single_instance_allowed")
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+# ---- websocket ---------------------------------------------------------------------------------
+
+
+async def test_list_returns_a_snapshot(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    res = await call(client, "list")
+    snap = res["result"]
+    assert snap["today"] == "2026-01-05"
+    assert [c["id"] for c in snap["categories"]] == ["cleaning", "maintenance", "yard"]
+    assert snap["chores"] == [] and snap["open"] == [] and snap["rev"] >= 1
+    assert set(snap["settings"]) == {"summary_enabled", "summary_time", "summary_targets"}
+
+
+async def test_chore_save_edit_and_validation(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, snap = await add_chore(client, setup)
+    assert snap["chores"][0]["name"] == "Wipe bench" and snap["open"][0]["due"] == "2026-01-12"
+    # edit by chore_id, with an unknown key ignored
+    res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, name="Wipe all benches", surprise=1))
+    assert res["success"] and res["result"]["id"] == cid
+    assert res["result"]["snapshot"]["chores"][0]["name"] == "Wipe all benches"
+    for changes in ({"name": " "}, {"reset_days": 0}, {"where_id": "no_such_area"}, {"where_kind": "floor", "where_id": setup["kitchen"]},
+                    {"where_kind": "house", "where_id": setup["kitchen"]}, {"category_id": "no_such_category"},
+                    {"show_before_days": 7}):
+        res = await call(client, "chore/save", **chore_payload(setup, **changes))
+        assert not res["success"] and res["error"]["code"] == "invalid", changes
+        assert res["error"]["message"]
+    ok = await call(client, "chore/save", **chore_payload(setup, where_kind="floor", where_id=setup["floor"], name="Mop"))
+    assert ok["success"]
+    ok = await call(client, "chore/save", **chore_payload(setup, where_kind="house", where_id=None, name="Gutters"))
+    assert ok["success"]
+    res = await call(client, "chore/save", chore_id="missing", **chore_payload(setup))
+    assert res["error"]["code"] == "not_found"
+
+
+async def test_area_deleted_after_save_keeps_the_chore(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, _ = await add_chore(client, setup)
+    setup["areas"].async_delete(setup["kitchen"])
+    snap = (await call(client, "list"))["result"]
+    assert [c["id"] for c in snap["chores"]] == [cid]
+    assert snap["chores"][0]["where_id"] == setup["kitchen"]
+
+
+async def test_act_done_skip_snooze_restart_undo(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, snap = await add_chore(client, setup)
+    occ = snap["open"][0]["id"]
+    res = await call(client, "act", occurrence_id=occ, action="snooze", days=3)
+    assert res["success"]
+    assert res["result"]["snapshot"]["open"][0]["snoozed_until"] == "2026-01-15"
+    undo = await call(client, "undo", action_id=res["result"]["action_id"])
+    assert undo["success"] and undo["result"]["snapshot"]["open"][0]["snoozed_until"] is None
+    res = await call(client, "act", occurrence_id=occ, action="restart")
+    assert res["success"] and res["result"]["snapshot"]["open"][0]["due"] == "2026-01-12"
+    res = await call(client, "act", occurrence_id=occ, action="done")
+    assert res["success"]
+    new_occ = res["result"]["snapshot"]["open"][0]
+    assert new_occ["id"] != occ and new_occ["due"] == "2026-01-12"
+    # the closed occurrence can't be acted on again
+    again = await call(client, "act", occurrence_id=occ, action="done")
+    assert again["error"]["code"] == "not_open"
+    res = await call(client, "act", occurrence_id=new_occ["id"], action="skip")
+    assert res["success"]
+    late = await call(client, "undo", action_id=res["result"]["action_id"] + 1000)
+    assert late["error"]["code"] == "undo_expired"
+    bad = await call(client, "act", occurrence_id=new_occ["id"], action="snooze", days=0)
+    assert bad["error"]["code"] == "invalid"
+    missing = await call(client, "act", occurrence_id="nope", action="done")
+    assert missing["error"]["code"] == "not_found"
+    assert cid
+
+
+async def test_undo_expires_after_120_seconds(hass, setup, hass_ws_client, freezer):
+    client = await hass_ws_client(hass)
+    _, snap = await add_chore(client, setup)
+    res = await call(client, "act", occurrence_id=snap["open"][0]["id"], action="done")
+    freezer.tick(timedelta(seconds=121))
+    undo = await call(client, "undo", action_id=res["result"]["action_id"])
+    assert not undo["success"] and undo["error"]["code"] == "undo_expired"
+
+
+async def test_who_did_it_is_the_ha_user_unless_by_is_given(hass, setup, hass_ws_client, hass_admin_user):
+    client = await hass_ws_client(hass)
+    _, snap = await add_chore(client, setup)
+    a = await call(client, "act", occurrence_id=snap["open"][0]["id"], action="done")
+    hist = (await call(client, "history", since="2026-01-01"))["result"]["items"]
+    assert hist[0]["by"] == hass_admin_user.name
+    new_occ = a["result"]["snapshot"]["open"][0]["id"]
+    await call(client, "act", occurrence_id=new_occ, action="done", by="Robin")
+    hist = (await call(client, "history", since="2026-01-01"))["result"]["items"]
+    assert hist[0]["by"] == "Robin"
+    too_long = await call(client, "act", occurrence_id="x", action="done", by="x" * 61)
+    assert too_long["error"]["code"] == "invalid"
+    # the user id always comes from the connection
+    store = hass.data[DOMAIN].store
+    import sqlite3
+    con = sqlite3.connect(store.path)
+    ids = {r[0] for r in con.execute("SELECT closed_user FROM occurrences WHERE state = 'done'")}
+    con.close()
+    assert ids == {hass_admin_user.id}
+
+
+async def test_history_and_report(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    _, snap = await add_chore(client, setup)
+    await call(client, "act", occurrence_id=snap["open"][0]["id"], action="done", by="Robin")
+    res = await call(client, "history", since="2026-01-01", limit=5)
+    assert [i["state"] for i in res["result"]["items"]] == ["done"]
+    assert (await call(client, "history", since="nope"))["error"]["code"] == "invalid"
+    assert not (await call(client, "history", since="2026-01-01", limit=5000))["success"]
+    rep = (await call(client, "report", days=30))["result"]
+    assert (rep["done"], rep["on_time"], rep["since"], rep["today"]) == (1, 1, "2025-12-07", "2026-01-05")
+    assert rep["who"] == [{"by": "Robin", "done": 1}] and len(rep["history"]) == 1
+    assert (await call(client, "report", days=7))["error"]["code"] == "invalid"
+
+
+async def test_category_save(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    res = await call(client, "category/save", name="Pets", icon="paw")
+    assert res["success"] and res["result"]["snapshot"]["categories"][-1]["name"] == "Pets"
+    cat_id = res["result"]["id"]
+    res = await call(client, "category/save", category_id=cat_id, name="Animals", icon="other")
+    assert res["result"]["snapshot"]["categories"][-1]["name"] == "Animals"
+    assert (await call(client, "category/save", name="Bad", icon="nope"))["error"]["code"] == "invalid"
+    assert (await call(client, "category/save", category_id="gone", name="A", icon="paw"))["error"]["code"] == "not_found"
+
+
+async def test_archive(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, _ = await add_chore(client, setup)
+    res = await call(client, "chore/archive", chore_id=cid)
+    assert res["success"] and res["result"]["snapshot"]["chores"] == [] and res["result"]["snapshot"]["open"] == []
+    assert (await call(client, "chore/archive", chore_id=cid))["error"]["code"] == "not_found"
+
+
+async def test_settings_update_is_admin_only(hass, setup, hass_ws_client, hass_read_only_access_token):
+    admin = await hass_ws_client(hass)
+    res = await call(admin, "settings/update", summary_enabled=True, summary_time="19:30")
+    assert res["success"]
+    assert res["result"]["snapshot"]["settings"]["summary_enabled"] is True
+    assert res["result"]["snapshot"]["settings"]["summary_time"] == "19:30"
+    assert (await call(admin, "settings/update", summary_time="25:00"))["error"]["code"] == "invalid"
+
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    denied = await call(reader, "settings/update", summary_enabled=False)
+    assert not denied["success"] and denied["error"]["code"] == "unauthorized"
+    assert (await call(admin, "list"))["result"]["settings"]["summary_enabled"] is True
+    # everyone signed in may read and act
+    assert (await call(reader, "list"))["success"]
+    assert (await call(reader, "report", days=30))["success"]
+
+
+async def test_subscribe_pushes_after_a_change_debounced(hass, setup, hass_ws_client, freezer):
+    sub = await hass_ws_client(hass)
+    await sub.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+    assert (await sub.receive_json())["success"]
+    first = await sub.receive_json()
+    assert first["type"] == "event" and first["event"]["chores"] == [] and first["event"]["today"] == "2026-01-05"
+
+    actor = await hass_ws_client(hass)
+    cid, _ = await add_chore(actor, setup)
+    await add_chore(actor, setup, name="Mop")
+    freezer.tick(timedelta(milliseconds=300))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    pushed = await sub.receive_json()
+    assert len(pushed["event"]["chores"]) == 2  # two changes, one push
+    assert pushed["event"]["rev"] > first["event"]["rev"]
+    await sub.send_json_auto_id({"type": "unsubscribe_events", "subscription": first["id"]})
+    assert (await sub.receive_json())["success"]
+
+
+async def test_update_event_fired_with_only_rev(hass, setup, hass_ws_client):
+    events = []
+    hass.bus.async_listen(EVENT_UPDATED, lambda e: events.append(dict(e.data)))
+    client = await hass_ws_client(hass)
+    await add_chore(client, setup)
+    await hass.async_block_till_done()
+    assert len(events) == 1 and set(events[0]) == {"rev"}
+
+
+# ---- services ---------------------------------------------------------------------------------
+
+
+async def test_services(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    out = await hass.services.async_call(
+        DOMAIN, "add_chore", {"category_id": "cleaning", "where_kind": "house", "name": "Gutters", "reset_days": 30},
+        blocking=True, return_response=True)
+    cid = out["id"]
+    runtime = hass.data[DOMAIN]
+    assert [c["id"] for c in runtime.snapshot()["chores"]] == [cid]
+    await hass.services.async_call(DOMAIN, "snooze", {"chore_id": cid, "days": 2, "by": "Robin"}, blocking=True)
+    assert runtime.snapshot()["open"][0]["snoozed_until"] == "2026-02-06"  # due 02-04 + 2
+    await hass.services.async_call(DOMAIN, "restart_schedule", {"chore_id": cid}, blocking=True)
+    assert runtime.snapshot()["open"][0]["snoozed_until"] is None
+    await hass.services.async_call(DOMAIN, "skip", {"chore_id": cid}, blocking=True)
+    await hass.services.async_call(DOMAIN, "complete", {"chore_id": cid, "by": "Robin"}, blocking=True)
+    items = (await call(client, "history", since="2026-01-01"))["result"]["items"]
+    assert [(i["state"], i["by"]) for i in items] == [("done", "Robin"), ("skipped", None), ("restart", None)]
+    from homeassistant.exceptions import ServiceValidationError
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "complete", {"chore_id": "missing"}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "add_chore", {"category_id": "cleaning", "where_kind": "area", "where_id": "gone", "name": "X", "reset_days": 3},
+            blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "snooze", {"chore_id": cid, "days": 0}, blocking=True)
+
+
+# ---- sensors, midnight, DST -------------------------------------------------------------------
+
+
+async def test_sensors_count_visible_chores_and_roll_over_at_midnight(hass, setup, hass_ws_client, freezer):
+    client = await hass_ws_client(hass)  # opened before the clock moves, so its login stays valid
+    await add_chore(client, setup, name="Toilet", reset_days=1)          # due Tue 01-06
+    await add_chore(client, setup, name="Oven", reset_days=3, show_before_days=2)  # due Thu, shows today as soon
+    await hass.async_block_till_done()
+    overdue = hass.states.get("sensor.house_chores_overdue")
+    due_today = hass.states.get("sensor.house_chores_due_today")
+    assert (overdue.state, due_today.state) == ("0", "0")
+    assert overdue.attributes["state_class"] == "measurement" and overdue.attributes["icon"] == "mdi:broom"
+    assert overdue.attributes["chores"] == []
+
+    # midnight, Tue 2026-01-06 00:00:05 local = 08:00:05 UTC
+    freezer.move_to("2026-01-06 08:00:06+00:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN].snapshot()["today"] == "2026-01-06"
+    assert hass.states.get("sensor.house_chores_due_today").state == "1"
+    assert hass.states.get("sensor.house_chores_due_today").attributes["chores"] == [
+        {"id": hass.states.get("sensor.house_chores_due_today").attributes["chores"][0]["id"], "name": "Toilet", "due": "2026-01-06"}]
+
+    freezer.move_to("2026-01-07 08:00:06+00:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.house_chores_overdue").state == "1"
+    assert hass.states.get("sensor.house_chores_overdue").attributes["chores"][0]["name"] == "Toilet"
+
+    # a snoozed chore is not counted
+    toilet = hass.states.get("sensor.house_chores_overdue").attributes["chores"][0]["id"]
+    await hass.services.async_call(DOMAIN, "snooze", {"chore_id": toilet, "days": 2}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.house_chores_overdue").state == "0"
+
+
+async def test_today_follows_the_configured_time_zone_across_a_dst_change(hass, setup, freezer):
+    # Vancouver springs forward on Sun 2026-03-08 at 02:00. Midnight there is still the new day's start.
+    runtime = hass.data[DOMAIN]
+    freezer.move_to("2026-03-08 07:59:00+00:00")   # Sat 23:59 PST, 03-07
+    assert runtime.today().isoformat() == "2026-03-07"
+    await hass.services.async_call(
+        DOMAIN, "add_chore", {"category_id": "cleaning", "where_kind": "house", "name": "Spring", "reset_days": 1},
+        blocking=True)
+    assert runtime.snapshot()["today"] == "2026-03-07" and runtime.snapshot()["open"][0]["due"] == "2026-03-08"
+    freezer.move_to("2026-03-08 08:00:06+00:00")   # 00:00:06 PST on 03-08, before the clock change
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN].snapshot()["today"] == "2026-03-08"
+    # 24 hours later is already 01:00 PDT on 03-09 -- still just the next date, no skipped or doubled day
+    freezer.move_to("2026-03-09 07:00:06+00:00")   # 00:00:06 PDT on 03-09
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN].snapshot()["today"] == "2026-03-09"
+    # the fall-back day: Sun 2026-11-01 has 25 hours; local dates still advance one at a time
+    freezer.move_to("2026-11-01 06:59:00+00:00")   # 23:59 PDT on 10-31
+    assert hass.data[DOMAIN].today().isoformat() == "2026-10-31"
+    freezer.move_to("2026-11-01 07:00:06+00:00")   # 00:00:06 PDT on 11-01
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN].snapshot()["today"] == "2026-11-01"
+    freezer.move_to("2026-11-02 08:00:06+00:00")   # 00:00:06 PST on 11-02 (25 hours later)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN].snapshot()["today"] == "2026-11-02"
+
+
+# ---- daily summary ----------------------------------------------------------------------------
+
+
+async def make_overdue(hass, setup, client, freezer):
+    await add_chore(client, setup, name="Toilet", reset_days=1)
+    await add_chore(client, setup, name="Oven", reset_days=2)
+    freezer.move_to("2026-01-08 15:00:00+00:00")   # Thu 07:00 local: both overdue
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_summary_is_off_by_default(hass, setup, hass_ws_client, freezer):
+    calls = async_mock_service(hass, "notify", "mobile_app_example")
+    client = await hass_ws_client(hass)
+    await make_overdue(hass, setup, client, freezer)
+    freezer.move_to("2026-01-08 16:00:30+00:00")   # 08:00:30 local
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert calls == []
+
+
+async def test_summary_sent_once_when_on(hass, setup, hass_ws_client, freezer):
+    calls = async_mock_service(hass, "notify", "mobile_app_example")
+    client = await hass_ws_client(hass)
+    await make_overdue(hass, setup, client, freezer)
+    hass.config_entries.async_update_entry(setup["entry"], options={"summary_targets": ["mobile_app_example"], "summary_time": "08:00:00"})
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN].snapshot()["settings"]["summary_targets"] == ["mobile_app_example"]
+    assert hass.data[DOMAIN].snapshot()["settings"]["summary_enabled"] is False
+    await hass.data[DOMAIN].update_settings({"summary_enabled": True})
+    freezer.move_to("2026-01-08 16:00:00+00:00")   # 08:00:00 local
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert calls[0].data["title"] == "Chores"
+    assert calls[0].data["message"] == "2 overdue: Toilet, Oven."
+    freezer.move_to("2026-01-08 16:00:20+00:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+
+async def test_summary_skipped_when_nothing_is_urgent_or_no_targets(hass, setup, hass_ws_client, freezer):
+    calls = async_mock_service(hass, "notify", "mobile_app_example")
+    client = await hass_ws_client(hass)
+    await make_overdue(hass, setup, client, freezer)
+    await call(client, "settings/update", summary_enabled=True)   # on, but no targets yet
+    freezer.move_to("2026-01-08 16:00:00+00:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert calls == []
+
+
+async def test_summary_survives_a_missing_notify_target(hass, setup, hass_ws_client, freezer):
+    calls = async_mock_service(hass, "notify", "mobile_app_example")
+    client = await hass_ws_client(hass)
+    await make_overdue(hass, setup, client, freezer)
+    hass.config_entries.async_update_entry(
+        setup["entry"], options={"summary_targets": ["gone_target", "mobile_app_example"], "summary_time": "08:00"})
+    await hass.async_block_till_done()
+    await hass.data[DOMAIN].update_settings({"summary_enabled": True})
+    freezer.move_to("2026-01-08 16:00:00+00:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+
+async def test_options_flow_lists_notify_services_and_writes_settings(hass, setup, hass_ws_client):
+    async_mock_service(hass, "notify", "mobile_app_example")
+    async_mock_service(hass, "notify", "send_message")
+    entry = setup["entry"]
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "form" and result["step_id"] == "init"
+    options = result["data_schema"].schema["summary_targets"].config["options"]
+    assert "mobile_app_example" in options and "send_message" not in options
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"summary_targets": ["mobile_app_example"], "summary_time": "19:45:00"})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    settings = (await call(client, "list"))["result"]["settings"]
+    assert settings["summary_targets"] == ["mobile_app_example"] and settings["summary_time"] == "19:45"

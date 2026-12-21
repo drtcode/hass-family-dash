@@ -1,0 +1,76 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "House chores",
+        "description": "This adds the chore list the family dashboard shows in Rooms. There is nothing to set up here."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "House chores is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Daily summary",
+        "description": "Where the daily chore summary goes and when. Switch the summary on in the dashboard (Manage chores).",
+        "data": {
+          "summary_targets": "Send to",
+          "summary_time": "Send at"
+        }
+      }
+    }
+  },
+  "services": {
+    "complete": {
+      "name": "Complete chore",
+      "description": "Marks a chore done and schedules the next time.",
+      "fields": {
+        "chore_id": { "name": "Chore", "description": "The chore's id, from the chores attribute of the House chores sensors." },
+        "by": { "name": "Done by", "description": "Who did it. Defaults to the person who made the call." }
+      }
+    },
+    "skip": {
+      "name": "Skip chore",
+      "description": "Skips a chore this time (not counted as done) and schedules the next time.",
+      "fields": {
+        "chore_id": { "name": "Chore", "description": "The chore's id." },
+        "by": { "name": "Skipped by", "description": "Who skipped it. Defaults to the person who made the call." }
+      }
+    },
+    "snooze": {
+      "name": "Snooze chore",
+      "description": "Hides a chore for a number of days. It still counts as late in the report.",
+      "fields": {
+        "chore_id": { "name": "Chore", "description": "The chore's id." },
+        "days": { "name": "Days", "description": "How many days to hide it, 1 to 365." },
+        "by": { "name": "Snoozed by", "description": "Who snoozed it. Defaults to the person who made the call." }
+      }
+    },
+    "restart_schedule": {
+      "name": "Restart schedule",
+      "description": "Moves the due date to today plus the chore's number of days. Not counted as done or skipped.",
+      "fields": {
+        "chore_id": { "name": "Chore", "description": "The chore's id." },
+        "by": { "name": "Restarted by", "description": "Who restarted it. Defaults to the person who made the call." }
+      }
+    },
+    "add_chore": {
+      "name": "Add chore",
+      "description": "Adds a chore. Returns its id.",
+      "fields": {
+        "name": { "name": "Name", "description": "1 to 100 characters." },
+        "description": { "name": "Description", "description": "Up to 500 characters." },
+        "category_id": { "name": "Category", "description": "The category's id, for example cleaning." },
+        "where_kind": { "name": "Where", "description": "house, floor or area." },
+        "where_id": { "name": "Floor or area id", "description": "Leave empty for the whole house." },
+        "reset_days": { "name": "Every N days", "description": "1 to 3650." },
+        "show_before_days": { "name": "Show early", "description": "Days before it is due that it shows. Less than every N days." },
+        "snooze_days": { "name": "Snooze default", "description": "The snooze length the dash suggests. 0 to 365." },
+        "fixed_schedule": { "name": "Fixed schedule", "description": "Count the next time from the old due date, not from when it was done." },
+        "by": { "name": "Added by", "description": "Who added it. Defaults to the person who made the call." }
+      }
+    }
+  }
+}

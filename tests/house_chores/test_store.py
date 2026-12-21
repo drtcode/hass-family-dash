@@ -1,0 +1,306 @@
+"""The SQLite store: migrations, one open occurrence per chore, each action's rows, undo, archive."""
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from custom_components.house_chores.store import ChoreStore, StoreError
+
+TODAY = date(2026, 1, 5)  # a Monday
+NOW = datetime(2026, 1, 5, 20, 0, tzinfo=timezone.utc)
+
+FIELDS = {
+    "category_id": "cleaning", "where_kind": "area", "where_id": "kitchen_example", "name": "Toilet",
+    "description": "", "reset_days": 7, "show_before_days": 0, "snooze_days": 0, "fixed_schedule": False,
+}
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = ChoreStore(str(tmp_path / "chores.db"))
+    s.init(NOW)
+    return s
+
+
+def add(store, today=TODAY, now=NOW, **changes):
+    return store.save_chore({**FIELDS, **changes}, None, today, now, "Robin", "user1")
+
+
+def open_of(store, chore_id):
+    snap = store.snapshot(TODAY)
+    return next(o for o in snap["open"] if o["chore_id"] == chore_id)
+
+
+def rows(store, sql, *args):
+    con = sqlite3.connect(store.path)
+    con.row_factory = sqlite3.Row
+    try:
+        return [dict(r) for r in con.execute(sql, args)]
+    finally:
+        con.close()
+
+
+def test_migration_from_empty_seeds_once(store):
+    snap = store.snapshot(TODAY)
+    assert [(c["name"], c["icon"]) for c in snap["categories"]] == [
+        ("Cleaning", "broom"), ("Maintenance", "wrench"), ("Yard", "tree")]
+    assert snap["chores"] == [] and snap["open"] == []
+    assert snap["settings"] == {"summary_enabled": False, "summary_time": "08:00", "summary_targets": []}
+    assert snap["today"] == "2026-01-05"
+    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}]
+    store.init(NOW)  # a second start changes nothing
+    assert len(store.snapshot(TODAY)["categories"]) == 3
+    assert rows(store, "SELECT COUNT(*) AS n FROM schema_version") == [{"n": 1}]
+
+
+def test_database_uses_wal_and_foreign_keys(store):
+    assert rows(store, "PRAGMA journal_mode") == [{"journal_mode": "wal"}]
+    con = sqlite3.connect(store.path)
+    con.execute("PRAGMA foreign_keys=ON")
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("INSERT INTO occurrences (id, chore_id, due, state, created_at) VALUES ('x','nope','2026-01-01','open','t')")
+    con.close()
+
+
+def test_new_chore_gets_one_open_occurrence_at_today_plus_reset(store):
+    cid = add(store)
+    occ = open_of(store, cid)
+    assert occ["due"] == "2026-01-12" and occ["state"] == "open" and occ["snooze_count"] == 0
+    assert rows(store, "SELECT kind, by, user_id FROM events") == [{"kind": "create", "by": "Robin", "user_id": "user1"}]
+
+
+def test_unique_index_allows_only_one_open_per_chore(store):
+    cid = add(store)
+    con = sqlite3.connect(store.path)
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("INSERT INTO occurrences (id, chore_id, due, state, created_at) VALUES ('dup',?,'2026-02-01','open','t')", (cid,))
+    con.close()
+
+
+def test_unknown_category_is_invalid(store):
+    with pytest.raises(StoreError) as err:
+        add(store, category_id="nope")
+    assert err.value.code == "invalid"
+
+
+def test_done_closes_and_creates_next_from_today(store):
+    cid = add(store)
+    occ = open_of(store, cid)
+    later = TODAY + timedelta(days=10)  # done 3 days late
+    aid = store.act(occ["id"], "done", later, NOW, "Sam", "user2")
+    closed = rows(store, "SELECT * FROM occurrences WHERE id = ?", occ["id"])[0]
+    assert (closed["state"], closed["closed_on"], closed["closed_by"], closed["closed_user"]) == ("done", "2026-01-15", "Sam", "user2")
+    assert closed["closed_at"] == "2026-01-05T20:00:00+00:00"
+    nxt = open_of(store, cid)
+    assert nxt["id"] != occ["id"] and nxt["due"] == "2026-01-22"  # today + 7
+    assert rows(store, "SELECT kind FROM events WHERE id = ?", aid) == [{"kind": "done"}]
+    assert rows(store, "SELECT COUNT(*) AS n FROM occurrences WHERE chore_id = ? AND state = 'open'", cid) == [{"n": 1}]
+
+
+def test_done_with_fixed_schedule_counts_from_old_due(store):
+    cid = add(store, fixed_schedule=True)  # due 2026-01-12
+    store.act(open_of(store, cid)["id"], "done", date(2026, 1, 13), NOW, None, None)
+    assert open_of(store, cid)["due"] == "2026-01-19"
+    # far overdue: keeps adding reset until it is today or later
+    store.act(open_of(store, cid)["id"], "done", date(2026, 2, 20), NOW, None, None)
+    assert open_of(store, cid)["due"] == "2026-02-23"
+
+
+def test_skip_is_not_done_and_next_is_today_plus_reset_even_when_fixed(store):
+    cid = add(store, fixed_schedule=True)
+    occ = open_of(store, cid)
+    store.act(occ["id"], "skip", date(2026, 1, 20), NOW, "Sam", "user2")
+    assert rows(store, "SELECT state, closed_on FROM occurrences WHERE id = ?", occ["id"]) == [{"state": "skipped", "closed_on": "2026-01-20"}]
+    assert open_of(store, cid)["due"] == "2026-01-27"
+
+
+def test_snooze_keeps_due_and_counts(store):
+    cid = add(store)  # due 01-12
+    occ = open_of(store, cid)
+    store.act(occ["id"], "snooze", TODAY, NOW, None, None, 3)
+    after = open_of(store, cid)
+    assert (after["id"], after["due"], after["snoozed_until"], after["snooze_count"]) == (occ["id"], "2026-01-12", "2026-01-15", 1)
+    # snoozing again once overdue counts from today
+    store.act(occ["id"], "snooze", date(2026, 1, 20), NOW, None, None, 2)
+    after = open_of(store, cid)
+    assert (after["due"], after["snoozed_until"], after["snooze_count"]) == ("2026-01-12", "2026-01-22", 2)
+
+
+def test_snooze_without_days_uses_chore_default_then_one(store):
+    a = add(store, snooze_days=4)
+    b = add(store, name="Oven", snooze_days=0)
+    store.act(open_of(store, a)["id"], "snooze", TODAY, NOW, None, None)
+    store.act(open_of(store, b)["id"], "snooze", TODAY, NOW, None, None)
+    assert open_of(store, a)["snoozed_until"] == "2026-01-16"
+    assert open_of(store, b)["snoozed_until"] == "2026-01-13"
+
+
+def test_restart_moves_due_clears_snooze_and_is_not_done_or_skipped(store):
+    cid = add(store)
+    occ = open_of(store, cid)
+    store.act(occ["id"], "snooze", TODAY, NOW, None, None, 5)
+    store.act(occ["id"], "restart", date(2026, 1, 20), NOW, "Sam", "user2")
+    after = open_of(store, cid)
+    assert (after["id"], after["due"], after["snoozed_until"]) == (occ["id"], "2026-01-27", None)
+    assert after["state"] == "open"
+    assert rows(store, "SELECT COUNT(*) AS n FROM occurrences WHERE state != 'open'") == [{"n": 0}]
+    hist = store.history("2026-01-01")
+    assert [(h["state"], h["due"], h["closed_on"], h["by"]) for h in hist] == [("restart", "2026-01-12", "2026-01-20", "Sam")]
+
+
+def test_acting_on_closed_or_missing_occurrence(store):
+    cid = add(store)
+    occ = open_of(store, cid)
+    store.act(occ["id"], "done", TODAY, NOW, None, None)
+    with pytest.raises(StoreError) as err:
+        store.act(occ["id"], "done", TODAY, NOW, None, None)
+    assert err.value.code == "not_open"
+    with pytest.raises(StoreError) as err:
+        store.act("nope", "done", TODAY, NOW, None, None)
+    assert err.value.code == "not_found"
+
+
+def test_undo_done_inside_120_seconds(store):
+    cid = add(store)
+    occ = open_of(store, cid)
+    aid = store.act(occ["id"], "done", TODAY, NOW, "Sam", "user2")
+    store.undo(aid, NOW + timedelta(seconds=120), None, "user2")
+    back = open_of(store, cid)
+    assert (back["id"], back["due"], back["state"]) == (occ["id"], "2026-01-12", "open")
+    assert rows(store, "SELECT closed_at, closed_on, closed_by, closed_user FROM occurrences") == [
+        {"closed_at": None, "closed_on": None, "closed_by": None, "closed_user": None}]
+    assert rows(store, "SELECT COUNT(*) AS n FROM occurrences") == [{"n": 1}]
+    assert rows(store, "SELECT kind FROM events ORDER BY id DESC LIMIT 1") == [{"kind": "undo"}]
+    assert store.history("2026-01-01") == []
+
+
+def test_undo_after_120_seconds_is_expired(store):
+    cid = add(store)
+    aid = store.act(open_of(store, cid)["id"], "done", TODAY, NOW, None, None)
+    with pytest.raises(StoreError) as err:
+        store.undo(aid, NOW + timedelta(seconds=121), None, None)
+    assert err.value.code == "undo_expired"
+    assert rows(store, "SELECT COUNT(*) AS n FROM occurrences WHERE state = 'done'") == [{"n": 1}]
+
+
+def test_undo_after_a_later_action_on_the_same_chore_is_expired(store):
+    cid = add(store)
+    first = store.act(open_of(store, cid)["id"], "done", TODAY, NOW, None, None)
+    store.act(open_of(store, cid)["id"], "snooze", TODAY, NOW, None, None, 2)
+    with pytest.raises(StoreError) as err:
+        store.undo(first, NOW + timedelta(seconds=5), None, None)
+    assert err.value.code == "undo_expired"
+
+
+def test_undo_is_not_blocked_by_other_chores_and_not_repeatable(store):
+    a, b = add(store), add(store, name="Oven")
+    aid = store.act(open_of(store, a)["id"], "done", TODAY, NOW, None, None)
+    store.act(open_of(store, b)["id"], "done", TODAY, NOW, None, None)
+    store.undo(aid, NOW + timedelta(seconds=5), None, None)
+    with pytest.raises(StoreError) as err:  # the undo is now the newest event for chore a
+        store.undo(aid, NOW + timedelta(seconds=6), None, None)
+    assert err.value.code == "undo_expired"
+
+
+def test_undo_snooze_and_restart_restore_exactly(store):
+    cid = add(store)
+    occ = open_of(store, cid)
+    snooze = store.act(occ["id"], "snooze", TODAY, NOW, None, None, 4)
+    store.undo(snooze, NOW, None, None)
+    assert (open_of(store, cid)["snoozed_until"], open_of(store, cid)["snooze_count"]) == (None, 0)
+    restart = store.act(occ["id"], "restart", date(2026, 1, 9), NOW, None, None)
+    store.undo(restart, NOW, None, None)
+    assert open_of(store, cid)["due"] == "2026-01-12"
+    assert store.history("2026-01-01") == []  # an undone restart leaves the history
+
+
+def test_undo_unknown_or_not_undoable(store):
+    cid = add(store)
+    for aid in (9999, 1):  # 1 is the create event
+        with pytest.raises(StoreError) as err:
+            store.undo(aid, NOW, None, None)
+        assert err.value.code == "undo_expired"
+    assert cid
+
+
+def test_edit_keeps_open_due_date(store):
+    cid = add(store)
+    before = open_of(store, cid)
+    store.save_chore({**FIELDS, "reset_days": 30, "name": "Toilet bowl"}, cid, TODAY, NOW, None, None)
+    chore = next(c for c in store.snapshot(TODAY)["chores"] if c["id"] == cid)
+    assert (chore["name"], chore["reset_days"]) == ("Toilet bowl", 30)
+    assert open_of(store, cid) == before
+    with pytest.raises(StoreError) as err:
+        store.save_chore(FIELDS, "nope", TODAY, NOW, None, None)
+    assert err.value.code == "not_found"
+
+
+def test_archive_closes_as_replaced_and_hides_the_chore(store):
+    cid = add(store)
+    occ = open_of(store, cid)
+    store.archive_chore(cid, date(2026, 1, 8), NOW, "Sam", "user2")
+    snap = store.snapshot(TODAY)
+    assert snap["chores"] == [] and snap["open"] == []
+    assert rows(store, "SELECT state, closed_on, closed_by FROM occurrences WHERE id = ?", occ["id"]) == [
+        {"state": "replaced", "closed_on": "2026-01-08", "closed_by": "Sam"}]
+    assert rows(store, "SELECT active FROM chores") == [{"active": 0}]
+    assert [h["state"] for h in store.history("2026-01-01")] == ["replaced"]
+    with pytest.raises(StoreError) as err:
+        store.archive_chore(cid, TODAY, NOW, None, None)
+    assert err.value.code == "not_found"
+
+
+def test_deleted_area_keeps_the_chore_in_the_snapshot(store):
+    # the store never looks at the area registry: a chore whose room is gone stays listed
+    cid = add(store, where_id="room_that_was_removed")
+    chore = next(c for c in store.snapshot(TODAY)["chores"] if c["id"] == cid)
+    assert (chore["where_kind"], chore["where_id"]) == ("area", "room_that_was_removed")
+    store.act(open_of(store, cid)["id"], "done", TODAY, NOW, None, None)
+    assert any(c["id"] == cid for c in store.snapshot(TODAY)["chores"])
+
+
+def test_categories_add_edit_and_limit(store):
+    cid = store.save_category({"name": "Pets", "icon": "paw", "sort": None}, None, NOW, None, None)
+    snap = store.snapshot(TODAY)
+    assert snap["categories"][-1] == {"id": cid, "name": "Pets", "icon": "paw", "sort": 3}
+    store.save_category({"name": "Animals", "icon": "paw", "sort": None}, cid, NOW, None, None)
+    assert next(c for c in store.snapshot(TODAY)["categories"] if c["id"] == cid)["name"] == "Animals"
+    with pytest.raises(StoreError) as err:
+        store.save_category({"name": "x", "icon": "paw", "sort": None}, "nope", NOW, None, None)
+    assert err.value.code == "not_found"
+    for i in range(16):
+        store.save_category({"name": f"C{i}", "icon": "other", "sort": None}, None, NOW, None, None)
+    assert len(store.snapshot(TODAY)["categories"]) == 20
+    with pytest.raises(StoreError) as err:
+        store.save_category({"name": "21st", "icon": "other", "sort": None}, None, NOW, None, None)
+    assert err.value.code == "invalid"
+
+
+def test_settings_roundtrip(store):
+    store.update_settings({"summary_enabled": True, "summary_time": "19:30", "summary_targets": ["mobile_app_example"]})
+    assert store.snapshot(TODAY)["settings"] == {
+        "summary_enabled": True, "summary_time": "19:30", "summary_targets": ["mobile_app_example"]}
+    store.update_settings({"summary_enabled": False, "unknown_key": 1})
+    assert store.snapshot(TODAY)["settings"]["summary_enabled"] is False
+
+
+def test_history_filters_order_and_limit(store):
+    a, b = add(store), add(store, name="Oven")
+    for day, cid in ((6, a), (7, b), (8, a)):
+        store.act(open_of(store, cid)["id"], "done", date(2026, 1, day), NOW + timedelta(minutes=day), "Sam", None)
+    allh = store.history("2026-01-01")
+    assert [h["closed_on"] for h in allh] == ["2026-01-08", "2026-01-07", "2026-01-06"]
+    assert allh[0]["chore_name"] == "Toilet" and allh[0]["by"] == "Sam"
+    assert [h["closed_on"] for h in store.history("2026-01-07", "2026-01-07")] == ["2026-01-07"]
+    assert len(store.history("2026-01-01", chore_id=a)) == 2
+    assert len(store.history("2026-01-01", limit=1)) == 1
+    with pytest.raises(ValueError):
+        store.history("nope")
+
+
+def test_sql_is_parameterised(store):
+    cid = add(store, name="Robert'); DROP TABLE chores;--")
+    assert next(c for c in store.snapshot(TODAY)["chores"] if c["id"] == cid)["name"].startswith("Robert'")
+    assert rows(store, "SELECT COUNT(*) AS n FROM chores") == [{"n": 1}]
