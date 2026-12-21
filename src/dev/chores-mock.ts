@@ -12,7 +12,7 @@
 
 import type { Chore, ChoreCategory, ChoreInput, ChoreReport, ChoresSettings, ChoresSnapshot, HistoryItem, Occurrence, ReportCell, WhereKind } from '../chores-types.ts';
 import { addDays, dayKey } from '../time.ts';
-import { ICON_KEYS, daysBetween, formError, nextDue, snoozeUntil } from '../chores.ts';
+import { ICON_KEYS, daysBetween, firstDueError, formError, nextDue, snoozeUntil } from '../chores.ts';
 
 interface AreaLike { area_id: string; name: string; floor_id?: string | null }
 interface FloorLike { floor_id: string; name: string; level?: number | null }
@@ -205,6 +205,12 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     if (!categories.some((c) => c.id === input.category_id)) throw fail('invalid', 'Pick a category.');
     checkWhere(input.where_kind, input.where_id);
     who(msg);
+    // first_due: a new chore's first due day (the server ignores it on an edit)
+    const fd = msg.first_due;
+    if (msg.chore_id === undefined && fd !== undefined && fd !== null) {
+      const e = firstDueError(fd, todayKey);
+      if (e) throw fail('invalid', e);
+    }
     if (msg.chore_id !== undefined) {
       const c = choreOf(String(msg.chore_id));
       Object.assign(c, input);
@@ -213,7 +219,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     }
     const c: Chore = { ...input, id: id('chore'), active: true };
     chores.push(c);
-    open.push({ id: id('occ'), chore_id: c.id, due: addDays(todayKey, c.reset_days), state: 'open', snoozed_until: null, snooze_count: 0 });
+    open.push({ id: id('occ'), chore_id: c.id, due: typeof fd === 'string' ? fd : addDays(todayKey, c.reset_days), state: 'open', snoozed_until: null, snooze_count: 0 });
     log('create', c.id);
     return c.id;
   }

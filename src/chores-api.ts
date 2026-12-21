@@ -22,6 +22,9 @@ export const choresStale = (at: number, now: number, connected: boolean): boolea
 export const staleLine = (at: number, now: number): string =>
   `Can't reach Home Assistant · ${at ? `last checked ${agoText(now - at)}` : 'not checked yet'}`;
 
+/** hass.connected is HA's own flag for the websocket; the dev harness has none, which counts as up. */
+export const socketUp = (h: Hass): boolean => (h as { connected?: boolean }).connected !== false;
+
 /** Home Assistant rejects with { code, message }; a dropped socket rejects with something else. Either way: plain words. */
 export function plainError(e: unknown): Error {
   const m = typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message ?? '') : typeof e === 'string' ? e : '';
@@ -59,6 +62,13 @@ export async function subscribeChores(h: Hass, onSnap: (s: ChoresSnapshot) => vo
   }
 }
 
+/** The whole list now (the poll's question). Anything that isn't a snapshot counts as no answer. */
+export async function listChores(h: Hass): Promise<ChoresSnapshot> {
+  const s = await call<unknown>(h, { type: 'house_chores/list' });
+  if (!isSnapshot(s)) throw plainError(null);
+  return s;
+}
+
 export type ChoreAction = 'done' | 'skip' | 'snooze' | 'restart';
 
 /** Done, Skip, Snooze (needs `days`) or Restart schedule on an open occurrence. `by` only when a grown-up unlocked the tablet. */
@@ -68,9 +78,9 @@ export const act = (h: Hass, occurrenceId: string, action: ChoreAction, o: { day
 /** Undo inside the server's 120 s window; rejects with "Too late to undo that." after it. */
 export const undo = (h: Hass, actionId: number | string) => call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/undo', action_id: actionId });
 
-/** Add (no id) or edit a chore. */
-export const saveChore = (h: Hass, input: ChoreInput, o: { id?: string; by?: string } = {}) =>
-  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/save', ...input, ...(o.id ? { chore_id: o.id } : {}), ...(o.by ? { by: o.by } : {}) });
+/** Add (no id) or edit a chore. `first_due` ('YYYY-MM-DD') is the new chore's first due day; the server ignores it on an edit, and so do we. */
+export const saveChore = (h: Hass, input: ChoreInput, o: { id?: string; by?: string; first_due?: string } = {}) =>
+  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/save', ...input, ...(o.id ? { chore_id: o.id } : o.first_due ? { first_due: o.first_due } : {}), ...(o.by ? { by: o.by } : {}) });
 
 export const archiveChore = (h: Hass, id: string, by?: string) =>
   call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/archive', chore_id: id, ...(by ? { by } : {}) });
