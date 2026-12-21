@@ -2,7 +2,9 @@
 // - package.json's version is the CHANGELOG's top section;
 // - on a release branch (build/vX.Y.Z), package.json and the CHANGELOG say that version (part branches skip);
 // - deploy/arr.hash records the arr package (scripts/arr-package.mjs writes it), and when the package changed since
-//   the previous CHANGELOG version, the top section says "Run the `--arr` installer line again".
+//   the previous CHANGELOG version, the top section says "Run the `--arr` installer line again";
+// - the same for the House chores package: deploy/chores.hash (scripts/chores-package.mjs) and "Run the `--chores` installer line again";
+// - the House chores manifest.json says package.json's version.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -85,4 +87,35 @@ test('docs: a changed arr package says "Run the `--arr` installer line again" (d
   const changed = !prev || hashAt(lines, prev) !== hash;
   assert.ok(arrNoteOk(changelogSection(log, top), changed),
     `deploy/family_dash_arr.yaml changed since ${prev}: the ${top} CHANGELOG section must say "Run the \`--arr\` installer line again"`);
+});
+
+/** The House chores rule, as arrNoteOk is the arr rule. "No need to run `--chores` again" never counts. */
+const CHORES_AGAIN = /Run the `?--chores`? installer line again|Run `install\.sh --chores` again/i;
+export const choresNoteOk = (section: string | undefined, changed: boolean) => !changed || CHORES_AGAIN.test(section ?? '');
+
+test('choresNoteOk: a changed package needs the positive phrase; "No need" never counts', () => {
+  assert.equal(choresNoteOk('## v0.31.0\n- **Run the `--chores` installer line again** (new files).', true), true);
+  assert.equal(choresNoteOk('## v0.31.0\n- Run the --chores installer line again.', true), true);
+  assert.equal(choresNoteOk('## v0.31.0\n- Run `install.sh --chores` again.', true), true);
+  assert.equal(choresNoteOk('## v0.31.0\n- **No need to run `--chores` again.**', true), false);
+  assert.equal(choresNoteOk('## v0.31.0\n- Run the `--arr` installer line again.', true), false);
+  assert.equal(choresNoteOk('## v0.32.0\n- anything', false), true);
+});
+
+test('docs: a changed House chores package says "Run the `--chores` installer line again" (deploy/chores.hash)', () => {
+  // The package script's own hash: sha256 of deploy/chores.files, first 12 hex. Its --check (npm test) keeps the file list honest.
+  const hash = createHash('sha256').update(read('deploy/chores.files')).digest('hex').slice(0, 12);
+  const lines = read('deploy/chores.hash').split('\n').filter(Boolean).map((l) => l.split(' ') as [string, string]);
+  assert.ok(lines.some(([, h]) => h === hash), `deploy/chores.hash doesn't list ${hash}: run node scripts/chores-package.mjs (after bumping package.json)`);
+  const log = read('CHANGELOG.md');
+  const versions = [...log.matchAll(/^## (v\d+\.\d+\.\d+)/gm)].map((m) => m[1]);
+  const [top, prev] = versions;
+  const changed = !prev || hashAt(lines, prev) !== hash;
+  assert.ok(choresNoteOk(changelogSection(log, top), changed),
+    `the House chores files changed since ${prev}: the ${top} CHANGELOG section must say "Run the \`--chores\` installer line again"`);
+});
+
+test('docs: the House chores manifest.json version is package.json\'s version', () => {
+  const manifest = JSON.parse(read('custom_components/house_chores/manifest.json'));
+  assert.equal(manifest.version, JSON.parse(read('package.json')).version, 'bump both together (DEPLOY.md > Release checklist)');
 });

@@ -35,7 +35,7 @@ export interface Hass {
   kioskMode?: boolean;
   /** The actions HA offers, by domain (used to see whether optional rest_commands are installed). */
   services?: Record<string, Record<string, unknown>>;
-  config: { time_zone: string; unit_system: { temperature: string } };
+  config: { time_zone: string; unit_system: { temperature: string }; /** The integrations Home Assistant has loaded (the House chores check reads it). */ components?: string[] };
   callService(domain: string, service: string, data?: Record<string, unknown>, target?: unknown, notifyOnError?: boolean, returnResponse?: boolean): Promise<any>;
   callApi<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
   /** A WebSocket command (public on the frontend's hass object), e.g. calendar/event/delete. */

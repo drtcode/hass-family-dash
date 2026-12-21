@@ -1,0 +1,114 @@
+complete:
+  fields:
+    chore_id:
+      required: true
+      example: "3f2a9c1e5b7d4a60b8c2d1e0f9a8b7c6"
+      selector:
+        text:
+    by:
+      example: "Robin"
+      selector:
+        text:
+skip:
+  fields:
+    chore_id:
+      required: true
+      example: "3f2a9c1e5b7d4a60b8c2d1e0f9a8b7c6"
+      selector:
+        text:
+    by:
+      example: "Robin"
+      selector:
+        text:
+snooze:
+  fields:
+    chore_id:
+      required: true
+      example: "3f2a9c1e5b7d4a60b8c2d1e0f9a8b7c6"
+      selector:
+        text:
+    days:
+      required: true
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 365
+          mode: box
+          unit_of_measurement: days
+    by:
+      example: "Robin"
+      selector:
+        text:
+restart_schedule:
+  fields:
+    chore_id:
+      required: true
+      example: "3f2a9c1e5b7d4a60b8c2d1e0f9a8b7c6"
+      selector:
+        text:
+    by:
+      example: "Robin"
+      selector:
+        text:
+add_chore:
+  fields:
+    name:
+      required: true
+      example: "Wipe the bench"
+      selector:
+        text:
+    description:
+      selector:
+        text:
+          multiline: true
+    category_id:
+      required: true
+      example: "cleaning"
+      selector:
+        text:
+    where_kind:
+      required: true
+      default: house
+      selector:
+        select:
+          options:
+            - house
+            - floor
+            - area
+    where_id:
+      selector:
+        text:
+    reset_days:
+      required: true
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 3650
+          mode: box
+          unit_of_measurement: days
+    show_before_days:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 3649
+          mode: box
+          unit_of_measurement: days
+    snooze_days:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 365
+          mode: box
+          unit_of_measurement: days
+    fixed_schedule:
+      default: false
+      selector:
+        boolean:
+    by:
+      example: "Robin"
+      selector:
+        text:

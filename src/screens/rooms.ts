@@ -18,6 +18,7 @@ import { roomFill } from '../room-card';
 import { clock, since } from '../time';
 import { renderGrownUp } from './kidsafe';
 import { mediaControls } from './media';
+import { choreLine, choresOn, placeCount, choresSide, floorTabs, renderAllChores, renderChoreBar, renderChoreCard, renderReport, tabExtras, tabHasChores } from './chores';
 import { icon } from './shared';
 
 /** Light colours offered in the details sheet: hue, saturation. */
@@ -90,11 +91,24 @@ export function renderRoom(host: FamilyDashPanel, r: Room, full = false): Templa
       return html`<p class="rmedia ${live ? 'live' : ''}">${icon(mediaKind(e, m.name) === 'device' ? mdiTelevision : mdiSpeaker)}<span><b>${m.name}</b> · ${what}</span></p>`;
     })}
       ${(full || (!ctls.length && !media.length)) && c && !c.unavailable ? html`<p class="muted rnote">${c.off ? 'Heat off' : c.target != null ? `Set to ${c.target}°` : ''}</p>` : nothing}`;
-  if (full) return html`<div class="roomsheet"><div class="rsum">${readings}</div>${body}</div>`;
+  const key = `area:${r.area}`;
+  if (full) {
+    // House chores: a Controls · Chores switch when the integration is there (the kid-safe tablet has it only when the room has chores).
+    const n = choresOn(host) ? placeCount(host, key) : 0;
+    const sw = choresOn(host) && (n || host.canWrite);
+    const tab = sw && host.sheet?.kind === 'room' && host.sheet.tab === 'chores' ? 'chores' : 'controls';
+    const pick = (t: 'controls' | 'chores') => { if (host.sheet?.kind === 'room') host.sheet = { ...host.sheet, tab: t }; };
+    return html`<div class="roomsheet"><div class="rsum">${readings}${sw ? html`<div class="seg" role="tablist" aria-label="In this room">
+        <button role="tab" aria-selected=${tab === 'controls' ? 'true' : 'false'} @click=${() => pick('controls')}>Controls</button>
+        <button role="tab" aria-selected=${tab === 'chores' ? 'true' : 'false'} @click=${() => pick('chores')}>Chores${n ? html`<small class="num">${n}</small>` : nothing}</button></div>` : nothing}</div>
+      ${tab === 'chores' ? choresSide(host, key) : body}</div>`;
+  }
+  const line = choreLine(host, key);
   return html`<section class="card room" aria-label=${r.name}>
       <button class="hd rhead" @click=${open} aria-label=${`${r.name}: everything in the room`}><h2>${r.name}</h2>${readings}</button>
       ${body}
-      ${hidden > 0 ? html`<button class="rmore" @click=${open}>+${hidden} more${icon(mdiChevronRight, 'i chev')}</button>` : nothing}
+      ${hidden > 0 ? html`<button class="rmore ${line === nothing ? '' : 'ch'}" @click=${open}>+${hidden} more${icon(mdiChevronRight, 'i chev')}</button>` : nothing}
+      ${line}
     </section>`;
 }
 
@@ -109,18 +123,23 @@ export async function runSteps(host: FamilyDashPanel, act: ApplianceAction) {
 }
 
 export function renderRooms(host: FamilyDashPanel): TemplateResult {
-  const floors = house(host.hass!).floors;
-  const f = floors.find((x) => x.id === host.floor) ?? floors[0];
+  const chores = choresOn(host);
+  const floors = chores ? floorTabs(host) : house(host.hass!).floors;
+  const view = chores && (host.floor === '_chores' || host.floor === '_report') ? host.floor : '';
+  const f = view ? undefined : floors.find((x) => x.id === host.floor) ?? floors[0];
   const on = (ids: string[]) => ids.filter((id) => host.hass!.states[id]?.state === 'on').length;
-  return html`<div class="page-h"><h1>Rooms</h1>${renderGrownUp(host)}</div>
-      <div class="seg" role="tablist" aria-label="Floors">
+  const tabs = html`<div class="seg" role="tablist" aria-label="Floors">
         ${floors.map((x) => {
         const n = on(x.rooms.flatMap((r) => r.toggles.filter((t) => t.entity.startsWith('light.')).map((t) => t.entity)));
         return html`<button role="tab" aria-selected=${x === f ? 'true' : 'false'} @click=${() => { host.floor = x.id; }}>
             ${icon(floorIcon(x))}${x.name}${n ? html`<small class="num">${n} on</small>` : nothing}</button>`;
       })}
-      </div>
-      ${f ? html`<div class="rgrid">${f.rooms.map((r) => renderRoom(host, r))}</div>` : nothing}`;
+      </div>`;
+  const grid = f ? html`<div class="rgrid ${chores && tabHasChores(host, f, floors) ? 'ch' : ''}">
+        ${f.rooms.map((r) => renderRoom(host, r))}${chores ? tabExtras(host, f, floors).map((c) => renderChoreCard(host, c)) : nothing}</div>` : nothing;
+  return html`<div class="page-h"><h1>Rooms</h1>${renderGrownUp(host)}</div>
+      ${chores ? html`<div class="ch-bars">${tabs}${renderChoreBar(host)}</div>` : tabs}
+      ${view === '_chores' ? renderAllChores(host) : view === '_report' ? renderReport(host) : grid}`;
 }
 
 export function renderClimate(host: FamilyDashPanel): TemplateResult {

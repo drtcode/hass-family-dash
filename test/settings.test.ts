@@ -135,3 +135,12 @@ test('arr.preview (v0.23): a boolean from the house layer is kept, anything else
   assert.equal(validate({ arr: { preview: false } }, 'tablet').arr, undefined, 'a tablet layer cannot set it');
   assert.equal(mergeSection({ arr: { preview: false } }, { arr: { quality: 'hd', preview: true, sonarr: {}, radarr: {} } }, 'house').arr!.preview, true);
 });
+
+test('choresHouseArea (v0.31): an area id or "none", house layer only, anything else dropped; it reaches the effective settings', () => {
+  assert.equal(validate({ choresHouseArea: 'general_example' }, 'house').choresHouseArea, 'general_example');
+  assert.equal(validate({ choresHouseArea: 'none' }, 'house').choresHouseArea, 'none');
+  for (const bad of ['', 'Kitchen', 'a b', 'x'.repeat(101), 5, null, ['kitchen']]) assert.equal(validate({ choresHouseArea: bad }, 'house').choresHouseArea, undefined, String(bad));
+  assert.equal(validate({ choresHouseArea: 'kitchen' }, 'tablet').choresHouseArea, undefined, 'the tablet layer can not set it');
+  assert.equal(effective(undefined, validate({ choresHouseArea: 'kitchen' }, 'house'), {}).choresHouseArea, 'kitchen');
+  assert.equal(mergeSection({ choresHouseArea: 'kitchen', lowBattery: 30 }, { lowBattery: 20 }, 'house').choresHouseArea, 'kitchen', 'saving another section keeps it');
+});

@@ -17,12 +17,18 @@
 #   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/TAG/install.sh | bash -s -- --arr OWNER/REPO PUBKEY TAG
 # It adds packages/family_dash_arr.yaml and its configuration.yaml line, adds placeholder API keys to secrets.yaml
 # if they're missing (put your real keys there), checks the config and restarts. Run it again to update that file.
+#
+# Optional, once: House chores (the chore list in Rooms). Same command with --chores first:
+#   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- --chores OWNER/REPO PUBKEY COMMIT
+# It downloads the integration's files from that commit (deploy/chores.files lists them), checks each file's SHA-256,
+# replaces custom_components/house_chores/ (the old folder comes back if anything fails), checks the config and restarts.
+# It never touches configuration.yaml. Then add House chores in Settings > Devices & services. Run it again to update.
 set -euo pipefail
 
-ARR=0
-if [ "${1:-}" = "--arr" ]; then ARR=1; shift; fi
+ARR=0; CHORES=0
+if [ "${1:-}" = "--arr" ]; then ARR=1; shift; elif [ "${1:-}" = "--chores" ]; then CHORES=1; shift; fi
 REPO="${1:-}"; PUBKEY="${2:-}"; REF="${3:-main}"
-[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "Usage: install.sh OWNER/REPO PUBKEY [COMMIT]"; exit 2; }
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "Usage: install.sh [--arr|--chores] OWNER/REPO PUBKEY [COMMIT]"; exit 2; }
 [[ "$PUBKEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "PUBKEY doesn't look like a public key (44 characters ending in =)."; exit 2; }
 [[ "$REF" =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "Bad COMMIT."; exit 2; }
 
@@ -90,6 +96,52 @@ MSG
   say "Done."
   [ -n "$added" ] && echo "Put your real API keys in secrets.yaml (placeholders added for:$added), then restart HA once more."
   echo "Then, signed in as an admin: Home → Settings → Movies & TV → enter the Sonarr/Radarr addresses → Test."
+  exit 0
+fi
+
+if [ "$CHORES" = 1 ]; then
+  command -v "$HA" >/dev/null || { echo "The 'ha' command isn't available. Run this in the Terminal & SSH add-on."; exit 2; }
+  PRE="custom_components/house_chores/"
+  DEST="$CONFIG/custom_components/house_chores"; STAGE="$CONFIG/custom_components/.house_chores.new"; OLD="$CONFIG/custom_components/.house_chores.old"
+  sum() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+  say "House chores: downloading the integration"
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+  mkdir -p "$tmp/new"
+  fetch -o "$tmp/chores.files" "$RAW/deploy/chores.files" || { echo "Couldn't download the list of files (deploy/chores.files)."; exit 4; }
+  n=0
+  while read -r want path || [ -n "${want:-}" ]; do
+    [ -n "$want" ] || continue
+    # The list comes from the repo: still refuse anything that isn't a plain relative path inside the integration's folder.
+    [[ "$want" =~ ^[0-9a-f]{64}$ ]] || { echo "Bad line in deploy/chores.files."; exit 4; }
+    [[ "$path" == "$PRE"* ]] || { echo "Bad file name in deploy/chores.files: $path"; exit 4; }
+    rel="${path#"$PRE"}"
+    [[ "$rel" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$ ]] && [[ "/$rel/" != *"/../"* ]] || { echo "Bad file name in deploy/chores.files: $path"; exit 4; }
+    mkdir -p "$tmp/new/$(dirname "$rel")"
+    fetch -o "$tmp/new/$rel" "$RAW/$path" || { echo "Couldn't download $path. Nothing was changed."; exit 4; }
+    [ "$(sum "$tmp/new/$rel")" = "$want" ] || { echo "$path doesn't match its checksum (a broken download?). Nothing was changed."; exit 4; }
+    n=$((n + 1))
+  done < "$tmp/chores.files"
+  [ -f "$tmp/new/__init__.py" ] && [ -f "$tmp/new/manifest.json" ] || { echo "The file list is missing __init__.py or manifest.json. Nothing was changed."; exit 4; }
+
+  say "House chores: installing $n files into custom_components/house_chores"
+  mkdir -p "$CONFIG/custom_components"
+  rm -rf "$STAGE" "$OLD"
+  cp -R "$tmp/new" "$STAGE" || { rm -rf "$STAGE"; echo "Couldn't copy the files. Nothing was changed."; exit 4; }
+  had=0
+  if [ -e "$DEST" ]; then
+    had=1
+    mv "$DEST" "$OLD" || { rm -rf "$STAGE"; echo "Couldn't move the old folder aside. Nothing was changed."; exit 4; }
+  fi
+  undo() { rm -rf "$DEST" "$STAGE"; if [ "$had" = 1 ]; then mv "$OLD" "$DEST"; fi; }
+  mv "$STAGE" "$DEST" || { undo; echo "Couldn't put the new folder in place. The old one is back."; exit 4; }
+
+  say "Checking the configuration"
+  "$HA" core check || { undo; echo "Home Assistant reports a configuration problem (shown above). The old folder is back."; exit 6; }
+  rm -rf "$OLD"
+  say "Restarting Home Assistant (about a minute)"
+  "$HA" core restart || { echo "The restart didn't complete. Check Settings → System → Logs."; exit 7; }
+  say "Done."
+  echo "Then add House chores in Settings > Devices & services."
   exit 0
 fi
 

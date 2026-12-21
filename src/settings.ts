@@ -62,10 +62,12 @@ export interface Stored {
   kids?: Partial<KidsCfg>;
   /** House only. */
   arr?: ArrCfg;
+  /** House only: where whole-house chores show: an area id, or 'none' for a Whole house card (unset: an area named General or Everywhere, if any). */
+  choresHouseArea?: string;
 }
 
 /** House-only keys: the tablet layer can't change how long adult mode lasts. */
-const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr']);
+const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr', 'choresHouseArea']);
 
 const int = (v: unknown, min: number, max: number): number | undefined =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
@@ -129,6 +131,8 @@ export function validate(raw: unknown, layer: Layer): Stored {
     out.names = names;
   }
   if (Array.isArray(r.hide)) out.hide = r.hide.slice(0, 500).filter((h): h is string => typeof h === 'string' && KEYLIKE.test(h));
+  // An area id (the dash checks it still exists when it uses it) or 'none'.
+  const ca = str(r.choresHouseArea, 100, /^(none|[a-z0-9_]{1,100})$/); if (ca) out.choresHouseArea = ca;
   const a = r.art as Record<string, unknown> | undefined;
   // A tablet art layer saved before v0.15.2 is a full copy of every art setting (not just the tablet's own
   // changes), so it would silently override every later house change: ignore it.

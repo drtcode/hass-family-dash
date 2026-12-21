@@ -27,6 +27,8 @@ const make = () => ({
   kids: { limit: 2, find: true, unrated: false } as import('./settings.ts').KidsCfg,
   /** TV & Movies: HD/4K profiles and library folders (house settings, admins). */
   arr: undefined as import('./settings.ts').ArrCfg | undefined,
+  /** House chores: the area that shows whole-house chores ('none': a Whole house card). Unset: an area named General, Everywhere or Whole house, else a card. */
+  choresHouseArea: undefined as string | undefined,
   /** Unset: the first weather.* entity. */
   weather: undefined as string | undefined,
   /** Unset: every calendar.* (garbage/recycling calendars become chore reminders). */
