@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.31.0
+- **House chores in Rooms:** each room card shows its most urgent chore with a tick to mark it done.
+- A room's sheet has a **Chores** side next to Controls: everything due there, with Done, Snooze, Skip and Edit. Done has an Undo for a few seconds.
+- **All chores** and **Chore report** sit on their own bar under the floor tabs. The report shows what was done on time, what is late, what was skipped and who did it.
+- Grown-ups add and edit chores in **Manage chores**. The wall tablet only shows chores until a grown-up's PIN unlocks it; the name of the grown-up is kept with what they did.
+- Chores can belong to the whole house, a floor or a room. A chore due today or late shows on Now as one line.
+- Needs the House chores integration. **Run the `--chores` installer line again** (the first time it installs the integration), then add House chores in Settings > Devices & services. Chores are kept in `/config/house_chores.db`, so Home Assistant backups include them.
+- **Changed:** the dash may now be up to 480 KB (it was 450 KB).
+- **No need to run `--arr` again.**
+
 ## v0.30.0
 - Settings → Names and hiding lists everything that is hidden now, above Find, each with a Hide box. Untick one and press Save to bring it back.
 - **Changed:** a hidden item now hides even where the settings name it: a named scene, light, calendar, thermostat, leak sensor, camera or media player that is hidden no longer shows. A hidden leak sensor raises no Water detected alert. A house that hid something and also named it will see it vanish.

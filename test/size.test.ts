@@ -4,9 +4,9 @@ import { existsSync, statSync } from 'node:fs';
 
 // The tablet loads dash.js over Wi-Fi on every reload: keep it lean.
 // Icons are imported one by one; this catches an accidental "all of MDI".
-const BUDGET = 450 * 1024;
+const BUDGET = 480 * 1024;
 
-test('dist/dash.js stays under 450 KB', { skip: !existsSync('dist/dash.js') && 'not built' }, () => {
+test('dist/dash.js stays under 480 KB', { skip: !existsSync('dist/dash.js') && 'not built' }, () => {
   const size = statSync('dist/dash.js').size;
   assert.ok(size <= BUDGET, `${Math.round(size / 1024)} KB`);
 });

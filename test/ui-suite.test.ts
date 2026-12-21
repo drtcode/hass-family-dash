@@ -61,7 +61,7 @@ test('fixtures.sample: each cal_<id>.json matches a calendar in states.json, and
   for (const f of files) assert.ok(cals.includes(f.slice('cal_'.length, -'.json'.length)), `${f} belongs to a calendar`);
 });
 
-test('fixtures.sample: it has what the 49 blocks look for', () => {
+test('fixtures.sample: it has what the 50 blocks look for', () => {
   const dom = (d: string) => states.filter((s) => s.entity_id.startsWith(`${d}.`));
   assert.ok(dom('person').filter((p) => p.attributes.user_id).length >= 3, 'two adults and the kid-safe person, each with a login');
   assert.ok(dom('person').some((p) => String(p.attributes.friendly_name).toLowerCase() === 'kiosk'), 'the kid-safe person the harness looks for');
@@ -102,8 +102,8 @@ const blockInfo = blockFiles.map((file) => {
   return { file, text, title: m ? m[1].replace(/\\(.)/g, '$1') : null };
 });
 
-test('blocks: 49 files, each named NN-slug.mjs, and nothing else in the folder', () => {
-  assert.equal(blockFiles.length, 49);
+test('blocks: 50 files, each named NN-slug.mjs, and nothing else in the folder', () => {
+  assert.equal(blockFiles.length, 50);
   for (const f of blockFiles) assert.match(f, /^\d{2}[a-z]?-[a-z0-9-]+\.mjs$/, f);
 });
 
@@ -129,8 +129,8 @@ test('blocks: --only picks by the number in the title, not the padded file name'
   const preview = files('preview');
   assert.equal(preview.length, 1);
   assert.match(preview[0], /^44-/);
-  assert.deepEqual(files(null), blockFiles, 'no value keeps all 49, in name order');
-  assert.equal(files('').length, 49, 'an empty value is no value');
+  assert.deepEqual(files(null), blockFiles, 'no value keeps all 50, in name order');
+  assert.equal(files('').length, 50, 'an empty value is no value');
   assert.equal(files('99').length, 0);
   const order = files(null);
   assert.ok(order.indexOf(order.find((f) => f.startsWith('12-'))!) < order.indexOf(order.find((f) => f.startsWith('12b-'))!), '12 comes before 12b');
