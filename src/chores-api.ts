@@ -79,8 +79,8 @@ export const act = (h: Hass, occurrenceId: string, action: ChoreAction, o: { day
 export const undo = (h: Hass, actionId: number | string) => call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/undo', action_id: actionId });
 
 /** Add (no id) or edit a chore. `first_due` ('YYYY-MM-DD') is the new chore's first due day; the server ignores it on an edit, and so do we. */
-export const saveChore = (h: Hass, input: ChoreInput, o: { id?: string; by?: string; first_due?: string } = {}) =>
-  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/save', ...input, ...(o.id ? { chore_id: o.id } : o.first_due ? { first_due: o.first_due } : {}), ...(o.by ? { by: o.by } : {}) });
+export const saveChore = (h: Hass, input: ChoreInput, o: { id?: string; by?: string; first_due?: string; next_due?: string } = {}) =>
+  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/save', ...input, ...(o.id ? { chore_id: o.id, ...(o.next_due ? { next_due: o.next_due } : {}) } : o.first_due ? { first_due: o.first_due } : {}), ...(o.by ? { by: o.by } : {}) });
 
 export const archiveChore = (h: Hass, id: string, by?: string) =>
   call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/archive', chore_id: id, ...(by ? { by } : {}) });

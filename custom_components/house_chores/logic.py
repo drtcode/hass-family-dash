@@ -145,10 +145,11 @@ FIRST_DUE_RANGE_DAYS = 3650
 FIRST_DUE_MESSAGE = "First due must be a date like 2026-10-02, within ten years of today."
 
 
-def validate_first_due(value: Any, today: date) -> date | None:
-    """The optional first due date of a new chore. None (or absent) means today + every N days.
+def validate_first_due(value: Any, today: date, field: str = "first_due") -> date | None:
+    """The optional first due date of a new chore (or `next_due` when an edit moves the open one). None (or absent)
+    means no date given: today + every N days for a new chore, and no move for an edit.
 
-    Raises ValueError("first_due", message) for anything that is not a real 'YYYY-MM-DD' date within
+    Raises ValueError(field, message) for anything that is not a real 'YYYY-MM-DD' date within
     3650 days before or after today. A past date is fine: the chore starts overdue.
     """
     if value is None:
@@ -158,9 +159,9 @@ def validate_first_due(value: Any, today: date) -> date | None:
             raise ValueError
         due = date.fromisoformat(value)
     except ValueError:
-        raise ValueError("first_due", FIRST_DUE_MESSAGE) from None
+        raise ValueError(field, FIRST_DUE_MESSAGE) from None
     if abs((due - today).days) > FIRST_DUE_RANGE_DAYS:
-        raise ValueError("first_due", FIRST_DUE_MESSAGE)
+        raise ValueError(field, FIRST_DUE_MESSAGE)
     return due
 
 

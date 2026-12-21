@@ -196,14 +196,16 @@ class ChoresRuntime:
         except ValueError as err:
             raise invalid(err) from None
         today = self.today()
-        first_due = None
-        if chore_id is None:  # only a new chore takes a first due date; an edit ignores it
-            try:
+        first_due = next_due = None
+        try:
+            if chore_id is None:  # a new chore takes first_due; an edit ignores it
                 first_due = validate_first_due(raw.get("first_due"), today)
-            except ValueError as err:
-                raise invalid(err) from None
+            else:  # an edit may move the open occurrence with next_due (Manage chores' Next due)
+                next_due = validate_first_due(raw.get("next_due"), today, "next_due")
+        except ValueError as err:
+            raise invalid(err) from None
         saved = await self._run(
-            self.store.save_chore, fields, chore_id, today, dt_util.utcnow(), by, user_id, first_due)
+            self.store.save_chore, fields, chore_id, today, dt_util.utcnow(), by, user_id, first_due, next_due)
         await self._changed()
         return saved
 

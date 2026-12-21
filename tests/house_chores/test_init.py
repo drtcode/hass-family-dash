@@ -553,3 +553,34 @@ async def test_options_flow_lists_notify_services_and_writes_settings(hass, setu
     client = await hass_ws_client(hass)
     settings = (await call(client, "list"))["result"]["settings"]
     assert settings["summary_targets"] == ["mobile_app_example"] and settings["summary_time"] == "19:45"
+
+
+async def test_next_due_on_an_edit_moves_the_open_occurrence(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)  # today is Mon 2026-01-05
+    cid, snap = await add_chore(client, setup, first_due="2026-01-06")
+    await call(client, "act", occurrence_id=snap["open"][0]["id"], action="snooze", days=5)
+    snap = (await call(client, "list"))["result"]
+    assert snap["open"][0]["snoozed_until"] and snap["open"][0]["snooze_count"] == 1
+    res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, name="Moved", next_due="2025-10-02"))
+    assert res["success"], res
+    occ = res["result"]["snapshot"]["open"][0]
+    assert occ["due"] == "2025-10-02" and occ["snoozed_until"] is None and occ["snooze_count"] == 1  # overdue, snooze cleared
+    # logged as a restart (never done or skipped), with the old due date
+    items = (await call(client, "history", since="2026-01-01"))["result"]["items"]
+    assert [(i["state"], i["due"]) for i in items] == [("restart", "2026-01-06")]
+    # absent, null and the same day change nothing and log nothing more
+    before = len((await call(client, "history", since="2026-01-01"))["result"]["items"])
+    for extra in ({}, {"next_due": None}, {"next_due": "2025-10-02"}):
+        res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, name="Moved", **extra))
+        assert res["success"] and res["result"]["snapshot"]["open"][0]["due"] == "2025-10-02"
+    assert len((await call(client, "history", since="2026-01-01"))["result"]["items"]) == before
+
+
+async def test_next_due_is_checked_and_ignored_on_a_new_chore(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, snap = await add_chore(client, setup, next_due="2030-01-01")  # a new chore takes first_due, not next_due
+    assert snap["open"][0]["due"] == "2026-01-12"
+    for bad in ("2036-01-04", "2026-13-01", "soon", "", 20260105, True, ["2026-01-05"]):
+        res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, next_due=bad))
+        assert not res["success"] and res["error"]["code"] == "invalid", bad
+    assert (await call(client, "list"))["result"]["open"][0]["due"] == "2026-01-12"  # nothing moved

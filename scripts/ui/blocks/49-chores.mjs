@@ -326,7 +326,7 @@ export default async function () {
     await until(async () => /added to 2 places/.test(await toastText(p)));
     check('Add: the rest go in and the toast says how many places', (await toastText(p)) === 'Sample sweep added to 2 places.');
     const made = m.locator('tr', { has: page.locator('input[aria-label="Name of Sample sweep"]') });
-    check('Add: three independent chores now exist, each overdue since the day picked', (await made.count()) === 3 && (await made.locator('td.num').allTextContents()).every((t) => t === 'Tue, Dec 8'));
+    check('Add: three independent chores now exist, each overdue since the day picked', (await made.count()) === 3 && (await made.locator('input[type=date]').evaluateAll((els) => els.map((e) => e.value))).every((t) => t === '2026-12-08'));
     await page.close();
   }
   {
@@ -336,7 +336,7 @@ export default async function () {
     const m = p.locator('dash-modal');
     await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
     const nm = m.locator('input[aria-label="Name of Gutters"]');
-    check('Manage: the name, room, category, every, show early and snooze cells are fields, and nothing offers Save yet', (await nm.count()) === 1 && (await m.locator('tr:has(input[aria-label="Name of Gutters"]) select, tr:has(input[aria-label="Name of Gutters"]) input[type=number]').count()) === 5 && (await m.locator('button[aria-label^="Save "]').count()) === 0);
+    check('Manage: the name, room, category, every, show early and Next due cells are fields (no Snooze column), and nothing offers Save yet', (await nm.count()) === 1 && (await m.locator('tr:has(input[aria-label="Name of Gutters"]) select, tr:has(input[aria-label="Name of Gutters"]) input[type=number]').count()) === 4 && (await m.locator('input[aria-label="Next due, Gutters"]').count()) === 1 && (await m.locator('th', { hasText: 'Snooze' }).count()) === 0 && (await m.locator('button[aria-label^="Save "]').count()) === 0);
     const [, ih] = await size(nm);
     check('Manage (1097): the fields are 56 px tall (D18)', ih === 56, `${ih}`);
     await nm.fill('Gutters and downspouts'); await settled(page);
@@ -355,6 +355,17 @@ export default async function () {
     await until(async () => /Gutters saved/.test(await toastText(p)));
     check('Manage: Save writes just that row and the cells show the saved values', (await m.locator('button[aria-label^="Save "]').count()) === 0 && (await m.locator('input[aria-label="Every (days), Gutters"]').inputValue()) === '120'
       && (await m.locator('select[aria-label="Category of Gutters"]').evaluate((s) => s.selectedOptions[0].textContent)) === 'Cleaning');
+    // Next due is a date field: an override of the open occurrence's due day
+    const nd = m.locator('input[aria-label="Next due, Gutters"]');
+    check('Manage: Next due shows the open due day as a date', /^\d{4}-\d{2}-\d{2}$/.test(await nd.inputValue()));
+    await nd.fill(''); await settled(page);
+    await press(page, m.getByRole('button', { name: 'Save Gutters' }));
+    check('Manage: an empty Next due is refused in plain words', /Pick the day it is next due/.test(await m.locator('.ch-rowerr .ch-err').textContent()));
+    await nd.fill('2026-12-01'); await settled(page);
+    check('Manage: moving the day alone makes the row savable', (await m.locator('button[aria-label="Save Gutters"]').count()) === 1);
+    await press(page, m.getByRole('button', { name: 'Save Gutters' }));
+    await until(async () => /Gutters saved\. Next due Tue, Dec 1\./.test(await toastText(p)));
+    check('Manage: Save moves the due day and the row shows it', (await nd.inputValue()) === '2026-12-01' && (await m.locator('button[aria-label^="Save "]').count()) === 0, await toastText(p));
     await page.close();
   }
   {
@@ -388,7 +399,7 @@ export default async function () {
     await until(async () => /^Added 3 chores\./.test(await m.locator('.ch-imp p').first().textContent()));
     check('Import: it adds them and says what was left out', /Left out: 1 already there, 1 need a place, 1 can't be read\./.test(await m.locator('.ch-imp p').first().textContent()));
     check('Import: the new chores and category are there; next_due became the first due day', (await m.locator('input[aria-label="Name of Sample duster"]').count()) === 1
-      && (await m.locator('tr', { has: page.locator('input[aria-label="Name of Sample duster"]') }).locator('td.num').textContent()) === 'Tue, Dec 1' && (await m.locator('input[aria-label="Name of <b>Bold</b> test"]').count()) === 1
+      && (await m.locator('tr', { has: page.locator('input[aria-label="Name of Sample duster"]') }).locator('input[type=date]').inputValue()) === '2026-12-01' && (await m.locator('input[aria-label="Name of <b>Bold</b> test"]').count()) === 1
       && (await m.locator('input[aria-label="Name of Pet bowl"]').count()) === 1 && /Sample pets/.test(await m.locator('select[aria-label="Category of Pet bowl"]').textContent()));
     check('Import: a name with markup stays text', (await m.locator('tbody b, tbody img').count()) === 0 && (await m.locator('input[aria-label="Name of <b>Bold</b> test"]').inputValue()) === '<b>Bold</b> test');
     check('Import: running it again finds everything already there', await (async () => { await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Close' })); await send(JSON.stringify(file)); return /^6 chores: 0 new, 4 already there/.test(await m.locator('.ch-imp p').first().textContent()); })());

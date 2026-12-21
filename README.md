@@ -145,7 +145,9 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   room by category grid, who did what, and the history (**Download CSV**).
 - **Manage chores** (grown-ups): add, edit and archive chores, categories, where whole-house chores show, and the daily summary.
   A chore for the whole house or a whole floor gets a card of its own when no room takes it. Name, category, place, every, show
-  early and snooze edit in the table itself: change a cell, then **Save** (or **Cancel**) at the end of that row.
+  early and **Next due** (a date picker) edit in the table itself: change a cell, then **Save** (or **Cancel**) at the end of that
+  row. Moving Next due changes the open due day and clears its snooze; the history shows it as "Restarted (not counted)". The
+  snooze default is in the **Edit** form.
 - **Adding a chore:** **First due on** is optional. Leave it empty and the chore is first due today plus its "every"; pick a day
   (a past one starts overdue, and ticking it done starts the cycle from today) up to 10 years either side. Tick **several places**
   and the dash makes one independent chore for each (they don't stay linked; edit each on its own).

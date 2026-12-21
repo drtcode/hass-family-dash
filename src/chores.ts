@@ -30,7 +30,8 @@
 //   Forms, report
 //     formError(input)             plain-words check of the 4.5 limits    ICON_KEYS   the category icon keys
 //     firstDueError(value, today)  the "First due on" date check (v0.31.1)  firstDueText(value, today)  the words under the date
-//     rowDraft(chore) / rowChanged(chore, draft) / rowInput(chore, draft)   a Manage chores row edited in place
+//     rowDraft(chore, openDue) / rowChanged(chore, draft, openDue) / rowInput(chore, draft)   a Manage chores row edited in place
+//     rowNextDue(draft, openDue)  the moved Next due day to send    rowDueError(draft, today, openDue)  its check
 //   Fresh, export, import (v0.31.1)
 //     pollKind(held, got)          what a polled answer does: 'apply' | 'touch'     isOlderAnswer(held, got)  a late answer of the same run     POLL_MS   the 30 s poll
 //     buildExport(snap, nameOf)    the export file       exportFileName(today)    parseImport(text, today)   untrusted JSON -> rows
@@ -416,11 +417,16 @@ export function firstDueText(v: string, today: string): string {
   return isNaN(n) ? '' : `First due ${dayText(v)} (${n === 0 ? 'today' : n < 0 ? `${plural(-n, 'day')} ago` : `in ${plural(n, 'day')}`}).`;
 }
 
-/** What a Manage chores row can change in place; strings, as typed. */
-export interface RowDraft { name: string; category_id: string; where: string; reset: string; show: string; snooze: string; error: string; busy: boolean }
-export const rowDraft = (c: Chore): RowDraft => ({ name: c.name, category_id: c.category_id, where: whereValue(c), reset: String(c.reset_days), show: String(c.show_before_days), snooze: String(c.snooze_days), error: '', busy: false });
-/** True when the draft differs from the chore (then the row shows Save and Cancel). */
-export const rowChanged = (c: Chore, d: RowDraft): boolean => (['name', 'category_id', 'where', 'reset', 'show', 'snooze'] as const).some((k) => d[k] !== rowDraft(c)[k]);
+/** What a Manage chores row can change in place; strings, as typed. `due` is the open occurrence's due day ('' when the chore has none). */
+export interface RowDraft { name: string; category_id: string; where: string; reset: string; show: string; snooze: string; due: string; error: string; busy: boolean }
+export const rowDraft = (c: Chore, due = ''): RowDraft => ({ name: c.name, category_id: c.category_id, where: whereValue(c), reset: String(c.reset_days), show: String(c.show_before_days), snooze: String(c.snooze_days), due, error: '', busy: false });
+/** True when the draft differs from the chore and its open due day (then the row shows Save and Cancel). The snooze default has no cell in the table, so it never differs. */
+export const rowChanged = (c: Chore, d: RowDraft, openDue = ''): boolean => (['name', 'category_id', 'where', 'reset', 'show', 'snooze', 'due'] as const).some((k) => d[k] !== rowDraft(c, openDue)[k]);
+/** The new due day a row asks for: the date when it moved, else undefined (nothing to send). */
+export const rowNextDue = (d: RowDraft, openDue = ''): string | undefined => (openDue && d.due && d.due !== openDue ? d.due : undefined);
+/** The check on a row's Next due cell, in plain words (null when fine or when the chore has no open day). Past days are fine: it shows overdue. */
+export const rowDueError = (d: RowDraft, today: string, openDue = ''): string | null =>
+  !openDue ? null : !isDay(d.due) ? 'Pick the day it is next due.' : Math.abs(daysBetween(today, d.due)) > 3650 ? 'Next due: pick a day within 10 years of today.' : null;
 /** The chore/save input for a row: the edited cells, everything else as the chore has it. */
 export const rowInput = (c: Chore, d: RowDraft): Partial<ChoreInput> => ({
   name: d.name.trim(), description: c.description, category_id: d.category_id, ...whereFromValue(d.where), reset_days: Number(d.reset),

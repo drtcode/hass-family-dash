@@ -20,7 +20,7 @@ import {
   allChoresGroups, avgLateText, band, cardLine, catchAllMap, choreVMs, completion, dayText, defaultSnoozeDays, extraCards, extraFloorTabs,
   formError, hiddenUntilText, historyCsv, historyOutcome, ICON_KEYS, isVisible, makePlaceOf, OTHER_PLACE, pctText, pickCategory, placeName, plural,
   resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS, POLL_MS,
-  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowInput,
+  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
   type ChoreVM, type ImportPlan, type PlaceCard, type RowDraft,
 } from '../chores';
 import {
@@ -643,32 +643,38 @@ const putRow = (host: FamilyDashPanel, id: string, p: RowDraft | null) => {
 async function saveRow(host: FamilyDashPanel, ch: Chore) {
   const d = host.choresUi.rows[ch.id];
   if (!d || d.busy) return;
-  const input = rowInput(ch, d);
-  const err = !host.canWrite ? 'A grown-up’s PIN is needed to change chores.' : stale(host) ? staleLine(host.choresAt, Date.now()) : formError(input);
+  const input = rowInput(ch, d), openDue = host.chores?.open.find((x) => x.chore_id === ch.id)?.due ?? '';
+  const err = !host.canWrite ? 'A grown-up’s PIN is needed to change chores.' : stale(host) ? staleLine(host.choresAt, Date.now())
+    : formError(input) ?? rowDueError(d, host.chores?.today ?? '', openDue);
   if (err) { putRow(host, ch.id, { ...d, error: err }); return; }
   putRow(host, ch.id, { ...d, busy: true, error: '' });
+  const next = rowNextDue(d, openDue);
   try {
-    applySnap(host, (await saveChore(host.hass!, input as ChoreInput, { id: ch.id, by: byName(host) })).snapshot);
+    const r = await saveChore(host.hass!, input as ChoreInput, { id: ch.id, by: byName(host), ...(next ? { next_due: next } : {}) });
+    applySnap(host, r.snapshot);
     putRow(host, ch.id, null);
-    toast(host, { text: `${input.name} saved. The open one keeps its due date.` });
+    const now = r.snapshot.open.find((x) => x.chore_id === ch.id)?.due;
+    // An integration from before v0.31.1 ignores next_due: say so instead of pretending the day moved.
+    toast(host, { text: !next ? `${input.name} saved. The open one keeps its due date.` : now === next ? `${input.name} saved. Next due ${dayText(next)}.`
+      : `${input.name} saved, but the due day didn't move. Run the --chores installer line again.`, ...(!next || now === next ? {} : { err: true }) });
   } catch (e) { if (host.choresUi.rows[ch.id]) putRow(host, ch.id, { ...d, busy: false, error: why(e) }); }
 }
 
 /** One table row of Manage chores. (The sheet only opens for a grown-up, so every cell is a field.) */
 function manageRow(host: FamilyDashPanel, c: Ctx, ch: Chore): TemplateResult {
-  const d = host.choresUi.rows[ch.id], cur = d ?? rowDraft(ch), o = c.snap.open.find((x) => x.chore_id === ch.id), dis = stale(host);
-  const set = (p: Partial<RowDraft>) => { const n = { ...cur, ...p, error: '' }; putRow(host, ch.id, rowChanged(ch, n) ? n : null); };
+  const d = host.choresUi.rows[ch.id], o = c.snap.open.find((x) => x.chore_id === ch.id), cur = d ?? rowDraft(ch, o?.due), dis = stale(host);
+  const set = (p: Partial<RowDraft>) => { const n = { ...cur, ...p, error: '' }; putRow(host, ch.id, rowChanged(ch, n, o?.due) ? n : null); };
   const val = (e: Event) => (e.target as HTMLInputElement).value;
-  const num = (key: 'reset' | 'show' | 'snooze', label: string, min: number) => html`<td><input class="ch-in ch-ri" type="number" min=${min} inputmode="numeric" aria-label=${`${label}, ${ch.name}`}
+  const num = (key: 'reset' | 'show', label: string, min: number) => html`<td><input class="ch-in ch-ri" type="number" min=${min} inputmode="numeric" aria-label=${`${label}, ${ch.name}`}
     .value=${cur[key]} ?disabled=${dis} @input=${(e: Event) => set({ [key]: val(e) })}></td>`;
   return html`<tr><th scope="row"><input class="ch-in ch-ri" type="text" maxlength="100" aria-label=${`Name of ${ch.name}`} .value=${cur.name} ?disabled=${dis} @input=${(e: Event) => set({ name: val(e) })}></th>
       <td><select class="ch-in ch-ri" aria-label=${`Room of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ where: val(e) })}>${whereOpts(c, cur.where)}</select></td>
       <td><select class="ch-in ch-ri" aria-label=${`Category of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ category_id: val(e) })}>${c.snap.categories.map((k) => html`<option value=${k.id} ?selected=${k.id === cur.category_id}>${k.name}</option>`)}</select></td>
-      ${num('reset', 'Every (days)', 1)}${num('show', 'Show early (days)', 0)}${num('snooze', 'Snooze (days)', 0)}<td class="num">${o ? dayText(o.due) : '—'}</td>
+      ${num('reset', 'Every (days)', 1)}${num('show', 'Show early (days)', 0)}<td class="num">${o ? html`<input class="ch-in ch-ri ch-di" type="date" aria-label=${`Next due, ${ch.name}`} .value=${cur.due} ?disabled=${dis} @input=${(e: Event) => set({ due: val(e) })}>` : '—'}</td>
       <td><div class="ch-end"><button class="ch-btn" aria-label=${`Edit ${ch.name}`} ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, { id: ch.id })}>Edit</button>${d ? html`
         <button class="ch-btn ch-go" aria-label=${`Save ${ch.name}`} ?disabled=${off(host)} @click=${() => saveRow(host, ch)}>Save</button>
         <button class="ch-btn" aria-label=${`Cancel changes to ${ch.name}`} ?disabled=${d.busy} @click=${() => putRow(host, ch.id, null)}>Cancel</button>` : nothing}</div></td></tr>
-    ${d?.error ? html`<tr class="ch-rowerr"><td colspan="8"><p class="ch-err" role="alert">${d.error}</p></td></tr>` : nothing}`;
+    ${d?.error ? html`<tr class="ch-rowerr"><td colspan="7"><p class="ch-err" role="alert">${d.error}</p></td></tr>` : nothing}`;
 }
 
 // Export and import: client side only, no new server command. The file is untrusted (parseImport), names are only ever drawn as text.
@@ -735,7 +741,7 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
         ${imp.plan?.bad.length ? html`<ul class="muted">${imp.plan.bad.slice(0, 5).map((m) => html`<li>${m}</li>`)}</ul>` : nothing}
         <div class="ch-foot">${imp.plan?.add.length ? html`<button class="ch-btn ch-go" ?disabled=${off(host)} @click=${() => runImport(host)}>Import ${plural(imp.plan.add.length, 'chore')}</button>` : nothing}
           <button class="ch-btn" ?disabled=${imp.busy} @click=${() => impUi(host, null)}>${imp.plan ? 'Cancel' : 'Close'}</button></div></div>` : nothing}
-      <div class="ch-scroll"><table class="ch-table wide"><thead><tr><th scope="col">Chore</th><th scope="col">Room</th><th scope="col">Category</th><th scope="col">Every (days)</th><th scope="col">Show early (days)</th><th scope="col">Snooze (days)</th><th scope="col">Next due</th><th scope="col"><span class="ch-vh">Edit, Save, Cancel</span></th></tr></thead>
+      <div class="ch-scroll"><table class="ch-table wide"><thead><tr><th scope="col">Chore</th><th scope="col">Room</th><th scope="col">Category</th><th scope="col">Every (days)</th><th scope="col">Show early (days)</th><th scope="col">Next due</th><th scope="col"><span class="ch-vh">Edit, Save, Cancel</span></th></tr></thead>
         <tbody>${chores.map((ch) => manageRow(host, c, ch))}</tbody></table></div>
       <h3 class="sh">Categories</h3>
       ${c.snap.categories.map((k) => catRow(k.id, k.name, k.icon))}${catRow(undefined, '', 'broom')}

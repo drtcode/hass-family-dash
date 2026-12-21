@@ -216,6 +216,14 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
       const c = choreOf(String(msg.chore_id));
       Object.assign(c, input);
       log('edit', c.id);
+      // next_due moves the open occurrence and clears its snooze (the server logs it as a restart)
+      const nd = msg.next_due;
+      if (nd !== undefined && nd !== null) {
+        const e = nd === '' ? 'First due must be a date like 2026-10-02, within ten years of today.' : firstDueError(nd, todayKey);
+        if (e) throw fail('invalid', e);
+        const o = open.find((x) => x.chore_id === c.id);
+        if (o && o.due !== nd) { const before = { ...o }; o.due = nd as string; o.snoozed_until = null; log('restart', c.id, () => { Object.assign(o, before); }); }
+      }
       return c.id;
     }
     const c: Chore = { ...input, id: id('chore'), active: true };

@@ -5,7 +5,7 @@ import {
   defaultHouseArea, defaultSnoozeDays, everyText, extraCards, extraFloorTabs, formError, hiddenUntilText, historyCsv, historyOutcome,
   isVisible, makePlaceOf, nextDue, pctText, pickCategory, placeKey, placeName, resolveHouseArea, roomCategories, showFrom, snoozeError,
   snoozeUntil, sortVMs, stripText, whereFromValue, whereOptions, whereValue,
-  buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowInput,
+  buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
 } from '../src/chores.ts';
 import type { ChoreVM } from '../src/chores.ts';
 import type { Chore, ChoreCategory, ChoresSnapshot, HistoryItem, Occurrence } from '../src/chores-types.ts';
@@ -786,4 +786,20 @@ test('planImport: categories match by name; new ones are made, up to 20; the res
   assert.deepEqual(p.noCat, ['C']);
   assert.match(previewText(p), /1 need a category/);
   assert.deepEqual(planImport(parsed(file([row({ name: 'E', category: 'Cat 3' })], { categories: [{ name: 'Cat 3', icon: 'tree' }] })), { ...EXP, categories: cats }, PLACES).make, []);
+});
+
+test('a Manage row: Next due is a date cell; only a moved day is sent, and a bad or empty one is refused in plain words', () => {
+  const c = chore('c1', { name: 'Gutters', reset_days: 90, show_before_days: 7, snooze_days: 7 });
+  const d = rowDraft(c, '2026-01-20');
+  assert.equal(d.due, '2026-01-20');
+  assert.equal(rowChanged(c, d, '2026-01-20'), false);
+  assert.equal(rowChanged(c, { ...d, due: '2026-01-02' }, '2026-01-20'), true);
+  assert.equal(rowNextDue(d, '2026-01-20'), undefined); // same day: nothing to send
+  assert.equal(rowNextDue({ ...d, due: '2025-10-02' }, '2026-01-20'), '2025-10-02'); // a past day is fine: it shows overdue
+  assert.equal(rowNextDue({ ...d, due: '2026-01-02' }, ''), undefined); // no open occurrence: nothing to move
+  assert.equal(rowDueError({ ...d, due: '2025-10-02' }, TODAY, '2026-01-20'), null);
+  assert.match(rowDueError({ ...d, due: '' }, TODAY, '2026-01-20')!, /Pick the day it is next due/);
+  assert.match(rowDueError({ ...d, due: '2026-02-30' }, TODAY, '2026-01-20')!, /Pick the day/);
+  assert.match(rowDueError({ ...d, due: '2037-01-01' }, TODAY, '2026-01-20')!, /within 10 years/);
+  assert.equal(rowDueError({ ...d, due: '' }, TODAY, ''), null); // a chore with no open day has no cell to check
 });

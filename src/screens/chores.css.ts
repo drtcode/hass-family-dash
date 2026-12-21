@@ -123,10 +123,11 @@ export const choresStyles = css`
   .ch-hb { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
   .ch-file { cursor: pointer; position: relative; }
   .ch-file:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
-  .ch-table.wide:has(.ch-ri) { min-width: 760px; }
+  .ch-table.wide:has(.ch-ri) { min-width: 720px; }
   .ch-table.wide:has(.ch-ri) th, .ch-table.wide:has(.ch-ri) td { padding: 8px 4px; }
   .ch-ri { width: 100%; min-width: 0; padding: 0 8px; }
   .ch-ri[type='number'] { width: 58px; padding: 0 6px; }
+  .ch-ri.ch-di { min-width: 150px; padding: 0 8px; }
   th > .ch-ri { min-width: 128px; }
   select.ch-ri { min-width: 112px; }
   .ch-end { display: flex; flex-direction: column; gap: 6px; }
