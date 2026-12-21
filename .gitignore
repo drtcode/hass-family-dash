@@ -26,3 +26,5 @@ NEEDS-PM.md
 DECISIONS.md
 rounds/
 research/
+__pycache__/
+.pytest_cache/
