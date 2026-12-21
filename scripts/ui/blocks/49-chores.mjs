@@ -133,6 +133,13 @@ export default async function () {
     const m = p.locator('dash-modal');
     check('Manage: a table of every chore, categories and settings', (await m.locator('tbody tr').count()) >= 18 && /Categories/.test(await m.textContent()) && /Whole-house chores show in/.test(await m.textContent()));
     check('Manage: the house-area select has a None choice, and the summary switch is there', /None: show a Whole house card/.test(await m.locator('#ch-ha').textContent()) && (await m.getByRole('button', { name: /^(On|Off)$/ }).count()) === 1);
+    // The house setting: whole-house chores move onto a room's card, and the Whole house card goes
+    await m.locator('#ch-ha').selectOption({ label: 'Lounge' }); await settled(page);
+    await page.keyboard.press('Escape'); await settled(page);
+    await press(page, p.getByRole('tab').first());
+    check('Manage: choosing a room for whole-house chores moves them there and drops the Whole house card', (await p.locator('section.ch-only h2:text-is("Whole house")').count()) === 0 && /smoke alarms|planters|gutters/i.test(await p.locator('section.room', { has: page.locator('h2:text-is("Lounge")') }).textContent() + await p.locator('section.room', { has: page.locator('h2:text-is("Lounge")') }).locator('.ch-line').textContent()));
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await press(page, p.getByRole('button', { name: 'Manage chores' }));
     await press(page, m.getByRole('button', { name: 'Edit Gutters' }));
     check('Manage: Edit opens the form, and Cancel (close) returns to Manage', (await head(m)) === 'Edit Gutters');
     await page.keyboard.press('Escape'); await settled(page);

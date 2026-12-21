@@ -31,11 +31,9 @@ export const choresStyles = css`
   .ch-sum { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .ch-more { color: var(--muted); font-size: 13px; white-space: nowrap; }
   .ch-sub { font-size: 13px; color: var(--muted); }
-  .room > .rhead .ch-sub { font-size: 13px; }
   .ch-extra { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 13px; }
   .ch-extra b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ch-note { font-size: 13px; margin-top: 6px; }
-  .ch-only .ch-line { margin-top: auto; }
 
   /* Badges: the tokens, never the mockup's hexes (red only for overdue) */
   .ch-pill { padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; flex: none; }
@@ -115,7 +113,6 @@ export const choresStyles = css`
   .ch-catrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
   .ch-catrow input { flex: 1; }
   .ch-catrow select { width: auto; min-width: 140px; }
-  .ch-manage-in { display: flex; flex-direction: column; gap: 10px; }
 
   /* Snooze prompt */
   .ch-snooze { display: flex; flex-direction: column; gap: 16px; }
@@ -151,8 +148,6 @@ export const choresStyles = css`
     .ch-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .ch-catrow { flex-wrap: wrap; }
-    .ch-tile { padding: 12px 14px; }
-    .ch-tv { font-size: 28px; }
   }
   @media (prefers-reduced-motion: reduce) { .ch-row { transition: none; } }
 `;

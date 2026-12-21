@@ -8,11 +8,8 @@ import type { Hass } from './types.ts';
 import type { ChoreCategory, ChoreInput, ChoreReport, ChoresSnapshot, HistoryItem } from './chores-types.ts';
 import { STALE_MS, agoText } from './chores.ts';
 
-/** hass.config as Home Assistant's frontend has it: `components` lists every loaded integration (not in types.ts yet). */
-type ConfigWithComponents = Hass['config'] & { components?: string[] };
-
 /** True when the House chores integration is loaded. When false nothing about chores renders anywhere (HA5). */
-export const choresAvailable = (h: Hass): boolean => !!(h.config as ConfigWithComponents).components?.includes('house_chores');
+export const choresAvailable = (h: Hass): boolean => !!h.config.components?.includes('house_chores');
 
 /**
  * True when rows must show as they were and actions must be disabled: the socket is down, no snapshot has
