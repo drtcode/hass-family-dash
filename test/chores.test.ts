@@ -529,13 +529,13 @@ test('mock: save, validation, archive, categories, settings, report', async () =
   await assert.rejects(ws(m, { type: 'house_chores/chore/save', ...input, where_kind: 'house' }), { code: 'invalid' });
   const saved = await ws(m, { type: 'house_chores/chore/save', ...input });
   assert.equal(saved.snapshot.open[0].due, '2026-01-12'); // today + every
-  const edit = await ws(m, { type: 'house_chores/chore/save', ...input, id: saved.id, name: 'Wipe the bench', reset_days: 14 });
+  const edit = await ws(m, { type: 'house_chores/chore/save', ...input, chore_id: saved.id, name: 'Wipe the bench', reset_days: 14 });
   assert.equal(edit.snapshot.chores[0].name, 'Wipe the bench');
   assert.equal(edit.snapshot.open[0].due, '2026-01-12'); // an edit leaves the open one's date alone
   await ws(m, { type: 'house_chores/act', occurrence_id: edit.snapshot.open[0].id, action: 'done' });
   const rep = await ws(m, { type: 'house_chores/report', days: 30 });
   assert.equal(rep.done, 0); // the chore was due in the future, so not in the period
-  await ws(m, { type: 'house_chores/chore/archive', id: saved.id });
+  await ws(m, { type: 'house_chores/chore/archive', chore_id: saved.id });
   assert.equal(m.peek().chores.length, 0);
   assert.equal(m.peek().open.length, 0);
   const cat = await ws(m, { type: 'house_chores/category/save', name: 'Pets', icon: 'paw' });

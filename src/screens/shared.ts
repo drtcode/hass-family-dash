@@ -12,7 +12,9 @@ export type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'medi
 /** What the detail sheet shows: one at a time. */
 export type Sheet =
   | { kind: 'batteries' } | { kind: 'forecast' } | { kind: 'camera'; id: string; name: string }
-  | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string }
+  | { kind: 'event'; ev: CalEvent } | { kind: 'device'; id: string; name: string } | { kind: 'room'; area: string; tab?: 'controls' | 'chores' }
+  // House chores (v0.31.0): a place with no controls, the edit form, the snooze prompt and Manage chores. `back` is the sheet to return to when this one closes.
+  | { kind: 'place'; key: string } | { kind: 'chore'; id?: string; place?: string; back?: Sheet } | { kind: 'snooze'; occ: string; back?: Sheet } | { kind: 'chores' }
   | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
   | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' } | { kind: 'show'; tab: ArrTab; id: number } | { kind: 'arradd'; tab: ArrTab };
 

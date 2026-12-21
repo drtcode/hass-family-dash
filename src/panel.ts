@@ -46,6 +46,12 @@ import {
   renderChip, renderLights, renderNow, renderScenes, sheetBatteries, sheetForecast, shownEvents, stripItems,
 } from './screens/now';
 import { renderAppliance, renderClimate, renderRoom, renderRooms, sheetAppliance, sheetDevice } from './screens/rooms';
+import {
+  applySnap, choresStrip, formTitle, newChoresUi, placeLabel, renderChoreToast, sheetChoreForm, sheetManage, sheetPlace, sheetSnooze, snoozeLabel, writeSheet,
+  type ChoresUi,
+} from './screens/chores';
+import { choresAvailable, subscribeChores } from './chores-api';
+import type { ChoresSnapshot } from './chores-types';
 import { renderSecurity, sheetCamera } from './screens/security';
 
 /** Idle limits (one clock: lastTouch). */
@@ -94,6 +100,11 @@ export class FamilyDashPanel extends LitElement {
   /** Settings sheet: Custom… picked, text not typed yet. */
   @state() artCustom = false;
   @state() sheet: Sheet | null = null;
+  /** House chores (v0.31.0): the last snapshot from the integration, when it arrived (Date.now()), why the socket dropped, and what the chore screens keep. */
+  @state() chores: ChoresSnapshot | null = null;
+  choresAt = 0;
+  @state() choresErr = '';
+  @state() choresUi: ChoresUi = newChoresUi();
   @state() sliding: Record<string, number> = {};
   @state() showAll = false;
   /** Rows of scenes and lights that fit in Now's right column (the wall tablet is short); null = all. */
@@ -382,7 +393,7 @@ export class FamilyDashPanel extends LitElement {
     if (changed.has('panel')) this.applyEffective();
     if (!this.hass) return;
     if (changed.has('hass')) {
-      if (!this.started) { this.started = true; this.subscribe(); this.subscribeSettings(); loadEvents(this); loadPins(this); }
+      if (!this.started) { this.started = true; this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }
       // Drop optimistic states once HA agrees (or after they go stale)
       const p = { ...this.pending };
       let dirty = false;
@@ -415,6 +426,17 @@ export class FamilyDashPanel extends LitElement {
       }
     }
   }
+
+  /** House chores: one snapshot at once, then one after every change. Absent integration: nothing happens (HA5). */
+  private async subscribeChores() {
+    const h = this.hass!;
+    if (!choresAvailable(h)) return;
+    const off = await subscribeChores(h, (s) => applySnap(this, s), (m) => { this.choresErr = m; });
+    this.unsubs.push(async () => off());
+  }
+
+  /** The Now strip's chores chip opens Rooms on All chores. */
+  openChores() { this.floor = '_chores'; this.go('rooms'); }
 
   // ---------- settings (the ⚙ sheet) ----------
 
@@ -741,7 +763,8 @@ export class FamilyDashPanel extends LitElement {
 
   closeSheet = () => {
     if (this.sheet?.kind === 'pin') { this.pad = null; this.padThen = null; }
-    this.sheet = null;
+    const back = this.sheet && 'back' in this.sheet ? this.sheet.back : undefined; // the chore form and the snooze prompt return to the sheet they came from
+    this.sheet = back ?? null;
     this.preview = null;
     const o = this.opener;
     this.opener = undefined;
@@ -794,7 +817,7 @@ export class FamilyDashPanel extends LitElement {
     else this.call('light', 'turn_off', entity);
   }
 
-  lock = () => { this.adultBy = null; if (this.sheet?.kind === 'pin') this.closeSheet(); };
+  lock = () => { this.adultBy = null; if (this.sheet?.kind === 'pin') this.closeSheet(); else if (writeSheet(this.sheet)) this.sheet = null; };
 
   savePins(r: PinRecord) { return savePins(this, r); }
 
@@ -856,6 +879,7 @@ export class FamilyDashPanel extends LitElement {
       <div class="ver" aria-hidden="true">${__DASH_VERSION__}</div>
       ${this.sleeping ? this.renderNight() : this.artOn ? this.renderArt() : nothing}
       ${this.renderSheet()}
+      ${this.sheet ? nothing : renderChoreToast(this)}
     </div>`;
   }
 
@@ -892,7 +916,7 @@ export class FamilyDashPanel extends LitElement {
    * included), running appliances (least time left first), done ones, the update,
    * then batteries and chores.
    */
-  stripItems() { return stripItems(this); }
+  stripItems() { const c = choresStrip(this); return c ? [...stripItems(this), c] : stripItems(this); }
 
   /** Calendars hidden in the Calendar view (this screen only) are hidden on Now and in the strip too. */
   shownCal = (ev: CalEvent) => eventShown(ev, this.calendarIds(), this.calHidden);
@@ -934,8 +958,12 @@ export class FamilyDashPanel extends LitElement {
         if (!r) return nothing;
         label = r.name; body = renderRoom(this, r, true); break;
       }
+      case 'place': label = placeLabel(this, s.key); body = sheetPlace(this, s.key); break;
+      case 'chore': label = formTitle(this); body = sheetChoreForm(this); break;
+      case 'snooze': label = snoozeLabel(this, s.occ); body = sheetSnooze(this, s.occ); break;
+      case 'chores': label = 'Manage chores'; body = sheetManage(this); break;
     }
-    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => closePop(this, false)}>${body}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => closePop(this, false)}>${body}${renderChoreToast(this, true)}</dash-modal>`;
   }
 
   @state() arrUrlDraft: Partial<Record<ArrApp, string>> = {};

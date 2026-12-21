@@ -1,6 +1,6 @@
 import {
   mdiAlertCircleOutline, mdiBatteryAlertVariantOutline, mdiDoorOpen, mdiLockOpenVariantOutline,
-  mdiLockAlertOutline, mdiTrashCanOutline, mdiWater, mdiWeatherCloudy, mdiWeatherFog, mdiWeatherHail,
+  mdiBroom, mdiLockAlertOutline, mdiTrashCanOutline, mdiWater, mdiWeatherCloudy, mdiWeatherFog, mdiWeatherHail,
   mdiWeatherLightning, mdiWeatherLightningRainy, mdiWeatherNight, mdiWeatherNightPartlyCloudy,
   mdiWeatherPartlyCloudy, mdiWeatherPouring, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSnowyRainy,
   mdiWeatherSunny, mdiWeatherWindy, mdiWeatherWindyVariant, mdiWashingMachine, mdiTumbleDryer, mdiDishwasher, mdiFridgeOutline,
@@ -113,6 +113,9 @@ export interface AlertVM {
   /** Tapping the chip opens this appliance. */
   appliance?: string;
 }
+
+/** The Now strip's House chores chip (v0.31.0): the info tone, never the red alert (overdue chores need no grown-up). A tap opens Rooms > All chores. */
+export const choresAlert = (detail: string): AlertVM => ({ id: 'chores', level: 'info', icon: mdiBroom, title: 'Chores', detail });
 
 export function alerts(h: Hass, now: Date, events: CalEvent[], hiddenCalendars: Set<string> = new Set()): AlertVM[] {
   const tz = h.config.time_zone;

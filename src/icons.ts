@@ -1,7 +1,8 @@
 // The few icons Home Assistant settings may name, imported one by one (never
 // all of MDI): a registry icon outside this list falls back to a generic one.
 import {
-  mdiGarage, mdiHomeFloor0, mdiHomeFloor1, mdiHomeFloor2, mdiHomeFloor3, mdiHomeFloorB, mdiHomeFloorG,
+  mdiBroom, mdiCarOutline, mdiCheckboxMarkedCircleOutline, mdiPaw, mdiSprayBottle, mdiToolboxOutline, mdiTrashCanOutline, mdiTreeOutline,
+  mdiWaterOutline, mdiWrenchOutline, mdiGarage, mdiHomeFloor0, mdiHomeFloor1, mdiHomeFloor2, mdiHomeFloor3, mdiHomeFloorB, mdiHomeFloorG,
   mdiHomeFloorL, mdiHomeFloorNegative1, mdiHomeOutline, mdiHomeRoof, mdiTree,
 } from '@mdi/js';
 
@@ -23,3 +24,10 @@ export function floorIcon(f: { name: string; icon?: string | null; level?: numbe
   if (typeof f.level === 'number' && BY_LEVEL[f.level]) return BY_LEVEL[f.level];
   return mdiHomeOutline;
 }
+
+/** A chore category's icon by the key the House chores integration stores (section 6.7 of the v0.31.0 plan); an unknown key reads as "other". */
+const CATEGORY: Record<string, string> = {
+  broom: mdiBroom, wrench: mdiWrenchOutline, tree: mdiTreeOutline, spray: mdiSprayBottle, trash: mdiTrashCanOutline, paw: mdiPaw,
+  car: mdiCarOutline, tools: mdiToolboxOutline, water: mdiWaterOutline, other: mdiCheckboxMarkedCircleOutline,
+};
+export const categoryIcon = (key: string | undefined): string => CATEGORY[key ?? ''] ?? mdiCheckboxMarkedCircleOutline;
