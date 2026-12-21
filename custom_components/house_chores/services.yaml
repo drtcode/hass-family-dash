@@ -108,6 +108,10 @@ add_chore:
       default: false
       selector:
         boolean:
+    first_due:
+      example: "2026-10-02"
+      selector:
+        date:
     by:
       example: "Robin"
       selector:

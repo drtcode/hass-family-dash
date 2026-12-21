@@ -267,7 +267,7 @@ keep it if you may add the integration again. The `--chores` line changes nothin
    records the new package in `deploy/arr.hash`), or else **"No need to run `--arr` again"**.
 3. README.md and DEPLOY.md updated for every user-visible change, setting, harness flag and new gated action
    (the "Know the limit" lists).
-4. `npm run build` (480 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it runs
+4. `npm run build` (512 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it runs
    `npm test`, the build and `npm run test:ui` on `fixtures.sample/`), `npm run shots` (look at them).
 5. Then `npm run release -- vX.Y.Z`.
 

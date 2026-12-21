@@ -5,10 +5,11 @@ import {
   defaultHouseArea, defaultSnoozeDays, everyText, extraCards, extraFloorTabs, formError, hiddenUntilText, historyCsv, historyOutcome,
   isVisible, makePlaceOf, nextDue, pctText, pickCategory, placeKey, placeName, resolveHouseArea, roomCategories, showFrom, snoozeError,
   snoozeUntil, sortVMs, stripText, whereFromValue, whereOptions, whereValue,
+  buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
 } from '../src/chores.ts';
 import type { ChoreVM } from '../src/chores.ts';
 import type { Chore, ChoreCategory, ChoresSnapshot, HistoryItem, Occurrence } from '../src/chores-types.ts';
-import { choresAvailable, choresStale, plainError, staleLine, subscribeChores } from '../src/chores-api.ts';
+import { choresAvailable, choresStale, listChores, plainError, saveChore, socketUp, staleLine, subscribeChores } from '../src/chores-api.ts';
 import { choresMock } from '../src/dev/chores-mock.ts';
 import type { Hass } from '../src/types.ts';
 
@@ -583,4 +584,222 @@ test('mock: subscribe sends the snapshot at once and again after a change; offli
   assert.deepEqual(seen[1], { error: 'Connection lost' });
   await assert.rejects(ws(o, { type: 'house_chores/list' }), /Connection lost/);
   await off2();
+});
+
+// ---------- v0.31.1: the poll keeps "fresh" true while the list is quiet ----------
+
+test('pollKind: a changed answer is applied; the same one, or an older one of the same run that lost a race, only refreshes the time', () => {
+  const held = { rev: 5, today: TODAY, boot: 'a' };
+  assert.equal(pollKind(null, held), 'apply');
+  assert.equal(pollKind(held, { rev: 6, today: TODAY, boot: 'a' }), 'apply');
+  assert.equal(pollKind(held, { rev: 5, today: TODAY, boot: 'a' }), 'touch');
+  assert.equal(pollKind(held, { rev: 4, today: TODAY, boot: 'a' }), 'touch');
+  assert.equal(pollKind(held, { rev: 5, today: '2026-01-06', boot: 'a' }), 'apply'); // midnight moves "today" without a change
+});
+
+test('a restart of the integration (new boot, rev back at 1) replaces the held list: it is never shown as fresh (HA4)', () => {
+  const held = { rev: 40, today: TODAY, boot: 'a' };
+  const after = { rev: 1, today: TODAY, boot: 'b' };
+  assert.equal(pollKind(held, after), 'apply');
+  assert.equal(isOlderAnswer(held, after), false);
+  assert.equal(isOlderAnswer(held, { rev: 39, today: TODAY, boot: 'a' }), true);
+  // the integration without a boot id (0.31.0): a lower rev is taken as the newer list, so nothing stays frozen
+  assert.equal(pollKind({ rev: 40, today: TODAY }, { rev: 1, today: TODAY }), 'apply');
+  assert.equal(isOlderAnswer({ rev: 40, today: TODAY }, { rev: 1, today: TODAY }), false);
+  assert.equal(isOlderAnswer(null, after), false);
+});
+
+test('staleness after a quiet 10 minutes: a poll every 30 s keeps the snapshot fresh; without one it turns stale after 2 minutes', () => {
+  const t0 = 1_000_000_000;
+  let at = t0; // the last good answer
+  for (let t = t0; t <= t0 + 600_000; t += 30_000) { at = t; assert.equal(choresStale(at, t + 1000, true), false); }
+  assert.equal(choresStale(t0, t0 + 120_001, true), true); // the v0.31.0 bug: no answer, no push
+  assert.equal(choresStale(at, t0 + 600_000 + 119_000, true), false);
+  assert.equal(choresStale(at, t0 + 600_000 + 30_000, false), true); // socket down: stale at once
+});
+
+test('socketUp reads hass.connected; a harness without it counts as up', () => {
+  assert.equal(socketUp({} as unknown as Hass), true);
+  assert.equal(socketUp({ connected: true } as unknown as Hass), true);
+  assert.equal(socketUp({ connected: false } as unknown as Hass), false);
+});
+
+test('listChores returns a snapshot and refuses anything else; a failure is plain words', async () => {
+  const good = snap([[chore('a'), TODAY]]);
+  assert.equal(await listChores({ callWS: async () => good } as unknown as Hass), good);
+  await assert.rejects(listChores({ callWS: async () => ({ nope: 1 }) } as unknown as Hass), /Couldn't reach/);
+  await assert.rejects(listChores({ callWS: async () => { throw new Error('closed'); } } as unknown as Hass), /Couldn't reach/);
+});
+
+// ---------- v0.31.1: First due on ----------
+
+test('firstDueError: a day within 3650 days either side; past is fine; anything else in plain words', () => {
+  assert.equal(firstDueError('2026-01-05', TODAY), null);
+  assert.equal(firstDueError('2025-10-02', TODAY), null); // the filter changed on Oct 2: it starts overdue
+  assert.equal(firstDueError('2036-01-03', TODAY), null); // 3650 days
+  assert.match(firstDueError('2036-01-04', TODAY)!, /within 10 years/);
+  assert.match(firstDueError('2016-01-05', TODAY)!, /within 10 years/);
+  assert.equal(firstDueError('', TODAY), null); // empty: the server starts it at today + every
+  for (const bad of ['2026-1-5', '2026-02-30', 'tomorrow', '2026-13-01', null, undefined, 20260105]) assert.match(firstDueError(bad, TODAY)!, /Pick the day/, String(bad));
+});
+
+test('firstDueText names the day and how far away it is', () => {
+  assert.equal(firstDueText('2026-01-05', TODAY), 'First due Mon, Jan 5 (today).');
+  assert.equal(firstDueText('2026-01-02', TODAY), 'First due Fri, Jan 2 (3 days ago).');
+  assert.equal(firstDueText('2026-01-06', TODAY), 'First due Tue, Jan 6 (in 1 day).');
+  assert.equal(firstDueText('', TODAY), '');
+});
+
+test('saveChore sends first_due for a new chore only', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const h = { callWS: async (m: Record<string, unknown>) => { sent.push(m); return { id: 'x', snapshot: snap([]) }; } } as unknown as Hass;
+  const input = { category_id: 'c', where_kind: 'house', where_id: null, name: 'A', description: '', reset_days: 7, show_before_days: 0, snooze_days: 0, fixed_schedule: false } as const;
+  await saveChore(h, input, { first_due: '2026-01-02' });
+  await saveChore(h, input, { id: 'chore_1', first_due: '2026-01-02' });
+  await saveChore(h, input);
+  assert.equal(sent[0].first_due, '2026-01-02');
+  assert.equal('first_due' in sent[1], false);
+  assert.equal(sent[1].chore_id, 'chore_1');
+  assert.equal('first_due' in sent[2], false);
+});
+
+test('mock: first_due sets a new chore\'s first due day (past, today, future); too far or not a day is refused; an edit ignores it', async () => {
+  const m = mock('empty');
+  const base = { type: 'house_chores/chore/save', category_id: 'cat_cleaning', where_kind: 'house', where_id: null, name: 'Filter', description: '', reset_days: 182, show_before_days: 0, snooze_days: 0, fixed_schedule: false };
+  const dueOf = (r: { id: string; snapshot: ChoresSnapshot }) => r.snapshot.open.find((o) => o.chore_id === r.id)!.due;
+  assert.equal(dueOf(await ws(m, { ...base })), '2026-07-06'); // no first_due: today + every
+  const past = await ws(m, { ...base, name: 'Past', first_due: '2025-10-02' });
+  assert.equal(dueOf(past), '2025-10-02');
+  assert.equal(dueOf(await ws(m, { ...base, name: 'Today', first_due: TODAY })), TODAY);
+  assert.equal(dueOf(await ws(m, { ...base, name: 'Later', first_due: '2026-02-01' })), '2026-02-01');
+  await assert.rejects(ws(m, { ...base, name: 'Far', first_due: '2040-01-01' }), { code: 'invalid' });
+  await assert.rejects(ws(m, { ...base, name: 'Bad', first_due: '5 Jan' }), { code: 'invalid' });
+  const edit = await ws(m, { ...base, chore_id: past.id, name: 'Past', first_due: '2026-03-03' });
+  assert.equal(dueOf(edit), '2025-10-02'); // ignored on an edit
+});
+
+// ---------- v0.31.1: Manage chores rows in place ----------
+
+test('a Manage row: unchanged until a cell differs; rowInput keeps the other fields', () => {
+  const c = chore('a', { name: 'Toilet', description: 'Inside and out', where_kind: 'floor', where_id: 'up', fixed_schedule: true, reset_days: 7, show_before_days: 2, snooze_days: 3 });
+  const d = rowDraft(c);
+  assert.equal(rowChanged(c, d), false);
+  assert.equal(rowChanged(c, { ...d, name: 'Toilet seat' }), true);
+  assert.equal(rowChanged(c, { ...d, where: 'area:kitchen' }), true);
+  assert.equal(rowChanged(c, { ...d, reset: '7' }), false);
+  assert.deepEqual(rowInput(c, { ...d, name: ' Toilet seat ', reset: '14', show: '', where: 'area:kitchen' }), {
+    name: 'Toilet seat', description: 'Inside and out', category_id: 'c', where_kind: 'area', where_id: 'kitchen', reset_days: 14, show_before_days: 0, snooze_days: 3, fixed_schedule: true,
+  });
+  assert.match(formError(rowInput(c, { ...d, reset: '0' }))!, /Every/); // the row's error text is formError's
+  assert.match(formError(rowInput(c, { ...d, name: '  ' }))!, /name/);
+});
+
+// ---------- v0.31.1: export and import ----------
+
+const EXP = snap([[chore('a', { name: 'Toilet', where_id: 'kitchen' }), '2026-01-08'], [chore('b', { name: 'Gutters', where_kind: 'house', where_id: null, category_id: 'y', reset_days: 180 }), '2026-02-01'],
+  [chore('c', { name: 'Hall floor', where_kind: 'floor', where_id: 'down' }), '2026-01-06']]);
+const nameOf = (v: string) => ({ house: 'Whole house', 'area:kitchen': 'Kitchen', 'floor:down': 'Ground floor' } as Record<string, string>)[v] ?? '';
+const PLACES = [{ value: 'house', name: 'Whole house' }, { value: 'floor:down', name: 'Ground floor' }, { value: 'floor:up', name: 'Top floor' }, { value: 'area:kitchen', name: 'Kitchen' }, { value: 'area:bath', name: 'Bathroom' }, { value: 'area:bath2', name: 'bathroom ' }];
+const row = (o: Record<string, unknown> = {}) => ({ name: 'Wipe', description: '', category: 'Cleaning', where_kind: 'area', where_name: 'Kitchen', where_id: 'kitchen', reset_days: 7, show_before_days: 0, snooze_days: 0, fixed_schedule: false, next_due: '2026-01-09', ...o });
+const file = (chores: unknown[], extra: Record<string, unknown> = {}) => JSON.stringify({ format: 'house-chores', version: 1, categories: [{ name: 'Cleaning', icon: 'broom' }], chores, ...extra });
+const parsed = (text: string) => { const r = parseImport(text, TODAY); assert.ok('file' in r, JSON.stringify(r)); return r.file; };
+
+test('buildExport: categories in order, chores with places by id and by name, the open due date, no history', () => {
+  const e = buildExport(EXP, nameOf);
+  assert.equal(e.format, 'house-chores'); assert.equal(e.version, 1);
+  assert.deepEqual(e.categories[0], { name: 'Cleaning', icon: 'broom' });
+  assert.deepEqual(e.chores[0], { name: 'Toilet', description: '', category: 'Cleaning', where_kind: 'area', where_name: 'Kitchen', where_id: 'kitchen', reset_days: 7, show_before_days: 0, snooze_days: 0, fixed_schedule: false, next_due: '2026-01-08' });
+  assert.equal(e.chores[1].where_name, 'Whole house'); assert.equal(e.chores[1].where_id, null); assert.equal(e.chores[1].category, 'Yard');
+  assert.equal(exportFileName('2026-12-11'), 'house-chores-2026-12-11.json');
+  assert.ok(!('history' in e));
+  // a round trip: what we export, we can read back with nothing lost
+  const back = parsed(JSON.stringify(e));
+  assert.equal(back.rows.length, 3); assert.equal(back.bad.length, 0);
+  assert.deepEqual(back.rows[0], e.chores[0]);
+});
+
+test('parseImport: refuses what is not ours, without throwing', () => {
+  const err = (t: string) => { const r = parseImport(t, TODAY); return 'error' in r ? r.error : ''; };
+  for (const t of ['', 'not json', '[]', 'null', '"x"', '{}', '{"format":"other","version":1,"chores":[]}', '{"format":"house-chores","version":2,"chores":[]}', '{"format":"house-chores","version":1}', '{"format":"house-chores","version":1,"chores":{}}'])
+    assert.match(err(t), /not a chores file/, t);
+  assert.match(err(' '.repeat(200 * 1024 + 1)), /too big/);
+  assert.match(err(file(Array.from({ length: 501 }, () => row()))), /too big/);
+  assert.equal(err(file(Array.from({ length: 500 }, () => row()))), '');
+});
+
+test('parseImport: every row is type-checked; the bad ones are listed by number, the rest still come in', () => {
+  const f = parsed(file([
+    row({ name: 'Good one' }), 'text', null, [], row({ name: 5 }), row({ name: '   ' }), row({ name: 'x'.repeat(101) }), row({ description: 'd'.repeat(501) }), row({ category: '' }),
+    row({ category: 'c'.repeat(41) }), row({ where_kind: 'garage' }), row({ where_kind: 'area', where_id: 7 }), row({ reset_days: 0 }), row({ reset_days: '7' }), row({ reset_days: 7.5 }),
+    row({ show_before_days: 7 }), row({ snooze_days: 366 }), row({ fixed_schedule: 'yes' }), row({ next_due: '2040-01-01' }), row({ next_due: 'soon' }), row({ where_name: 'w'.repeat(101) }),
+    row({ name: 'No date', next_due: null }), row({ name: 'House one', where_kind: 'house', where_id: 99, where_name: 'Whole house' }),
+  ]));
+  assert.deepEqual(f.rows.map((r) => r.name), ['Good one', 'No date', 'House one']);
+  assert.equal(f.rows[2].where_id, null); // a house chore has no id, whatever the file says
+  assert.equal(f.bad.length, 20);
+  assert.match(f.bad[0], /^Row 2: /);
+  assert.ok(f.bad.every((b) => /^Row \d+: /.test(b)));
+  assert.match(f.bad.find((b) => b.startsWith('Row 6:'))!, /name/);
+});
+
+test('parseImport: keeps markup as plain text, trims, and ignores keys it does not know', () => {
+  const f = parsed(file([row({ name: ' <img src=x onerror=alert(1)> ', __proto__: { polluted: 1 }, extra: 'ignored', where_name: ' Kitchen ' })]));
+  assert.equal(f.rows[0].name, '<img src=x onerror=alert(1)>');
+  assert.equal(f.rows[0].where_name, 'Kitchen');
+  assert.ok(!('extra' in f.rows[0]));
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+  assert.deepEqual(parsed(file([], { categories: [{ name: ' Zed ', icon: 'nope' }, { name: 5 }, 'x', null] })).categories, [{ name: 'Zed', icon: 'other' }]);
+  assert.equal(parsed(file([], { categories: Array.from({ length: 30 }, (_, i) => ({ name: `C${i}`, icon: 'broom' })) })).categories.length, 20);
+});
+
+test('planImport: new, already there, places by id then by name, needs a place', () => {
+  const f = parsed(file([
+    row({ name: 'Toilet' }),                                                                    // same name + same place as an existing chore: already there
+    row({ name: 'toilet ' }),                                                                   // the same again (case and spaces): already there
+    row({ name: 'New by id' }),                                                                 // area:kitchen exists
+    row({ name: 'New by name', where_id: 'old_id', where_name: 'kitchen' }),                    // no such id, one Kitchen by name
+    row({ name: 'Ambiguous', where_id: 'x', where_name: 'Bathroom' }),                          // two places named Bathroom: needs a place
+    row({ name: 'Nowhere', where_id: 'x', where_name: 'Attic' }),
+    row({ name: 'Floor named like a room', where_kind: 'floor', where_id: 'zz', where_name: 'Kitchen' }), // a floor by that name: none
+    row({ name: 'Whole', where_kind: 'house', where_id: null, where_name: 'Whole house' }),
+    row({ name: 'Floor', where_kind: 'floor', where_id: 'up', where_name: 'Top floor', next_due: null }),
+    row({ name: 'New by id' }),                                                                 // a repeat inside the file: already there
+  ]));
+  const p = planImport(f, EXP, PLACES);
+  assert.deepEqual(p.add.map((a) => [a.label, a.input.where_kind, a.input.where_id]), [['New by id', 'area', 'kitchen'], ['New by name', 'area', 'kitchen'], ['Whole', 'house', null], ['Floor', 'floor', 'up']]);
+  assert.equal(p.same, 3);
+  assert.deepEqual(p.noPlace, ['Ambiguous', 'Nowhere', 'Floor named like a room']);
+  assert.equal(p.add[0].first_due, '2026-01-09'); // next_due becomes first_due
+  assert.equal('first_due' in p.add[3], false);
+  assert.equal(previewText(p), '10 chores: 4 new, 3 already there, 3 need a place');
+  assert.equal(leftOutText(p), '3 already there, 3 need a place');
+});
+
+test('planImport: categories match by name; new ones are made, up to 20; the rest are left out', () => {
+  const cats = Array.from({ length: 20 }, (_, i) => ({ id: `k${i}`, name: `Cat ${i}`, icon: 'broom', sort: i }));
+  const s = { ...EXP, categories: cats.slice(0, 18).concat([{ id: 'cc', name: 'Cleaning', icon: 'broom', sort: 18 }]) }; // 19 categories
+  const f = parsed(file([row({ name: 'A', category: 'cleaning' }), row({ name: 'B', category: 'Brand new' }), row({ name: 'C', category: 'Too many' }), row({ name: 'D', category: 'brand NEW' })],
+    { categories: [{ name: 'Brand new', icon: 'tree' }, { name: 'Too many', icon: 'paw' }] }));
+  const p = planImport(f, s, PLACES);
+  assert.deepEqual(p.make, [{ name: 'Brand new', icon: 'tree' }]); // one slot left: 19 + 1 = 20
+  assert.deepEqual(p.add.map((a) => a.label), ['A', 'B', 'D']);
+  assert.deepEqual(p.noCat, ['C']);
+  assert.match(previewText(p), /1 need a category/);
+  assert.deepEqual(planImport(parsed(file([row({ name: 'E', category: 'Cat 3' })], { categories: [{ name: 'Cat 3', icon: 'tree' }] })), { ...EXP, categories: cats }, PLACES).make, []);
+});
+
+test('a Manage row: Next due is a date cell; only a moved day is sent, and a bad or empty one is refused in plain words', () => {
+  const c = chore('c1', { name: 'Gutters', reset_days: 90, show_before_days: 7, snooze_days: 7 });
+  const d = rowDraft(c, '2026-01-20');
+  assert.equal(d.due, '2026-01-20');
+  assert.equal(rowChanged(c, d, '2026-01-20'), false);
+  assert.equal(rowChanged(c, { ...d, due: '2026-01-02' }, '2026-01-20'), true);
+  assert.equal(rowNextDue(d, '2026-01-20'), undefined); // same day: nothing to send
+  assert.equal(rowNextDue({ ...d, due: '2025-10-02' }, '2026-01-20'), '2025-10-02'); // a past day is fine: it shows overdue
+  assert.equal(rowNextDue({ ...d, due: '2026-01-02' }, ''), undefined); // no open occurrence: nothing to move
+  assert.equal(rowDueError({ ...d, due: '2025-10-02' }, TODAY, '2026-01-20'), null);
+  assert.match(rowDueError({ ...d, due: '' }, TODAY, '2026-01-20')!, /Pick the day it is next due/);
+  assert.match(rowDueError({ ...d, due: '2026-02-30' }, TODAY, '2026-01-20')!, /Pick the day/);
+  assert.match(rowDueError({ ...d, due: '2037-01-01' }, TODAY, '2026-01-20')!, /within 10 years/);
+  assert.equal(rowDueError({ ...d, due: '' }, TODAY, ''), null); // a chore with no open day has no cell to check
 });

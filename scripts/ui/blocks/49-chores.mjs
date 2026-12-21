@@ -1,7 +1,9 @@
 // test:ui block 49: House chores in Rooms (v0.31.0): the second bar, the chore line and its tick, Undo, the room sheet's Chores side, snooze, the form,
 // Archive's hold, All chores, the report, Manage chores, the Now chip, kid-safe (view only), the socket down, and the integration missing.
 // The harness flag ?chores=1 (src/dev/chores-mock.ts) gives about 20 made-up chores; ?chores=offline, empty and 0 are in the harness header.
+// v0.31.1 adds: the 30 s poll (quiet is not stale), First due on, several places at once, rows edited in place, export and import.
 // Run alone: npm run test:ui -- --only 49
+import { readFileSync } from 'node:fs';
 import { check, settled, open, panel, advance, hold, grownUp, until } from '../helpers.mjs';
 export const title = '49. House chores in Rooms: lines, sheet, snooze, form, report, kid-safe, offline, missing';
 export default async function () {
@@ -76,7 +78,8 @@ export default async function () {
     check('Snooze: Undo brings it back', (await m.locator('.ch-row.dim', { hasText: 'Vacuum' }).count()) === 0);
     // The form: validate, save, category fallback
     await press(page, m.getByRole('button', { name: 'Add a chore here' }));
-    check('Form: Add opens with Where set to this room', (await head(m)) === 'Add chore' && /lounge/i.test(await m.locator('select').nth(1).evaluate((s) => s.selectedOptions[0].textContent)));
+    check('Form: Add opens with this room ticked in the Where list, and First due on empty (optional)', (await head(m)) === 'Add chore' && (await m.locator('.ch-places input:checked').count()) === 1
+      && /lounge/i.test(await m.locator('.ch-places input:checked + span').textContent()) && (await m.locator('input[type=date]').inputValue()) === '');
     await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
     check('Form: an empty name is refused in plain words', /Give the chore a name/.test(await m.textContent()));
     await m.locator('input[type=text]').fill('Wipe the skirting');
@@ -84,7 +87,7 @@ export default async function () {
     await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
     check('Form: Every 0 is refused', /Every/.test(await m.locator('.ch-err').textContent()));
     await m.locator('input[type=number]').first().fill('7'); await settled(page);
-    check('Form: the hint says when it is first due', /First due \w+, \w+ \d+ \(today \+ every\)/.test(await m.textContent()));
+    check('Form: the hint says when it is first due, and what comes after', /Leave the date empty: first due Fri, Dec 18 \(today \+ every 7 days\)\./.test(await m.textContent()));
     await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
     await until(async () => /Added Wipe the skirting/.test(await toastText(p)));
     check('Form: Save adds it, shows the due day and returns to the room sheet', /Added Wipe the skirting\. Due \w+, \w+ \d+\./.test(await toastText(p)) && (await m.getByRole('tab', { name: /^Chores/ }).count()) === 1 && (await m.locator('.ch-row', { hasText: 'Wipe the skirting' }).count()) === 1);
@@ -251,11 +254,155 @@ export default async function () {
     await page.keyboard.press('Escape'); await settled(page);
     await press(page, p.getByRole('tab', { name: /All chores/ }));
     check('Phone (390): All chores fits the width', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    await press(page, p.getByRole('button', { name: 'Manage chores' }));
+    check('Phone (390): Manage chores scrolls its table sideways, the fields are 44 px, and the page does not move', await p.locator('dash-modal .ch-scroll').first().evaluate((el) => el.scrollWidth > el.clientWidth)
+      && (await size(p.locator('dash-modal .ch-ri')))[1] === 44 && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await page.close();
     const rm = await open('?sun=up&view=rooms&chores=1', T, { fixtures: 'sample' });
     await rm.page.emulateMedia({ reducedMotion: 'reduce' });
     await press(rm.page, panel(rm.page).getByRole('tab', { name: /All chores/ }));
     check('Reduced motion: a chore row does not fade', await panel(rm.page).locator('.ch-row').first().evaluate((el) => getComputedStyle(el).transitionDuration.split(',').every((d) => parseFloat(d) === 0)));
     await rm.page.close();
+  }
+  {
+    // v0.31.1: a quiet list is not a stale one. The integration only pushes when something changes, so the dash asks every 30 s.
+    const { page } = await rooms(1);
+    const p = panel(page);
+    await advance(page, 10 * 60_000);
+    const tick = p.locator('section.room', { hasText: 'Vacuum' }).locator('.ch-tick');
+    check('Quiet for 10 minutes: the chore line\'s tick is still enabled', await tick.isEnabled());
+    await press(page, p.locator('section.room', { hasText: 'Vacuum' }).locator('.ch-open'));
+    const m = p.locator('dash-modal');
+    check('Quiet for 10 minutes: the sheet\'s tick, Add and icon buttons are enabled, with no stale line', (await m.locator('.ch-stale').count()) === 0
+      && await m.locator('.ch-add, .ch-ibtn, .ch-tick').evaluateAll((els) => els.length >= 4 && els.every((e) => !e.disabled)));
+    // The socket (hass.connected) drops and comes back: stale at once, then a fresh ask puts it right
+    const hass = (connected) => p.evaluate((el, c) => { el.__h ??= el.hass; el.hass = { ...el.__h, connected: c }; }, connected);
+    await hass(false); await settled(page);
+    check('Socket down: the sheet says it can\'t reach Home Assistant and the buttons are off', /Can't reach Home Assistant/.test(await m.locator('.ch-stale').textContent())
+      && await m.locator('.ch-add, .ch-ibtn, .ch-tick').evaluateAll((els) => els.every((e) => e.disabled)));
+    await hass(true); await advance(page, 300); await settled(page);
+    check('Socket back: it asks at once, and the buttons and the stale line are right again', (await m.locator('.ch-stale').count()) === 0
+      && await m.locator('.ch-add, .ch-ibtn, .ch-tick').evaluateAll((els) => els.every((e) => !e.disabled)));
+    await page.close();
+    const off = await rooms('offline');
+    const q = panel(off.page);
+    await advance(off.page, 10 * 60_000);
+    await press(off.page, q.locator('section.room .ch-open').first());
+    const om = q.locator('dash-modal');
+    check('Offline for 10 minutes: the buttons are off and the line says when it last got an answer', /Can't reach Home Assistant · last checked \d+ min ago/.test(await om.locator('.ch-stale').textContent())
+      && await om.locator('.ch-add, .ch-ibtn, .ch-tick').evaluateAll((els) => els.length >= 4 && els.every((e) => e.disabled)));
+    await off.page.close();
+  }
+  {
+    // v0.31.1: Add chore: First due on, and one chore for each ticked place
+    const { page } = await rooms(1);
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    const toAdd = async () => { await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' })); await press(page, m.getByRole('button', { name: 'Add chore' })); };
+    const pick = (name) => m.locator('.ch-places label', { hasText: name }).locator('input');
+    await toAdd();
+    const list = await m.locator('.ch-places label').allTextContents();
+    check('Add: Where is a list of tick boxes: Whole house, floors, rooms (with the floors marked)', list[0] === 'Whole house' && list.some((t) => /Ground floor · whole floor/.test(t)) && list.some((t) => t.trim() === 'Kitchen'));
+    check('Add: from Manage, Whole house is ticked and First due on is empty', (await m.locator('.ch-places input:checked').count()) === 1 && (await pick('Whole house').isChecked()) && (await m.locator('input[type=date]').inputValue()) === '');
+    await m.locator('input[type=text]').fill('Sample sweep');
+    await pick('Whole house').uncheck(); await settled(page);
+    await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
+    check('Add: with no place ticked it says so in plain words', /Tick at least one place/.test(await m.locator('.ch-err').textContent()));
+    await m.locator('input[type=date]').fill('2040-01-01'); await pick('Kitchen').check(); await settled(page);
+    await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
+    check('Add: a day more than 10 years away is refused in plain words', /within 10 years/.test(await m.locator('.ch-err').textContent()));
+    await m.locator('input[type=date]').fill('2026-12-08');
+    await pick('Lounge').check(); await pick('Study').check(); await settled(page);
+    check('Add: the button says how many places, and the hint says the first due day is 3 days ago', (await m.getByRole('button', { name: 'Add to 3 places' }).count()) === 1 && /First due Tue, Dec 8 \(3 days ago\)\./.test(await m.textContent()));
+    // The second save fails: stop, say where, keep the form open with the place already made unticked
+    await p.evaluate((el) => { const h = el.hass; let n = 0; el.__ok = h; el.hass = { ...h, callWS: (msg) => (msg.type === 'house_chores/chore/save' && ++n === 2 ? Promise.reject(new Error('Connection lost')) : h.callWS(msg)) }; });
+    await press(page, m.getByRole('button', { name: 'Add to 3 places' }));
+    await until(async () => (await m.locator('.ch-err').count()) === 1);
+    const err = await m.locator('.ch-err').textContent();
+    check('Add: when one fails it stops, names the place and says how many were done', /^1 place done\. Couldn't add it to \w+: /.test(err) && !/Connection lost/.test(err), err);
+    check('Add: the form stays open, the place made is unticked and the other two stay ticked', (await head(m)) === 'Add chore' && (await m.locator('.ch-places input:checked').count()) === 2 && (await m.getByRole('button', { name: 'Add to 2 places' }).count()) === 1);
+    await p.evaluate((el) => { el.hass = el.__ok; });
+    await press(page, m.getByRole('button', { name: 'Add to 2 places' }));
+    await until(async () => /added to 2 places/.test(await toastText(p)));
+    check('Add: the rest go in and the toast says how many places', (await toastText(p)) === 'Sample sweep added to 2 places.');
+    const made = m.locator('tr', { has: page.locator('input[aria-label="Name of Sample sweep"]') });
+    check('Add: three independent chores now exist, each overdue since the day picked', (await made.count()) === 3 && (await made.locator('input[type=date]').evaluateAll((els) => els.map((e) => e.value))).every((t) => t === '2026-12-08'));
+    await page.close();
+  }
+  {
+    // v0.31.1: Manage chores: every cell is a field; a changed row has Save and Cancel; the error shows under the row
+    const { page } = await rooms(1);
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
+    const nm = m.locator('input[aria-label="Name of Gutters"]');
+    check('Manage: the name, room, category, every, show early and Next due cells are fields (no Snooze column), and nothing offers Save yet', (await nm.count()) === 1 && (await m.locator('tr:has(input[aria-label="Name of Gutters"]) select, tr:has(input[aria-label="Name of Gutters"]) input[type=number]').count()) === 4 && (await m.locator('input[aria-label="Next due, Gutters"]').count()) === 1 && (await m.locator('th', { hasText: 'Snooze' }).count()) === 0 && (await m.locator('button[aria-label^="Save "]').count()) === 0);
+    const [, ih] = await size(nm);
+    check('Manage (1097): the fields are 56 px tall (D18)', ih === 56, `${ih}`);
+    await nm.fill('Gutters and downspouts'); await settled(page);
+    check('Manage: only the changed row gets Save and Cancel, and Edit stays', (await m.locator('button[aria-label^="Save "]').count()) === 1 && (await m.locator('button[aria-label^="Cancel changes"]').count()) === 1 && (await m.getByRole('button', { name: 'Edit Gutters' }).count()) === 1);
+    await nm.focus(); await page.keyboard.press('Tab');
+    check('Manage: Tab goes across the row to the next field', /^Room of /.test(await p.evaluate((el) => el.shadowRoot.activeElement?.getAttribute('aria-label') ?? '')));
+    await press(page, m.getByRole('button', { name: 'Cancel changes to Gutters' }));
+    check('Manage: Cancel puts the cells back and takes Save away', (await nm.inputValue()) === 'Gutters' && (await m.locator('button[aria-label^="Save "]').count()) === 0);
+    await m.locator('input[aria-label="Every (days), Gutters"]').fill('0'); await settled(page);
+    await press(page, m.getByRole('button', { name: 'Save Gutters' }));
+    check('Manage: a bad cell shows its plain-words error under the row, and nothing is written', /Every/.test(await m.locator('.ch-rowerr .ch-err').textContent()) && (await m.locator('button[aria-label="Save Gutters"]').count()) === 1);
+    await m.locator('input[aria-label="Every (days), Gutters"]').fill('120');
+    await m.locator('select[aria-label="Category of Gutters"]').selectOption({ label: 'Cleaning' });
+    check('Manage: typing clears the error', (await m.locator('.ch-rowerr').count()) === 0);
+    await press(page, m.getByRole('button', { name: 'Save Gutters' }));
+    await until(async () => /Gutters saved/.test(await toastText(p)));
+    check('Manage: Save writes just that row and the cells show the saved values', (await m.locator('button[aria-label^="Save "]').count()) === 0 && (await m.locator('input[aria-label="Every (days), Gutters"]').inputValue()) === '120'
+      && (await m.locator('select[aria-label="Category of Gutters"]').evaluate((s) => s.selectedOptions[0].textContent)) === 'Cleaning');
+    // Next due is a date field: an override of the open occurrence's due day
+    const nd = m.locator('input[aria-label="Next due, Gutters"]');
+    check('Manage: Next due shows the open due day as a date', /^\d{4}-\d{2}-\d{2}$/.test(await nd.inputValue()));
+    await nd.fill(''); await settled(page);
+    await press(page, m.getByRole('button', { name: 'Save Gutters' }));
+    check('Manage: an empty Next due is refused in plain words', /Pick the day it is next due/.test(await m.locator('.ch-rowerr .ch-err').textContent()));
+    await nd.fill('2026-12-01'); await settled(page);
+    check('Manage: moving the day alone makes the row savable', (await m.locator('button[aria-label="Save Gutters"]').count()) === 1);
+    await press(page, m.getByRole('button', { name: 'Save Gutters' }));
+    await until(async () => /Gutters saved\. Next due Tue, Dec 1\./.test(await toastText(p)));
+    check('Manage: Save moves the due day and the row shows it', (await nd.inputValue()) === '2026-12-01' && (await m.locator('button[aria-label^="Save "]').count()) === 0, await toastText(p));
+    await page.close();
+  }
+  {
+    // v0.31.1: Export and import (client side; the file is untrusted)
+    const { page } = await rooms(1);
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
+    const dl = page.waitForEvent('download');
+    await m.getByRole('button', { name: 'Export chores' }).click();
+    const d = await dl;
+    const out = JSON.parse(readFileSync(await d.path(), 'utf8'));
+    check('Export: the file is house-chores-<today>.json', d.suggestedFilename() === 'house-chores-2026-12-11.json');
+    check('Export: format, categories, every chore with its place by id and by name, and no history', out.format === 'house-chores' && out.version === 1 && out.categories.length === 3 && out.chores.length >= 18
+      && out.chores.every((c) => c.name && c.category && typeof c.where_name === 'string' && 'next_due' in c) && !('history' in out) && out.chores.some((c) => c.where_kind === 'area' && c.where_id && c.where_name));
+    const send = async (text) => { await m.locator('input[type=file]').setInputFiles({ name: 'chores.json', mimeType: 'application/json', buffer: Buffer.from(text) }); await settled(page); await until(async () => (await m.locator('.ch-imp').count()) === 1); };
+    const row = (o) => ({ name: 'Sample duster', description: '', category: 'Cleaning', where_kind: 'area', where_name: 'Kitchen', where_id: 'gone_example', reset_days: 14, show_before_days: 0, snooze_days: 0, fixed_schedule: false, next_due: '2026-12-01', ...o });
+    await send('not json at all');
+    check('Import: a file that is not JSON is refused in plain words', /not a chores file/.test(await m.locator('.ch-imp').textContent()) && (await m.getByRole('button', { name: /^Import \d/ }).count()) === 0);
+    await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Close' }));
+    await send(' '.repeat(201 * 1024));
+    check('Import: a file over 200 KB is refused', /too big/.test(await m.locator('.ch-imp').textContent()));
+    await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Close' }));
+    const file = { format: 'house-chores', version: 1, categories: [{ name: 'Sample pets', icon: 'paw' }], chores: [
+      row({}), row({ name: 'Vacuum', where_id: 'lounge', where_name: 'Lounge' }), row({ name: 'Garage sweep', where_id: 'x', where_name: 'Garage' }), row({ name: 'Zero days', reset_days: 0 }),
+      row({ name: '<b>Bold</b> test', where_id: 'study', where_name: 'Study' }), row({ name: 'Pet bowl', category: 'Sample pets', where_id: 'x', where_name: 'hallway' })] };
+    await send(JSON.stringify(file));
+    check('Import: the preview says what would happen before anything is written', (await m.locator('.ch-imp p').first().textContent()) === "6 chores: 3 new, 1 already there, 1 need a place, 1 can't be read" && /Row 4: /.test(await m.locator('.ch-imp li').textContent()));
+    check('Import: nothing is written yet', (await m.locator('input[aria-label="Name of Sample duster"]').count()) === 0);
+    await press(page, m.getByRole('button', { name: 'Import 3 chores' }));
+    await until(async () => /^Added 3 chores\./.test(await m.locator('.ch-imp p').first().textContent()));
+    check('Import: it adds them and says what was left out', /Left out: 1 already there, 1 need a place, 1 can't be read\./.test(await m.locator('.ch-imp p').first().textContent()));
+    check('Import: the new chores and category are there; next_due became the first due day', (await m.locator('input[aria-label="Name of Sample duster"]').count()) === 1
+      && (await m.locator('tr', { has: page.locator('input[aria-label="Name of Sample duster"]') }).locator('input[type=date]').inputValue()) === '2026-12-01' && (await m.locator('input[aria-label="Name of <b>Bold</b> test"]').count()) === 1
+      && (await m.locator('input[aria-label="Name of Pet bowl"]').count()) === 1 && /Sample pets/.test(await m.locator('select[aria-label="Category of Pet bowl"]').textContent()));
+    check('Import: a name with markup stays text', (await m.locator('tbody b, tbody img').count()) === 0 && (await m.locator('input[aria-label="Name of <b>Bold</b> test"]').inputValue()) === '<b>Bold</b> test');
+    check('Import: running it again finds everything already there', await (async () => { await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Close' })); await send(JSON.stringify(file)); return /^6 chores: 0 new, 4 already there/.test(await m.locator('.ch-imp p').first().textContent()); })());
+    await page.close();
   }
 }

@@ -69,6 +69,7 @@
         "show_before_days": { "name": "Show early", "description": "Days before it is due that it shows. Less than every N days." },
         "snooze_days": { "name": "Snooze default", "description": "The snooze length the dash suggests. 0 to 365." },
         "fixed_schedule": { "name": "Fixed schedule", "description": "Count the next time from the old due date, not from when it was done." },
+        "first_due": { "name": "First due on", "description": "The first due date, like 2026-10-02. A past date starts the chore overdue. Leave empty for today plus every N days." },
         "by": { "name": "Added by", "description": "Who added it. Defaults to the person who made the call." }
       }
     }

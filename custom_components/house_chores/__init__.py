@@ -11,6 +11,7 @@ the dash, the sensors and the summary all agree on the date.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import date, datetime
 from typing import Any, Callable
 
@@ -35,7 +36,7 @@ from .const import (
     PUSH_DEBOUNCE,
     REPORT_DAYS,
 )
-from .logic import clean_by, validate_category, validate_input, validate_snooze_days, validate_time
+from .logic import clean_by, validate_category, validate_first_due, validate_input, validate_snooze_days, validate_time
 from .report import build_report, classify, period_start, summary_message
 from .store import ChoreStore, StoreError
 
@@ -58,6 +59,8 @@ class ChoresRuntime:
         self.hass = hass
         self.store = store
         self.rev = 0
+        # A new id each time the integration starts: `rev` starts again at 0 then, so the dash tells a restart from a late answer by this.
+        self.boot = uuid.uuid4().hex
         self.data: dict = {}
         self._subscribers: set[Callable[[dict], None]] = set()
         self._listeners: set[Callable[[], None]] = set()
@@ -98,7 +101,7 @@ class ChoresRuntime:
     async def _reload(self) -> None:
         snapshot = await self.hass.async_add_executor_job(self.store.snapshot, self.today())
         self.rev += 1
-        self.data = {**snapshot, "rev": self.rev}
+        self.data = {**snapshot, "rev": self.rev, "boot": self.boot}
 
     def snapshot(self) -> dict:
         return self.data
@@ -192,8 +195,17 @@ class ChoresRuntime:
             fields = validate_input(raw, areas, floors)
         except ValueError as err:
             raise invalid(err) from None
+        today = self.today()
+        first_due = next_due = None
+        try:
+            if chore_id is None:  # a new chore takes first_due; an edit ignores it
+                first_due = validate_first_due(raw.get("first_due"), today)
+            else:  # an edit may move the open occurrence with next_due (Manage chores' Next due)
+                next_due = validate_first_due(raw.get("next_due"), today, "next_due")
+        except ValueError as err:
+            raise invalid(err) from None
         saved = await self._run(
-            self.store.save_chore, fields, chore_id, self.today(), dt_util.utcnow(), by, user_id)
+            self.store.save_chore, fields, chore_id, today, dt_util.utcnow(), by, user_id, first_due, next_due)
         await self._changed()
         return saved
 

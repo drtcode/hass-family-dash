@@ -7,6 +7,7 @@ caller decides what "today" is and passes it in.
 """
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Any
 
@@ -137,6 +138,31 @@ def validate_input(data: dict, area_ids: set[str], floor_ids: set[str]) -> dict:
         "snooze_days": snooze_days,
         "fixed_schedule": fixed,
     }
+
+
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+FIRST_DUE_RANGE_DAYS = 3650
+FIRST_DUE_MESSAGE = "First due must be a date like 2026-10-02, within ten years of today."
+
+
+def validate_first_due(value: Any, today: date, field: str = "first_due") -> date | None:
+    """The optional first due date of a new chore (or `next_due` when an edit moves the open one). None (or absent)
+    means no date given: today + every N days for a new chore, and no move for an edit.
+
+    Raises ValueError(field, message) for anything that is not a real 'YYYY-MM-DD' date within
+    3650 days before or after today. A past date is fine: the chore starts overdue.
+    """
+    if value is None:
+        return None
+    try:
+        if not isinstance(value, str) or not _ISO_DATE.fullmatch(value):  # no week dates like 2026-W40-4
+            raise ValueError
+        due = date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(field, FIRST_DUE_MESSAGE) from None
+    if abs((due - today).days) > FIRST_DUE_RANGE_DAYS:
+        raise ValueError(field, FIRST_DUE_MESSAGE)
+    return due
 
 
 def validate_snooze_days(days: Any) -> int:

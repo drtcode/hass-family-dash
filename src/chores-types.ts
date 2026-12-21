@@ -18,7 +18,8 @@ export interface ChoresSnapshot {
   chores: Chore[];               // active only
   open: Occurrence[];            // one per active chore
   settings: ChoresSettings;
-  rev: number;                   // bumps on every change
+  rev: number;                   // bumps on every change; starts again at 0 when the integration restarts
+  boot?: string;                 // a new random id at every start of the integration (v0.31.1; absent on 0.31.0), so the dash knows `rev` restarted
 }
 export type ChoreInput = Pick<Chore, 'category_id' | 'where_kind' | 'where_id' | 'name' | 'description'
   | 'reset_days' | 'show_before_days' | 'snooze_days' | 'fixed_schedule'>;
