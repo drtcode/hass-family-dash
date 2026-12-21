@@ -205,8 +205,8 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     if (!categories.some((c) => c.id === input.category_id)) throw fail('invalid', 'Pick a category.');
     checkWhere(input.where_kind, input.where_id);
     who(msg);
-    if (msg.id !== undefined) {
-      const c = choreOf(String(msg.id));
+    if (msg.chore_id !== undefined) {
+      const c = choreOf(String(msg.chore_id));
       Object.assign(c, input);
       log('edit', c.id);
       return c.id;
@@ -286,7 +286,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
       }
       case 'house_chores/chore/save': { const cid = saveChore(msg); changed(); return { id: cid, snapshot: snapshot() }; }
       case 'house_chores/chore/archive': {
-        const c = choreOf(String(msg.id));
+        const c = choreOf(String(msg.chore_id));
         who(msg);
         c.active = false;
         const i = open.findIndex((o) => o.chore_id === c.id);
@@ -299,8 +299,8 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
         const name = String(msg.name ?? '').trim();
         if (!name || name.length > 40) throw fail('invalid', 'The category name needs 1 to 40 characters.');
         if (!(ICON_KEYS as readonly string[]).includes(String(msg.icon))) throw fail('invalid', 'Pick one of the icons.');
-        let cat = msg.id === undefined ? undefined : categories.find((c) => c.id === msg.id);
-        if (msg.id !== undefined && !cat) throw fail('not_found', 'That category is gone.');
+        let cat = msg.category_id === undefined ? undefined : categories.find((c) => c.id === msg.category_id);
+        if (msg.category_id !== undefined && !cat) throw fail('not_found', 'That category is gone.');
         if (!cat) {
           if (categories.length >= 20) throw fail('invalid', 'There can be at most 20 categories.');
           categories.push((cat = { id: id('cat'), name, icon: String(msg.icon), sort: Number(msg.sort ?? categories.length) }));

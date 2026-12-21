@@ -1,4 +1,5 @@
 // House chores: the dash's side of the integration's websocket commands (section 4.2) and its freshness rule.
+// HA's websocket client overwrites a command's `id` with the message number, so edits name the chore or category as `chore_id` / `category_id`.
 // Why: screens call these thin wrappers, never h.callWS directly, so every failure becomes a plain-words Error
 // (E9, D22: no raw codes) and the "can't reach Home Assistant" rule (HA4) lives in one place.
 // Nothing here renders; the panel keeps the last snapshot and its time and passes them to choresStale.
@@ -65,20 +66,20 @@ export type ChoreAction = 'done' | 'skip' | 'snooze' | 'restart';
 
 /** Done, Skip, Snooze (needs `days`) or Restart schedule on an open occurrence. `by` only when a grown-up unlocked the tablet. */
 export const act = (h: Hass, occurrenceId: string, action: ChoreAction, o: { days?: number; by?: string } = {}) =>
-  call<{ action_id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/act', occurrence_id: occurrenceId, action, ...(o.days !== undefined ? { days: o.days } : {}), ...(o.by ? { by: o.by } : {}) });
+  call<{ action_id: number | string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/act', occurrence_id: occurrenceId, action, ...(o.days !== undefined ? { days: o.days } : {}), ...(o.by ? { by: o.by } : {}) });
 
 /** Undo inside the server's 120 s window; rejects with "Too late to undo that." after it. */
-export const undo = (h: Hass, actionId: string) => call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/undo', action_id: actionId });
+export const undo = (h: Hass, actionId: number | string) => call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/undo', action_id: actionId });
 
 /** Add (no id) or edit a chore. */
 export const saveChore = (h: Hass, input: ChoreInput, o: { id?: string; by?: string } = {}) =>
-  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/save', ...input, ...(o.id ? { id: o.id } : {}), ...(o.by ? { by: o.by } : {}) });
+  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/save', ...input, ...(o.id ? { chore_id: o.id } : {}), ...(o.by ? { by: o.by } : {}) });
 
 export const archiveChore = (h: Hass, id: string, by?: string) =>
-  call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/archive', id, ...(by ? { by } : {}) });
+  call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/archive', chore_id: id, ...(by ? { by } : {}) });
 
 export const saveCategory = (h: Hass, c: Pick<ChoreCategory, 'name' | 'icon'> & { id?: string; sort?: number }) =>
-  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/category/save', ...c });
+  call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/category/save', ...(({ id, ...rest }) => ({ ...rest, ...(id ? { category_id: id } : {}) }))(c) });
 
 export const report = (h: Hass, days: 30 | 90 | 365) => call<ChoreReport>(h, { type: 'house_chores/report', days });
 
