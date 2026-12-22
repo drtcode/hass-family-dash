@@ -74,12 +74,8 @@ const userSubs = new Set<() => void>();
 window.addEventListener('storage', (e) => { if (e.key === SYS_DATA) sysSubs.forEach((f) => f()); });
 const q = new URLSearchParams(location.search);
 // ?house=sample: the made-up house, so the checks run on any snapshot. Otherwise your own settings if present
-// (house.config.json is never committed), else the example.
-const settings = import.meta.glob(['../../house.config.json', '../../house.example.json', './house.sample.json'], { eager: true, import: 'default' });
-const house = q.get('house') === 'sample' ? settings['./house.sample.json']
-  : settings['../../house.config.json'] ?? settings['../../house.example.json'];
-/** The kid-safe tablet's own name: the first kidSafeUsers entry (so no house-specific id is written here). */
-const KID_NAME = String((house as { kidSafeUsers?: string[] } | undefined)?.kidSafeUsers?.[0] ?? 'Kiosk').toLowerCase();
+// (house.config.json is never committed; the dev server gives it only with the house snapshot, see vite.config.ts), else the example.
+const settings = import.meta.glob(['../../house.example.json', './house.sample.json'], { eager: true, import: 'default' });
 
 // ---------- cameras: fake WebRTC and HLS with a canvas test pattern; counters for the checks ----------
 const cams = q.get('cams');
@@ -244,6 +240,10 @@ function sampleChoreEvents() {
 }
 
 async function boot() {
+  const house: unknown = q.get('house') === 'sample' ? settings['./house.sample.json']
+    : await json('/fixtures/house.config.json', settings['../../house.example.json']);
+  /** The kid-safe tablet's own name: the first kidSafeUsers entry (so no house-specific id is written here). */
+  const KID_NAME = String((house as { kidSafeUsers?: string[] } | undefined)?.kidSafeUsers?.[0] ?? 'Kiosk').toLowerCase();
   const list = await json<HassEntity[]>('/fixtures/states.json', []);
   const states: Record<string, HassEntity> = Object.fromEntries(list.map((e) => [e.entity_id, e]));
   if (q.get('update') === 'none') delete states['sensor.family_dash_latest']; // a house without the signed-update sensor, whatever the snapshot has
