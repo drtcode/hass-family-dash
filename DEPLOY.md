@@ -463,15 +463,15 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
    motion, or report the tablet's battery to HA.
 
 **PINs.** PIN only: there is no grown-up hold.
-- **Setting PINs:** an admin signs in anywhere (their phone) → ⚙ Settings → **PINs**. Each person has a row. **Set now**
-  opens PIN setup on the tablet for that one person for 10 minutes; they tap their name on Now and choose a 4-digit PIN.
-  **Allow PIN setup on the tablet for 10 min** opens it for everyone: the tablet shows "PIN setup open · 9:41 left" and
+- **Setting PINs:** an admin signs in anywhere (their phone) → ⚙ Settings → **People**. Each person has a row. **Set PIN**
+  (the key button; for a grown-up who could be a PIN kid, the key and then **Set PIN**) opens PIN setup on the tablet for that one person for 10 minutes; they tap their name on Now and choose a 4-digit PIN.
+  Under **PINs**, at the end of the section, **Allow PIN setup on the tablet for 10 min** opens it for everyone: the tablet shows "PIN setup open · 9:41 left" and
   each person taps **PIN**, picks their name and sets one. While it is open for everyone, whoever is at the tablet can set
-  the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends either early. Closing, or **Set now** for
+  the PIN of a grown-up who has none, so use **Set PIN** for kids. **Close PIN setup now** ends either early. Closing, or **Set PIN** for
   someone else, also stops a pad that is already asking for a new PIN. The tablet
   times the 10 minutes on its own clock, so a phone and tablet whose clocks differ a little still work; a request more than
   15 minutes old is ignored. A tablet still on an older version opens setup for everyone until it reloads.
-- **Kid PINs:** **Give a kid PIN** (or **Make this a kid PIN**) on a person's row, then they choose a PIN. No HA login is
+- **Kid PINs:** the key button on a person's row (for a grown-up with a login: the key, then **Make kid PIN**), then they choose a PIN. **Remove PIN** (a hold) ends it. They must be on the People list. No HA login is
   needed. It unlocks that kid's **Add or preview up to** limit and ticking their own chores and the ones for anyone done, and lets them change their own PIN
   (**Change PIN** in the amber bar: the current PIN, then the new one twice, with no setup window); nothing else.
 - **Who has a PIN:** on the tablet, enter a grown-up's PIN, then **PINs**. The admin's phone can't read it.

@@ -132,6 +132,8 @@ export class FamilyDashPanel extends LitElement {
   kidsFrom: KidsCfg = KIDS_DEFAULTS;
   @state() setMsg = '';
   @state() setFind = '';
+  /** Settings → People: the person key whose "Set PIN or Make kid PIN" line is open ('' none). */
+  @state() pinAsk = '';
   /** Settings → Updates: what the last Copy said, under which box. */
   @state() copied: { at: string; cmd: string; msg: string } | null = null;
   /** The painting on screen in art mode (kept per screen, so a reload keeps it). */

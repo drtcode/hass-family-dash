@@ -265,6 +265,7 @@ const responsive = css`
     .setsheet .arrline .arrlbl input.arrurl { width: 100%; }
     .arrline .sbtn { min-height: 56px; flex: 1; }
     .tagrow .seg.tagmode { margin-left: 0; }
+    .personrow .pbtns { flex: 1 0 100%; justify-content: flex-end; }
     nav.rail button { font-size: 12px; }
     .ver { bottom: calc(80px + env(safe-area-inset-bottom)); }
     .monthwrap { grid-template-columns: minmax(0, 1fr); }

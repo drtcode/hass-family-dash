@@ -60,7 +60,7 @@
 //   ?hidefam=1         the settings name two people with logins (both in `adults`, the second with the test PIN) and an unlocked front
 //                      door; the stored house settings hide the second person and the lock (once per browser context)
 //   ?addperson=1       the People list has only the first of them, so the second (with a login) and a made-up person.kai_example
-//                      (without one) can be added; ?addperson=yaml: the same, and YAML `adults` names the first only
+//                      (without one) can be added; ?addperson=yaml: the same, and YAML `adults` names the first only; ?addperson=away: it names the first two
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
 //   ?appliances=1      synthetic appliances: dishwasher running, washer done, dryer idle, fridge door open, oven on
 import '../panel';
@@ -674,7 +674,9 @@ async function boot() {
   }
   if (cfg && q.get('addperson')) {
     cfg.people = logins.slice(0, 1).map((entity) => ({ entity }));
-    if (q.get('addperson') === 'yaml') cfg.adults = logins.slice(0, 1); else delete cfg.adults;
+    if (q.get('addperson') === 'yaml') cfg.adults = logins.slice(0, 1);
+    else if (q.get('addperson') === 'away') cfg.adults = logins.slice(0, 2); // the second is a grown-up who isn't on the list
+    else delete cfg.adults;
   }
   el.panel = { config: cfg };
   applyConfig(el.panel.config);

@@ -46,26 +46,28 @@ Also built in:
   (which can run heaters or tools) need a grown-up: **tap your name** on Now (or **PIN** on the other screens) and enter your
   4-digit PIN. Kid-safe is the quiet default; in adult mode an amber **Adult mode · Name** bar runs across the top of every
   screen, with **Lock**. Adult mode ends after 2 minutes without a touch, with **Lock**, or at night.
-- **PINs:** an admin opens **Settings → PINs** on their phone. There is a row per person that says what they are
-  (**Grown-up**, **Kid PIN**, or why they have no PIN) and what to do. **Set now** opens PIN setup on the tablet for
-  that one person, for 10 minutes: they tap their name on Now and choose a PIN. **Allow PIN setup on the tablet for
+- **PINs:** an admin opens **Settings → People** on their phone. Each person's row says what they are (**Grown-up**,
+  **Kid PIN**, or why they have no PIN) and has a key button. **Set PIN** (the key) opens PIN setup on the tablet for
+  that one person, for 10 minutes: they tap their name on Now and choose a PIN. For a grown-up who could be a PIN kid, the
+  key asks first: **Set PIN** or **Make kid PIN**. A grown-up the YAML `adults` names who isn't on the list has a row
+  too. Under **PINs**, at the end of the section, **Allow PIN setup on the tablet for
   10 min** opens it for everyone (an amber "PIN setup open" note shows); while it is open for everyone, whoever is at
-  the tablet can set the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends it
+  the tablet can set the PIN of a grown-up who has none, so use **Set PIN** for kids. **Close PIN setup now** ends it
   early (a pad already asking for a new PIN saves nothing), and **Reset tablet PINs** clears them all. The admin's phone can't see who has a PIN: on the tablet, enter a
   grown-up's PIN and tap **PINs**, which says **PIN set** or **No PIN** and changes or clears any PIN. Five wrong tries
   pause that person's pad for a minute (longer each time): the grown-ups share one count, each kid has their own, and
   **Reset tries** clears them all. PINs are stored hashed in the tablet user's HA profile data, so all kid-safe tablets
   share them; no YAML, no restart. A name with no letter A to Z or digit can't have a PIN unless Home Assistant has a
   person for them.
-- **Kid PINs** (older kids): in **Settings → PINs**, **Give a kid PIN** (or **Make this a kid PIN** for someone who
-  counts as a grown-up only because they have a login). No Home Assistant login is needed. Signed in, a kid sees an amber
+- **Kid PINs** (older kids): in **Settings → People**, the key button on their row gives a kid PIN. For someone who
+  counts as a grown-up only because they have a login, tap the key and pick **Make kid PIN**. No Home Assistant login is needed. They must be on the People list. Signed in, a kid sees an amber
   **Kai is signed in** bar with **Change PIN** and **Lock** (on a phone the bar shows the name alone), and the tablet stays
   kid-safe. Their PIN unlocks two things only: Add and
   Preview up to **their own limit** (see Kids' limits), and ticking their own chores and the ones for anyone done, with Undo. Climate, locks, switches,
   fans, Delete, Replace, Watching, a quality other than the default, Settings, Exit and calendar changes stay grown-up
   only, and Find missing follows the house setting. It ends like adult mode: idle, **Lock**, **Sleep** or the night
   clock. A kid PIN never becomes a grown-up PIN, also if the person later gets a login. Someone the YAML `adults` names
-  is always a grown-up. **Remove kid PIN** ends it; a person with a login then counts as a grown-up again. Two people
+  is always a grown-up. **Remove PIN** (hold the key with a minus) ends it; a person with a login then counts as a grown-up again. Two people
   listed by name only whose names give the same key (`Kai B.` and `Kai-B`) share one PIN. A person listed by name who
   is later listed by their `person` entity needs a new kid PIN.
   **Change PIN** (in the amber bar) lets a signed-in kid change their own PIN: the current one, then the new one twice.
@@ -86,9 +88,10 @@ Also built in:
   painting, **right** for the one before; a swipe keeps the screen asleep. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
-  people's order and colours, names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
-  self-signed switch, the Quality table, Folders with the kids' limits, Tags on Add); **PINs** (who has which kind of
-  PIN, Set now, kid PINs, setup and reset); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is
+  people's order and colours and their PINs, names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
+  self-signed switch, the Quality table, Folders with the kids' limits, Tags on Add); **People** (order and colours, adding a
+  person, who has which kind of PIN, Set PIN, kid PINs, setup and reset. PIN changes save at once; order, colours and new
+  people wait for **Save**); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
   **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
@@ -314,7 +317,7 @@ controls than its card shows), `?served=v9.9.9` (a newer install on the server),
 `?pins=1` (an adult already has a PIN), `?kids=1|setup|login` (kid PINs: `1`, the first two adults plus Kai and Noor by name only, both PIN kids, Kai's limit PG-13 and PIN 1470, Noor's G and no PIN; `setup`, the same people with no PIN kid yet; `login`, the second adult, who has a login, is a PIN kid with PIN 1470; saved as house settings once per browser context), `&kid=1` (start signed in as the first PIN kid; `window.dash.kid(i)` later), `?oldloader=1` (an install from before the caching loader), `?chores=old` (House chores from before v0.31.1), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`), `?hidelist=1` (the house settings name two calendars, two scenes and two lights of the made-up house, and the stored settings hide one of each, plus a room, a pattern and an entity that is gone; implies `?sample=1`),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
-`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?hidefam=1` (two people with logins and an unlocked front door; the house settings hide the second person and the lock), `?addperson=1|yaml` (the People list has only the first of them, so the second and a made-up person without a login can be added; `yaml`: and YAML `adults` names the first only), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
+`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?hidefam=1` (two people with logins and an unlocked front door; the house settings hide the second person and the lock), `?addperson=1|yaml|away` (the People list has only the first of them, so the second and a made-up person without a login can be added; `yaml`: and YAML `adults` names the first only; `away`: YAML `adults` names the first two, so the second is a grown-up not on the list), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
 `?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?nologin=1` (the last person has no login), `?pinsfail=1` (the PIN record can't be read),
 `?user=tablet` (a tablet user linked to the kid-safe person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 
@@ -374,7 +377,7 @@ own limit (`arr.limits`) can be saved for the house by an admin, never by the ta
 | `people` | every `person.*` except kid-safe users | the family in order; kids can be listed by name with no entity. Admins can add people in Settings → People → **Add a person** |
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
 | `adults` | the people above who have an HA user, except kid-safe users and PIN kids | who can unlock with a PIN (`person.*` ids). Someone named here is a grown-up even if `pinKids` names them too. A hidden person is never one |
-| `pinKids` | none | older kids who sign in with their own PIN: `person.*` ids, or `name:kai` for someone listed by name only (lower case, anything but a–z and 0–9 as `-`). Set in Settings → PINs |
+| `pinKids` | none | older kids who sign in with their own PIN: `person.*` ids, or `name:kai` for someone listed by name only (lower case, anything but a–z and 0–9 as `-`). Set in Settings → People |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
 | `kids` | `{ "limit": 2, "find": true, "unrated": false }` | TV & Movies on the kid-safe tablet: `limit` 0 (nothing) … 4 (anything), 2 = PG · TV-PG; `find`: kids can start Find missing; `unrated`: kids can add unrated titles |
 | `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscapes", "fit": "contain", "clock": true, "details": true, "allScreens": false }` (`style`: a preset id such as `landscapes`, `japanese-prints`, `winter`, or `surprise`, or `custom:your words`; `fit`: `contain` or `cover`; `rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |

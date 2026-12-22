@@ -1,14 +1,17 @@
-// Settings → PINs (admins, house settings; I-058): one row per person saying what they are and what to do, then PIN setup for the
+// Settings → People, the PIN side (admins, house settings; I-058, I-073): what a person's row says and offers, then PIN setup for the
 // whole tablet and the reset. The phone can't see who has a PIN (HA gives the tablet login's data to that login only), so it makes
 // no claim about it. The tablet carries out what is asked here.
 import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
 import { config } from '../config';
-import { offDashboard, pinRows, type PinRow } from '../kids';
+import { mdiKeyOutline, mdiKeyRemove } from '@mdi/js';
+import { pinRows, type PinRow } from '../kids';
+import { pinAct } from '../people-list';
+import { socketUp } from '../chores-api';
 import { personKeys } from '../settings';
 import { pinAdminWrite } from './kidsafe';
 import { saveSettings } from './settings';
-import { whoAv } from './media-arr';
+import { icon } from './shared';
 
 /** A message under one person's row. (`setMsgAt` isn't reactive: ask for the redraw.) */
 function say(host: FamilyDashPanel, key: string, msg: string) {
@@ -17,7 +20,7 @@ function say(host: FamilyDashPanel, key: string, msg: string) {
   host.requestUpdate();
 }
 
-/** "Set now": PIN setup for that one person, and what to do at the tablet. `after`: one more thing to say, saved or not. */
+/** "Set PIN": PIN setup for that one person, and what to do at the tablet. `after`: one more thing to say, saved or not. */
 async function setNow(host: FamilyDashPanel, r: PinRow, again: boolean, after = '') {
   const ok = await pinAdminWrite(host, 'open', r.key);
   say(host, r.key, ok ? `On the tablet, in the next 10 minutes: tap ${r.onNow ? `${r.name} on Now` : `PIN, then ${r.name},`} and choose a PIN.${again ? ' If they already have a PIN, the tablet asks for it.' : ''}${after}` : `${host.setMsg}${after}`);
@@ -42,6 +45,7 @@ async function giveKidPin(host: FamilyDashPanel, r: PinRow) {
 
 async function removeKidPin(host: FamilyDashPanel, r: PinRow) {
   if (!(await savePinKids(host, r.key, false))) return;
+  focusPin(host, r.key); // the hold button is gone
   // With no YAML `adults`, someone with a login is on the default list again.
   say(host, r.key, pinRows(host.hass!).find((x) => x.key === r.key)?.kind === 'adult' && r.login
     ? `${r.name} counts as a grown-up again, because they have a Home Assistant login.` : `${r.name}’s kid PIN is off.`);
@@ -52,33 +56,55 @@ export const coded = (s: string) => s.split('`').map((part, i) => (i % 2 ? html`
 
 const WHAT: Record<PinRow['kind'], string> = { adult: 'Grown-up', yaml: 'Grown-up (YAML)', kid: 'Kid PIN', none: '' };
 
-function row(host: FamilyDashPanel, r: PinRow): TemplateResult {
-  const btn = (cls: string, label: string, run: () => void) => html`<button class="sbtn ${cls}" aria-label=${`${label}: ${r.name}`} @click=${run}>${label}</button>`;
-  return html`<li class="pinrow" data-person=${r.key}>
-      ${whoAv(host, r)}
-      <span class="pwho"><b>${r.name}</b><small>${r.kind === 'none' ? coded(r.why) : WHAT[r.kind]}</small></span>
-      <span class="pacts">
-        ${r.kind === 'none' ? nothing : btn('setnow', 'Set now', () => setNow(host, r, true))}
-        ${r.kind === 'kid' ? btn('unkid', 'Remove kid PIN', () => removeKidPin(host, r))
-        : r.pick ? btn('mkkid', r.kind === 'adult' ? 'Make this a kid PIN' : 'Give a kid PIN', () => giveKidPin(host, r)) : nothing}
-      </span>
-      ${host.setMsg && host.setMsgAt === `pins:${r.key}` ? html`<p class="setmsg pinmsg" role="status">${host.setMsg}</p>` : nothing}
-    </li>`;
+/** The line under a name: what they are, or why they have no PIN. */
+export const pinState = (r: PinRow) => (r.kind === 'none' ? coded(r.why) : WHAT[r.kind]);
+
+/** PIN changes can't be made while this screen or Home Assistant is offline (HA4). */
+const pinOff = (host: FamilyDashPanel) => !host.online || !socketUp(host.hass!);
+
+/** Focus goes back to a row's PIN button, once it is drawn again. */
+function focusPin(host: FamilyDashPanel, key: string) {
+  host.updateComplete.then(() => host.renderRoot.querySelector<HTMLElement>(`.personrow[data-person="${key}"] .pinbtn`)?.focus());
 }
 
+/** The PIN button and, on a kid PIN, Remove PIN (a hold): the end of a person's row. */
+export function pinButtons(host: FamilyDashPanel, r: PinRow): TemplateResult | typeof nothing {
+  const act = pinAct(r);
+  if (act === 'none') return nothing;
+  const off = pinOff(host);
+  const label = act === 'choose' ? `PIN options: ${r.name}` : act === 'give' ? `Give a kid PIN: ${r.name}` : `Set PIN: ${r.name}`;
+  const tap = () => {
+    if (act === 'choose') host.pinAsk = host.pinAsk === r.key ? '' : r.key;
+    else {
+      host.pinAsk = '';
+      if (act === 'give') giveKidPin(host, r); else setNow(host, r, true);
+    }
+  };
+  return html`<button class="iconbtn pinbtn" aria-label=${label} title=${label} aria-expanded=${act === 'choose' ? String(host.pinAsk === r.key) : nothing} ?disabled=${off} @click=${tap}>${icon(mdiKeyOutline)}</button>
+    ${r.kind === 'kid' ? html`<hold-button class="unkid" style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert);--hold-pad:0" label="Hold" icon=${mdiKeyRemove} duration="1200"
+      spoken=${`Remove ${r.name}’s kid PIN`} title=${`Remove ${r.name}’s kid PIN`} ?disabled=${off} @confirm=${() => removeKidPin(host, r)}></hold-button>` : nothing}`;
+}
+
+/** Under a person's row: what happened, and the two choices for a grown-up who could be a PIN kid. */
+export function pinUnder(host: FamilyDashPanel, r: PinRow): TemplateResult {
+  const choose = host.pinAsk === r.key && pinAct(r) === 'choose';
+  const pickOne = (run: () => void) => () => { host.pinAsk = ''; focusPin(host, r.key); run(); };
+  return html`${choose ? html`<div class="pinchoice" role="group" aria-label=${`PIN options: ${r.name}`}>
+        <p class="muted small">With a kid PIN, ${r.name} no longer counts as a grown-up on the tablet.</p>
+        <button class="sbtn setnow" aria-label=${`Set PIN: ${r.name}`} ?disabled=${pinOff(host)} @click=${pickOne(() => setNow(host, r, true))}>Set PIN</button>
+        <button class="sbtn mkkid" aria-label=${`Make kid PIN: ${r.name}`} ?disabled=${pinOff(host)} @click=${pickOne(() => giveKidPin(host, r))}>Make kid PIN</button>
+      </div>` : nothing}
+    ${host.setMsg && host.setMsgAt === `pins:${r.key}` ? html`<p class="setmsg pinmsg" role="status">${host.setMsg}</p>` : nothing}`;
+}
+
+/** The sub-section for the whole tablet: who has a PIN, setup for everyone, and the reset. */
 export function settingsPins(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
   const s = host.pinAdmin.setup;
   const left = s && s.forMs > 0 ? Math.ceil((s.at + s.forMs - Date.now()) / 60_000) : 0;
-  const rows = pinRows(h);
-  const off = offDashboard(h);
-  const forWhom = s?.person ? rows.find((r) => r.key === s.person)?.name : '';
-  return html`<h3 class="sh">PINs</h3>
+  const forWhom = s?.person ? pinRows(h).find((r) => r.key === s.person)?.name : '';
+  return html`<h4 class="sub">PINs</h4>
       <p class="muted small pinwhere">To see who has a PIN: on the tablet, enter a grown-up’s PIN, then tap PINs.</p>
-      <ul class="pinrows">${rows.map((r) => row(host, r))}</ul>
-      ${off.length ? html`<details class="pinoff"><summary>Not on the dashboard (${off.length})</summary>
-          <p class="muted small">${off.join(', ')}</p>
-          <p class="muted small">Not on the People list, so no PIN. Add them under People above.</p></details>` : nothing}
       <p class="muted small">The kid-safe tablet only takes new PINs while you allow it. ${left > 0 ? html`<b>Open now${forWhom ? ` for ${forWhom}` : ''}, about ${left} min left.</b>` : 'Closed.'}</p>
       <div class="setrow pinadmin">
         <button class="sbtn" @click=${() => pinAdminWrite(host, 'open')}>Allow PIN setup on the tablet for 10 min</button>

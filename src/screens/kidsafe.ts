@@ -348,7 +348,7 @@ export function sheetPin(host: FamilyDashPanel): TemplateResult {
     return html`<div class="pad"><p class="pinhint" role="status">${stuck}</p></div>`;
   }
   const open = setupOpen(host) ? html`<p class="setupnote" role="status">${setupNote(host)}</p>` : nothing;
-  const askAdmin = 'An admin can allow PIN setup from their phone (Settings → PINs).';
+  const askAdmin = 'An admin can allow PIN setup from their phone (Settings → People).';
   const noPins = !Object.keys(rec.pins).length && !Object.keys(rec.kidPins ?? {}).length;
   if (p.step === 'pick') {
     return html`<div class="pad">${open}${p.msg ? html`<p class="pinhint" role="status">${p.msg}</p>` : nothing}

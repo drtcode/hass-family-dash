@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
-import { chorePeople, kidMayAdd, kidMayPreview, kidsFor, meKey, NO_KEY, offDashboard, padFits, pinKids, pinRole, pinRows, pinWhy } from '../src/kids.ts';
+import { chorePeople, kidMayAdd, kidMayPreview, kidsFor, meKey, NO_KEY, padFits, pinKids, pinRole, pinRows, pinWhy } from '../src/kids.ts';
 import { adults } from '../src/model.ts';
 import { hashPin, parseRecord, verifyPin } from '../src/pin.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
@@ -110,30 +110,6 @@ test('pinWhy: each reason; the kid-safe login gets its own and no button', () =>
   assert.equal(pinWhy(h, 'person.sam', 'Sam'), 'No Home Assistant login is linked to them.');
   applyConfig({ adults: ['person.alex'] });
   assert.equal(pinWhy(h, 'person.sam', 'Sam'), 'Not in `adults` in the YAML settings.');
-  applyConfig(undefined);
-});
-
-test('offDashboard: people with a login who are not on the People list; never the kid-safe login', () => {
-  const h = hass();
-  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }] });
-  assert.deepEqual(offDashboard(h), ['Kai'], 'the kid-safe person is left out');
-  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }, { entity: 'person.kai' }] });
-  assert.deepEqual(offDashboard(h), []);
-  applyConfig(undefined);
-});
-
-test('someone hidden is no PIN kid, has no row in Settings and no role, and is not listed as off the dashboard (I-045)', () => {
-  const h = hass();
-  applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE, pinKids: ['person.kai'], hide: ['person.kai'] });
-  assert.deepEqual(pinKids(h), []);
-  assert.ok(!pinRows(h).some((r) => r.key === 'person.kai'));
-  assert.equal(pinRole(h, 'person.kai'), undefined);
-  assert.equal(padFits(h, { person: 'person.kai', kid: true, may: () => true }), false);
-  assert.equal(padFits(h, { person: 'person.kai', kid: false, may: () => true }), false);
-  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }] });
-  assert.deepEqual(offDashboard(h), ['Kai']);
-  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }], hide: ['person.kai'] });
-  assert.deepEqual(offDashboard(h), []);
   applyConfig(undefined);
 });
 

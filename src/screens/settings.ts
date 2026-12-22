@@ -1,13 +1,13 @@
 // The settings sheet: open, edit, save and reset the settings, the PIN, update, media and Sonarr/Radarr sections, as functions of the panel.
 import type { FamilyDashPanel } from '../panel';
-import { pinKids } from '../kids';
+import { pinKids, pinRows, type PinRow } from '../kids';
 import { adults } from '../model';
 import { html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
 import { config, type DashConfig } from '../config';
 import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
-import { addable, addedNote, nextColor, PEOPLE_MAX } from '../people-list';
+import { addable, addedNote, joinPins, nextColor, PEOPLE_MAX } from '../people-list';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
@@ -15,13 +15,13 @@ import {
   type KidsCfg, type ArtCfg, type ArtSource, effective, kidsToSave, splitTags, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
-  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
+  TAG_CMD, arrCanAdd, personKey, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
   type ArrApp,
 } from '../arr';
 import { choresAvailable, socketUp } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
-import { coded, settingsPins } from './settings-pins';
+import { coded, pinButtons, pinState, pinUnder, settingsPins } from './settings-pins';
 import { loadArrMeta, whoAv } from './media-arr';
 import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, icon, kidUser, restartHa } from './shared';
 
@@ -34,6 +34,7 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   host.setMsg = '';
   host.artCustom = false;
   host.setFind = '';
+  host.pinAsk = '';
   host.copied = null;
   host.openSheet({ kind: 'settings' }, e);
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
@@ -443,7 +444,8 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
 
   // People: order, colour, and adding someone (who is an adult stays in the YAML).
   const ppl = d.people ?? [];
-  const savedPeople = new Set((config.people ?? house(h).peopleAll).map((p) => p.entity));
+  const saved = config.people ?? house(h).peopleAll;
+  const savedPeople = new Set(saved.map((p) => p.entity));
   const canAdd = mode === 'house' ? addable(h, ppl) : [];
   const personName = (p: { name?: string; entity?: string }) => p.name ?? h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity;
   const move = (i: number, by: number) => {
@@ -452,6 +454,9 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
     list.splice(Math.max(0, Math.min(list.length, i + by)), 0, x);
     upd({ people: list });
   };
+  // PINs are the admin's, on the house settings only (I-073): a state and buttons per person, and rows for grown-ups not on the list.
+  const pins = mode === 'house' ? joinPins(ppl, pinRows(h), new Set(saved.map((p) => personKey({ entity: p.entity, name: p.name ?? '' })))) : undefined;
+  const state = (r: PinRow | undefined, more = '') => (r ? html`<small class="pstate">${pinState(r)}${more}</small>` : nothing);
 
   return html`<div class="setsheet ${ro ? 'ro' : ''}">
       ${note ? html`<p class="pinhint">${note}</p>` : nothing}
@@ -522,24 +527,39 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       <div class="setlist">
         ${ppl.map((p, i) => {
         const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity);
-        return html`<div class="setrow personrow">
-          <input type="color" aria-label=${`Colour of ${p.name ?? p.entity}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
-          <span class="pname">${personName(p)}${added ? html`<small class="addnote">${coded(addedNote(h, p.entity!))}</small>` : nothing}</span>
+        const pin = pins?.mine[i];
+        const name = personName(p);
+        return html`<div class="setrow personrow" data-person=${personKey({ entity: p.entity, name: p.name ?? '' })}>
+          <input type="color" aria-label=${`Colour of ${name}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
+          <span class="pname"><b>${name}</b>${state(pin)}${added ? html`<small class="addnote">${coded(addedNote(h, p.entity!))}</small>` : nothing}</span>
           ${p.entity && isHidden(h, p.entity) ? html`<span class="calhid">Hidden</span>` : nothing}
-          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
-          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
-          ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${personName(p)}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
+          <span class="pbtns">
+            <button class="iconbtn" aria-label=${`Move ${name} up`} title=${`Move ${name} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
+            <button class="iconbtn" aria-label=${`Move ${name} down`} title=${`Move ${name} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
+            ${pin ? pinButtons(host, pin) : nothing}
+            ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${name}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
+          </span>
+          ${pin ? pinUnder(host, pin) : nothing}
         </div>`;
       })}
+        ${pins?.extra.map((r) => html`<div class="setrow personrow" data-person=${r.key}>
+          ${whoAv(host, r)}
+          <span class="pname"><b>${r.name}</b>${state(r, ' · not on this list')}</span>
+          <span class="pbtns">${pinButtons(host, r)}</span>
+          ${pinUnder(host, r)}
+        </div>`)}
       </div>
       ${canAdd.length ? html`<details class="pinoff padd"><summary>Add a person (${canAdd.length})</summary>
+          <p class="muted small">Kids need to be on the list to get a PIN.</p>
           <div class="setlist">
             ${canAdd.map((c) => html`<div class="setrow addrow"><span class="pname">${c.name}</span>
               <button class="sbtn paddbtn" aria-label=${`Add: ${c.name}`} ?disabled=${ppl.length >= PEOPLE_MAX} @click=${() => upd({ people: [...ppl, { entity: c.entity, color: nextColor(ppl.map((p) => p.color)) }] })}>Add</button></div>`)}
           </div></details>` : nothing}
       ${mode === 'tablet' ? html`<p class="muted small paddtab">To add someone, an admin does it from their phone.</p>` : nothing}
       <p class="muted small">Who can unlock adult mode, and who is kid-safe, stay in the YAML.</p>
+      ${mode === 'house' ? html`<p class="muted small pinsaves">PIN changes save at once. Order, colours and new people wait for Save.</p>` : nothing}
       ${save(['people'])}
+      ${mode === 'house' ? settingsPins(host) : nothing}
 
       <h3 class="sh">Names and hiding</h3>
       <h4 class="sub hidhead">Hidden now (${hiddenNow.length})</h4>
@@ -573,7 +593,6 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       </div>
       ${save(['fridgeDoorMinutes', 'cooktopAlertMinutes'])}
 
-      ${mode === 'house' ? settingsPins(host) : nothing}
       ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small">Clears everything saved here; the YAML settings apply again.</p>
         <hold-button label="Hold to reset" duration="2000" @confirm=${() => resetSettings(host)}></hold-button>`
     : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" @click=${() => resetSettings(host)}>Use house settings</button></div>` : nothing}
