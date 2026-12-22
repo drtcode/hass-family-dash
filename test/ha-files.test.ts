@@ -66,7 +66,9 @@ test('release.yml attaches ha-files.json, built from the tag\'s version', () => 
 
 test('the updater package offers a release only once both files are signed, and passes the loaded marker', () => {
   const yaml = readDisk(UPDATER);
-  assert.match(yaml, /'dash\.js\.sig' in names and 'ha-files\.json\.sig' in names else 'unsigned'/);
+  assert.match(yaml, /resource: https:\/\/api\.github\.com\/repos\/__REPO__\/releases\?per_page=30\n/);
+  assert.match(yaml, /'dash\.js\.sig' in names and 'ha-files\.json\.sig' in names and v > ns\.best/);
+  assert.match(yaml, /tag='unsigned'/);
   assert.match(yaml, /update\.py \{\{ states\('sensor\.family_dash_files'\) \}\} \{\{ version \}\}/);
   assert.equal((yaml.match(/__REPO__/g) ?? []).length, 1); // scripts/package.mjs fills the first one only
 });

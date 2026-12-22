@@ -19,6 +19,9 @@
 // title appears with a new id. The Sonarr queue carries one two-episode pack (Rooftop Garden, S1 E1 and E2, downloadId "pack-1").
 // window.__ARR__.queue holds the two queue arrays (a test can push an importing row, then call loadArr(false)); window.__ARR__.down = 'radarr' (or
 // 'sonarr') takes only that app down, '1' both.
+// &arrqueue=states (v0.37): one paused, stuck, failed and offline download, with titles that aren't in the library.
+// &arrqueue=library (v0.38): the library's own titles in the queue. Paused: Backyard Rangers, Harbor Lights S2 E4, Clockwork Fox. Stuck: Harbor
+// Lights S2 E5. Can't add (`importBlocked`): Planet Patrol's first missing episode and Sea of Lanterns.
 // &arrunwatched=1 (v0.28): "Not watching" chips. Sea of Lanterns is not watched and has no file; Tiny Inventors (not watched) has 6 of
 // 12 episodes; Kitchen Heroes (watched) has Season 1 not watched, aired, with 2 of its 6 episodes (its episode list agrees).
 // &arrunaired=1 (v0.34, with &arrunwatched=1): one more unwatched show, Star Gazers, whose missing episodes haven't aired yet.
@@ -141,6 +144,17 @@ export function arrMock(mode: string, now: Date) {
     sQueue.push({ ...rec(21, 'paused', 600, 'Lantern Lane'), series: { title: 'Lantern Lane' }, episode: { seasonNumber: 2, episodeNumber: 4, title: 'Low Tide' } },
       { ...rec(22, 'warning', 750, 'Copper Kettle Club'), series: { title: 'Copper Kettle Club' }, episode: { seasonNumber: 1, episodeNumber: 6, title: 'Steam' } });
     mQueue.push({ ...rec(23, 'failed', 900, 'The Tin Whistle'), movie: { title: 'The Tin Whistle' } }, { ...rec(24, 'downloadClientUnavailable', 1000, 'Moss and Button'), movie: { title: 'Moss and Button' } });
+  }
+  // &arrqueue=library: the library's own titles in states that aren't moving, so posters and sheets have something to say.
+  if (new URLSearchParams(location.search).get('arrqueue') === 'library') {
+    const done = { status: 'completed', trackedDownloadState: 'importBlocked', trackedDownloadStatus: 'warning', size: 1000, sizeleft: 0 };
+    const ep = (id: number, seriesId: number, episodeId: number, seasonNumber: number, episodeNumber: number) =>
+      ({ id, seriesId, episodeId, series: { title: series[seriesId - 1].title }, episode: { seasonNumber, episodeNumber, title: `Episode ${episodeNumber}` }, downloadId: `dl-lib${id}` });
+    const half = { size: 1000, sizeleft: 600, trackedDownloadState: 'downloading' };
+    sQueue[0].status = 'paused'; // Backyard Rangers
+    mQueue[0].status = 'paused'; // Clockwork Fox
+    sQueue.push({ ...ep(31, 1, 1024, 2, 4), ...half, status: 'paused' }, { ...ep(32, 1, 1025, 2, 5), ...half, status: 'warning' }, { ...ep(33, 4, 4033, 3, 3), ...done });
+    mQueue.push({ id: 34, movieId: 3, movie: { title: 'Sea of Lanterns' }, downloadId: 'dl-lib34', ...done });
   }
   // Tag lists per app, so make_delete_tag can add to them. &arrdel=1: the "delete" tag exists and Backyard Rangers and Clockwork Fox carry it.
   const sTags: Array<{ id: number; label: string }> = [{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'upgrade-4k' }];

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, bestState, queueWord, queueStates, type QueueState, type OffGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -243,6 +243,62 @@ test('queue: a paused download keeps its percent and says Paused', () => {
   assert.deepEqual([row.left, row.pct, row.state], ['Paused', 40, 'paused']);
 });
 
+test('queueState (v0.38): a download the app can’t add is blocked, not Adding…', () => {
+  const of = (trackedDownloadState: string, trackedDownloadStatus?: string, status = 'completed') => queueState({ id: 1, status, size: 100, sizeleft: 0, trackedDownloadState, trackedDownloadStatus });
+  assert.equal(of('importBlocked'), 'blocked');
+  assert.equal(of('ImportBlocked', 'ok'), 'blocked', 'any letter case');
+  assert.equal(of('importPending', 'warning'), 'blocked', 'how a version without importBlocked says it');
+  assert.equal(of('IMPORTPENDING', 'Error'), 'blocked');
+  assert.equal(of('importPending'), 'adding');
+  assert.equal(of('importPending', 'ok'), 'adding');
+  assert.equal(of('importing', 'warning'), 'adding', 'a warning while it imports is not a block');
+  assert.equal(of('downloading', 'warning', 'downloading'), 'adding', 'nothing left, and not waiting for an import');
+});
+
+test('queue (v0.38): the blocked row says Can’t add, has a full bar, hides Replace, sorts below the active rows and is counted last', () => {
+  const q = queueVMs([
+    { id: 1, status: 'completed', trackedDownloadState: 'importBlocked', size: 100, sizeleft: 0, series: { title: 'Blocked' } },
+    { id: 2, status: 'downloading', size: 100, sizeleft: 80, timeleft: '00:10:00', series: { title: 'Moving' } },
+    { id: 3, status: 'downloadClientUnavailable', size: 100, sizeleft: 100, series: { title: 'Offline' } },
+  ], []);
+  assert.deepEqual(q.map((x) => x.title), ['Moving', 'Blocked', 'Offline']);
+  assert.deepEqual([q[1].left, q[1].pct, q[1].importing, q[1].state], ['Can’t add', 100, true, 'blocked']);
+  assert.equal(queueSummary(q), '1 active · 1 offline · 1 can’t add');
+});
+
+test('bestState and queueWord (v0.38): a title with several downloads says the one that is nearest to moving', () => {
+  const order: QueueState[] = ['downloading', 'adding', 'waiting', 'paused', 'stuck', 'failed', 'offline', 'blocked'];
+  order.forEach((a, i) => order.slice(i + 1).forEach((b) => {
+    assert.equal(bestState([a, b]), a, `${a} before ${b}`);
+    assert.equal(bestState([b, a]), a, `${a} before ${b}, listed last`);
+  }));
+  assert.equal(bestState([]), '');
+  assert.deepEqual(order.map(queueWord), ['Downloading', 'Adding…', 'Waiting', 'Paused', 'Stuck', 'Failed', 'Offline', 'Can’t add']);
+});
+
+test('queueStates: one state per show, movie or episode; a record without the id is left out', () => {
+  const queue = [
+    { id: 1, seriesId: 1, episodeId: 11, status: 'paused' }, { id: 2, seriesId: 1, episodeId: 12, status: 'warning' },
+    { id: 3, seriesId: 2, episodeId: 21, status: 'failed' }, { id: 4, seriesId: 2, episodeId: 21, status: 'queued' }, { id: 5, status: 'downloading' },
+  ];
+  assert.deepEqual([...queueStates(queue, 'seriesId')], [[1, 'paused'], [2, 'waiting']]);
+  assert.deepEqual([...queueStates(queue, 'episodeId')], [[11, 'paused'], [12, 'stuck'], [21, 'waiting']]);
+  assert.deepEqual([...queueStates(queue, 'movieId')], []);
+});
+
+test('chips (v0.38): a poster in the queue says what the Downloading row says, amber only while something moves', () => {
+  const vm = seriesVMs([{ id: 1, title: 'Robin' }], [{ id: 9, seriesId: 1 }], [], 'Etc/GMT')[0];
+  for (const [queue, kind] of [['downloading', 'dl'], ['adding', 'dl'], ['waiting', 'held'], ['paused', 'held'], ['stuck', 'held'], ['failed', 'held'], ['offline', 'held'], ['blocked', 'held']] as const) {
+    assert.deepEqual(chipOf({ ...vm, queue }, true), { kind, label: queueWord(queue) }, queue);
+  }
+  const paused = seriesVMs([{ id: 1, title: 'Robin' }], [], [{ id: 1, seriesId: 1, status: 'paused' }], 'Etc/GMT')[0];
+  assert.equal(chipOf(paused, false).label, 'Paused');
+  const mv = movieVMs([{ id: 2, title: 'Kai', monitored: true, hasFile: false, isAvailable: true }], [{ id: 2, movieId: 2, status: 'completed', trackedDownloadState: 'importBlocked' }])[0];
+  assert.deepEqual(chipOf(mv, false), { kind: 'held', label: 'Can’t add' });
+  const shows = seriesVMs([{ id: 1, title: 'Alpha' }, { id: 2, title: 'Beta' }], [{ id: 9, seriesId: 1 }], [{ id: 1, seriesId: 2, status: 'paused' }], 'Etc/GMT');
+  assert.deepEqual(sortShows(shows).map((v) => v.title), ['Beta', 'Alpha'], 'every title in the queue still sorts first');
+});
+
 test('queueSummary and the order: active first, then the rest, each by percent', () => {
   const rec = (id: number, status: string, sizeleft: number) => ({ id, status, size: 100, sizeleft, series: { title: `T${id}` } });
   const q = queueVMs([rec(1, 'paused', 10), rec(2, 'downloading', 80), rec(3, 'queued', 100), rec(4, 'downloading', 30), rec(5, 'completed', 0), rec(6, 'warning', 50),
@@ -267,7 +323,7 @@ test('seasons: have/total, aired only counts as missing, next episode', () => {
 });
 
 test('a show with nothing typed stays typed', () => {
-  const s: ShowVM = { kind: 'tv', id: 1, title: 'x', sub: '', poster: '', mono: 'X', missing: 0, downloading: false, soon: false, unwatched: false, monitored: true };
+  const s: ShowVM = { kind: 'tv', id: 1, title: 'x', sub: '', poster: '', mono: 'X', missing: 0, queue: '', gapCount: 0, soon: false, unwatched: false, monitored: true, gap: false, key: 'x', fold: 'x', alt: '' };
   assert.equal(chipOf(s, true).label, 'All here');
 });
 
@@ -653,7 +709,7 @@ test('Watching: the filter reads monitored, not the chip’s unwatched flag', ()
 });
 
 test('Watching: true keeps watched titles, false the others; with and without Missing only; before sorting', () => {
-  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: 1, title, sub: '', poster: '', mono: 'X', missing, downloading: false, soon: false, unwatched: !monitored, monitored, gap: false, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
+  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: 1, title, sub: '', poster: '', mono: 'X', missing, queue: '', gapCount: 0, soon: false, unwatched: !monitored, monitored, gap: false, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
   const list = [mk('Beta', true, 0), mk('Alpha', true, 2), mk('Delta', false, 0), mk('Gamma', false, 3)];
   const names = (v: ShowVM[]) => v.map((x) => x.title);
   assert.deepEqual(names(sortShows(list, false, 'todo', true)), ['Alpha', 'Beta']);
@@ -795,7 +851,7 @@ test('Missing only follows Watching: watched titles by what the app counts, unwa
 });
 
 test('hiddenMatches: the first switch that shows a match, in order; null when there is nothing to say', () => {
-  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: title.length, title, sub: '', poster: '', mono: 'X', missing, downloading: false, soon: false, unwatched: false, monitored, gap: false, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
+  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: title.length, title, sub: '', poster: '', mono: 'X', missing, queue: '', gapCount: 0, soon: false, unwatched: false, monitored, gap: false, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
   const all = [mk('Boats', false, 0), mk('Boats Two', false, 0), mk('Full Harbor', true, 0), mk('Quiet Cove', false, 0), mk('Gap Cove', true, 2)];
   const view = (watching: boolean, missOnly: boolean) => ({ watching, missOnly });
   assert.deepEqual(hiddenMatches(all, 'boats', view(true, false)), { n: 2, words: '2 more with Watching off' });
@@ -866,11 +922,12 @@ test('downloadsOf: a season pack is one row with its count; other titles and the
 test('offGaps: the shows with an aired episode missing, specials aside; all only when the page held every record', () => {
   const rec = (seriesId: number, seasonNumber: number) => ({ id: seriesId * 100 + seasonNumber, seriesId, seasonNumber });
   const full = offGaps({ totalRecords: 3, records: [rec(1, 1), rec(2, 0), rec(3, 2)] })!;
-  assert.deepEqual([...full.ids].sort(), [1, 3], 'season 0 never counts');
+  assert.deepEqual([...full.counts], [[1, 1], [3, 1]], 'season 0 never counts');
+  assert.deepEqual([...offGaps({ totalRecords: 3, records: [rec(1, 1), rec(1, 2), rec(1, 0)] })!.counts], [[1, 2]], 'two episodes of one show, and a special');
   assert.equal(full.all, true);
   assert.equal(offGaps({ totalRecords: 2500, records: [rec(1, 1)] })!.all, false, 'more than one page');
   assert.equal(offGaps({ records: [rec(1, 1)] })!.all, false, 'no total: not known to be all');
-  assert.deepEqual([...offGaps({ totalRecords: 0, records: [] })!.ids], []);
+  assert.deepEqual([...offGaps({ totalRecords: 0, records: [] })!.counts], []);
   assert.equal(offGaps('<html>'), null);
   assert.equal(offGaps(null), null);
 });
@@ -878,18 +935,33 @@ test('offGaps: the shows with an aired episode missing, specials aside; all only
 test('gap with the exact answer: in it is a gap, outside a full one is none, else the counts guess', () => {
   const show = { id: 1, title: 'Robin', monitored: false, status: 'continuing', statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6 },
     seasons: [{ seasonNumber: 1, monitored: false, statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6 } }] } as Series;
-  const vm = (off?: { ids: Set<number>; all: boolean }, s: Series = show) => seriesVMs([s], [], [], 'Etc/GMT', off)[0];
+  const vm = (off?: OffGaps, s: Series = show) => seriesVMs([s], [], [], 'Etc/GMT', off)[0];
   assert.equal(vm().gap, true, 'no answer yet: the counts, as before');
   // Its off season hasn't aired: the counts say gap, Sonarr says nothing has aired without a file
-  assert.equal(vm({ ids: new Set(), all: true }).gap, false);
-  assert.equal(chipOf(vm({ ids: new Set(), all: true }), false).label, 'Not watching', 'an exact answer of none never says "Not out yet"');
-  assert.equal(vm({ ids: new Set(), all: false }).gap, true, 'a full page: the counts decide');
+  assert.equal(vm({ counts: new Map(), all: true }).gap, false);
+  assert.equal(chipOf(vm({ counts: new Map(), all: true }), false).label, 'Not watching', 'an exact answer of none never says "Not out yet"');
+  assert.equal(vm({ counts: new Map(), all: false }).gap, true, 'a full page: the counts decide');
   // An ended show whose old gap the counts miss (files at least the episode count, a next date)
   const ended = { id: 2, title: 'Kai', monitored: false, status: 'ended', seasons: [{ seasonNumber: 1, monitored: false, statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6, nextAiring: '2030-01-01T00:00:00Z' } }] } as Series;
   assert.equal(vm(undefined, ended).gap, false);
-  assert.equal(vm({ ids: new Set([2]), all: true }, ended).gap, true);
-  assert.equal(vm({ ids: new Set([1]), all: true }, { ...show, monitored: true }).gap, false, 'a watched show ignores it');
-  assert.equal(vm({ ids: new Set([1]), all: true }, { ...show, status: 'upcoming' }).gap, false, 'upcoming stays upcoming');
+  assert.equal(vm({ counts: new Map([[2, 1]]), all: true }, ended).gap, true);
+  assert.equal(vm({ counts: new Map([[1, 1]]), all: true }, { ...show, monitored: true }).gap, false, 'a watched show ignores it');
+  assert.equal(vm({ counts: new Map([[1, 1]]), all: true }, { ...show, status: 'upcoming' }).gap, false, 'upcoming stays upcoming');
+});
+
+test('the chip of an unwatched show (v0.38): how many aired episodes it lacks, when the answer is exact', () => {
+  const show: Series = { id: 1, title: 'Robin', monitored: false, status: 'ended', statistics: { episodeCount: 0, episodeFileCount: 6, totalEpisodeCount: 12 } };
+  const rec = (episode: number, seasonNumber = 2) => ({ id: episode, seriesId: 1, seasonNumber });
+  const chip = (off: OffGaps | undefined, s: Series = show) => chipOf(seriesVMs([s], [], [], 'Etc/GMT', off)[0], false);
+  const full = offGaps({ totalRecords: 3, records: [rec(1), rec(2), rec(3, 0)] })!;
+  assert.deepEqual(chip(full), { kind: 'off', label: '2 missing' }, 'the quiet look, and the special left out');
+  assert.equal(chip(undefined).label, 'Not watching', 'no answer yet, or a package from before v0.34');
+  assert.equal(chip(offGaps({ totalRecords: 2500, records: [rec(1)] })!).label, 'Not watching', 'more records than one page: the count may be short');
+  assert.equal(chip(offGaps({ totalRecords: 0, records: [] })!).label, 'Not watching');
+  assert.equal(chip(full, { ...show, monitored: true }).label, 'All here', 'a watched show ignores it');
+  const off = seriesVMs([show], [], [{ id: 1, seriesId: 1, status: 'paused' }], 'Etc/GMT', full)[0];
+  assert.equal(chipOf(off, false).label, 'Paused', 'the queue comes first');
+  assert.equal(movieVMs([{ id: 1, title: 'Kai', monitored: false, hasFile: false, isAvailable: true }], [])[0].gapCount, 0);
 });
 
 test('startPerson: the signed-in kid, else the house default, else Family', () => {
