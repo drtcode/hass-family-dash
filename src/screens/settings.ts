@@ -9,7 +9,7 @@ import { areaLookup, hiddenRows, house } from '../discover';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
-  ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode,
+  ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, personKeys, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode,
   type KidsCfg, type ArtCfg, type ArtSource, effective, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
@@ -19,7 +19,7 @@ import {
 import { choresAvailable } from '../chores-api';
 import { installCmd, installLines, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
-import { pinAdminWrite } from './kidsafe';
+import { settingsPins } from './settings-pins';
 import { loadArrMeta, whoAv } from './media-arr';
 import { applyUpdate, availableUpdate, icon, kidUser } from './shared';
 
@@ -48,15 +48,15 @@ export function draftSettings(host: FamilyDashPanel) {
     calendars: H.calendarsAll.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
     people: (config.people ?? H.people.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
     names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
-    kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS),
+    kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS), pinKids: personKeys(config.pinKids),
   };
 }
 
 /** Saves one section: read the latest, replace the section, write the whole key (set_* replaces it). */
-export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stored>) {
+export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stored>): Promise<boolean> {
   const h = host.hass!;
   const mode = host.settingsMode;
-  if (!host.setDraft || (mode !== 'house' && mode !== 'tablet')) return;
+  if (!host.setDraft || (mode !== 'house' && mode !== 'tablet')) return false;
   const patch: Stored = {};
   for (const k of keys) (patch as Record<string, unknown>)[k] = host.setDraft[k];
   const sys = mode === 'house';
@@ -77,8 +77,10 @@ export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stor
     if (sys) host.houseLayer = value; else host.tabletLayer = value;
     host.applyEffective();
     host.setMsg = sys ? 'Saved for every screen.' : 'Saved for this tablet login.';
+    return true;
   } catch {
     host.setMsg = 'Not saved: Home Assistant refused the change.';
+    return false;
   }
 }
 
@@ -97,20 +99,6 @@ export async function resetSettings(host: FamilyDashPanel) {
 }
 
 // ---------- the ⚙ sheet ----------
-
-/** Admins only (house settings): PIN setup on the tablet, and a reset. The tablet carries these out. */
-export function settingsPins(host: FamilyDashPanel): TemplateResult {
-  const s = host.pinAdmin.setup;
-  const left = s && s.forMs > 0 ? Math.ceil((s.at + s.forMs - Date.now()) / 60_000) : 0;
-  return html`<h3 class="sh">PINs</h3>
-      <p class="muted small">The kid-safe tablet only takes new PINs while you allow it. ${left > 0 ? html`<b>Open now, about ${left} min left.</b>` : 'Closed.'}</p>
-      <div class="setrow pinadmin">
-        <button class="sbtn" @click=${() => pinAdminWrite(host, 'open')}>Allow PIN setup on the tablet for 10 min</button>
-        ${left > 0 ? html`<button class="sbtn" @click=${() => pinAdminWrite(host, 'close')}>Close PIN setup now</button>` : nothing}
-        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
-      </div>
-      ${host.setMsg && host.setMsgAt === 'pins' ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}`;
-}
 
 /** Admins only: which version runs, the newest signed one, and a check right now (the sensor polls every 6 hours). */
 export function settingsUpdates(host: FamilyDashPanel): TemplateResult {

@@ -43,6 +43,7 @@
 //   ?pins=1            the first adult already has a PIN (the test PIN below); user data persists per tab
 //   ?kids=1            kid PINs: the first two adults, then Kai and Noor by name only; both are PIN kids. Kai's limit is PG-13 and PIN 1470,
 //                      Noor's G and no PIN. Saved as house settings, once per browser context, so the real path runs
+//                      (&intl=1 renames those four; the third is Cyrillic, so it has no person key)
 //   ?kids=setup        the same people, no PIN kid yet; ?kids=login  the second adult (who has a login) is a PIN kid with PIN 1470
 //   &kid=1             start signed in as the first PIN kid; window.dash.kid(i) does it later
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
@@ -568,7 +569,8 @@ async function boot() {
   // ?people=4: that many invented people (by name, no login), whatever the house settings list (Add's For bar)
   if (cfg && q.get('people')) cfg.people = ['Robin', 'Kai', 'Noor', 'Jules', 'Ari', 'Tess'].slice(0, Math.min(6, Number(q.get('people')) || 0)).map((name) => ({ name }));
   // ?intl=1: names with accents (kept in the font) and in Cyrillic (the system font, letter by letter)
-  if (cfg && q.get('intl') === '1') cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
+  // With ?kids the names are changed on the seeded list below instead: here the list may still be unset (discovered).
+  if (cfg && q.get('intl') === '1' && !q.get('kids')) cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
   el.panel = { config: cfg };
   applyConfig(el.panel.config);
   const [first, second] = adults(hass); // as the YAML lists them, before any kid is picked

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
-import { kidMayAdd, kidMayPreview, kidsFor, pinKids } from '../src/kids.ts';
+import { kidMayAdd, kidMayPreview, kidsFor, NO_KEY, offDashboard, pinKids, pinRows, pinWhy } from '../src/kids.ts';
 import { adults } from '../src/model.ts';
 import { hashPin, parseRecord, verifyPin } from '../src/pin.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
@@ -64,5 +64,44 @@ test('kidMayAdd and kidMayPreview: within the kid’s limit, above it, and never
   assert.ok(!kidMayAdd('name:noor', 'PG-13', 'hd', 'hd'), 'no limit of their own: the house’s PG');
   assert.ok(kidMayPreview('name:kai', 'PG-13'));
   assert.ok(!kidMayPreview('name:kai', 'R'));
+  applyConfig(undefined);
+});
+
+test('pinRows: a row for each person on Now in order, then grown-ups not on Now, with what each is', () => {
+  const h = hass();
+  h.states['person.sam'] = person('sam', 'Sam Example'); // no login
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }, { entity: 'person.kai' }, { name: 'Noor' }, { entity: 'person.sam' }, { name: 'Кай' }], pinKids: ['name:noor'] });
+  const rows = pinRows(h);
+  assert.deepEqual(rows.map((r) => [r.key, r.kind, r.pick]), [['person.alex', 'adult', true], ['person.kai', 'adult', true], ['name:noor', 'kid', false], ['person.sam', 'none', true], ['name:', 'none', false]]);
+  assert.equal(rows[3].why, 'No Home Assistant login is linked to them.');
+  assert.equal(rows[4].why, NO_KEY, 'a name with no letter A to Z or digit: no button');
+  assert.deepEqual(rows.map((r) => r.login), [true, true, false, false, false]);
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.kai' }, { name: 'Noor' }], adults: ['person.alex'] });
+  const yaml = pinRows(h);
+  assert.deepEqual(yaml.map((r) => [r.key, r.kind, r.onNow, r.pick]), [['person.kai', 'none', true, true], ['name:noor', 'none', true, true], ['person.alex', 'yaml', false, false]]);
+  assert.equal(yaml[0].why, 'Not in `adults` in the YAML settings.');
+  assert.equal(yaml[1].why, 'Listed by name only, with no Home Assistant login.');
+  applyConfig(undefined);
+});
+
+test('pinWhy: each reason; the kid-safe login gets its own and no button', () => {
+  const h = hass();
+  h.states['person.sam'] = person('sam', 'Sam');
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.kiosk_example' }] });
+  assert.equal(pinWhy(h, 'person.kiosk_example', 'Kiosk'), 'This is the tablet’s own login.');
+  assert.deepEqual(pinRows(h).find((r) => r.key === 'person.kiosk_example')?.pick, false);
+  assert.equal(pinWhy(h, undefined, 'Noor'), 'Listed by name only, with no Home Assistant login.');
+  assert.equal(pinWhy(h, 'person.sam', 'Sam'), 'No Home Assistant login is linked to them.');
+  applyConfig({ adults: ['person.alex'] });
+  assert.equal(pinWhy(h, 'person.sam', 'Sam'), 'Not in `adults` in the YAML settings.');
+  applyConfig(undefined);
+});
+
+test('offDashboard: people with a login who are not on the People list; never the kid-safe login', () => {
+  const h = hass();
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }] });
+  assert.deepEqual(offDashboard(h), ['Kai'], 'the kid-safe person is left out');
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }, { entity: 'person.kai' }] });
+  assert.deepEqual(offDashboard(h), []);
   applyConfig(undefined);
 });

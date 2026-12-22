@@ -7,9 +7,10 @@ import {
   applyReset, clearKidPin, clearPin, clearTries, emptyRecord, failed, hashPin, lockedFor, lockOf, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY,
   PIN_KEY, PIN_LEN, setKidPin, setPin, setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord,
 } from '../pin';
-import { adults, type AdultVM } from '../model';
+import { adults, people, type AdultVM } from '../model';
 import { pinKids } from '../kids';
 import { personKey } from '../arr';
+import { isPersonKey } from '../settings';
 import { icon, kidUser, type Pad } from './shared';
 
 // ---------- PINs (frontend user data of the signed-in user) ----------
@@ -42,8 +43,21 @@ export async function onPinAdmin(host: FamilyDashPanel, a: PinAdmin) {
   }
 }
 
-/** PIN setup is open on this tablet (an admin allowed it, 10 minutes by the tablet's clock). */
-export function setupOpen(host: FamilyDashPanel): boolean { return kidUser(host.hass) && Date.now() < host.setupWin.until; }
+/**
+ * PIN setup is open on this tablet (an admin allowed it, 10 minutes by the tablet's clock). With `key`: open for that person, which a
+ * window for one person is for them only. Anyone deciding whether someone may set a PIN passes the key.
+ */
+export function setupOpen(host: FamilyDashPanel, key?: string): boolean {
+  const w = host.setupWin;
+  return kidUser(host.hass) && Date.now() < w.until && (key === undefined || w.person === undefined || w.person === key);
+}
+
+/** "PIN setup open for Kai · 9:41 left" (without a name when it is open for everyone). */
+function setupNote(host: FamilyDashPanel): TemplateResult {
+  const key = host.setupWin.person;
+  const name = key === undefined ? '' : whoIs(host, key)?.name ?? people(host.hass!).find((p) => personKey(p) === key)?.name.split(/\s+/)[0] ?? '';
+  return html`PIN setup open${name ? ` for ${name}` : ''} · <span class="num">${setupLeft(host)}</span> left`;
+}
 
 export function setupLeft(host: FamilyDashPanel): string {
   const s = Math.max(0, Math.ceil((host.setupWin.until - Date.now()) / 1000));
@@ -51,20 +65,23 @@ export function setupLeft(host: FamilyDashPanel): string {
 }
 
 /** Admins (house Settings): open or close PIN setup on the tablet, or clear its PINs. Read, merge, write. */
-export async function pinAdminWrite(host: FamilyDashPanel, change: 'open' | 'close' | 'reset') {
+export async function pinAdminWrite(host: FamilyDashPanel, change: 'open' | 'close' | 'reset', person?: string): Promise<boolean> {
   const h = host.hass!;
   host.setMsgAt = 'pins';
+  // Never write a window that would be read as everyone's.
+  if (person !== undefined && !isPersonKey(person)) { host.setMsg = 'Not changed.'; return false; }
   try {
     const got = await h.callWS<{ value?: unknown } | null>({ type: 'frontend/get_system_data', key: PIN_ADMIN_KEY });
     const cur = parseAdmin(got?.value);
     const now = Date.now();
     const value: PinAdmin = change === 'reset' ? { ...cur, reset: { id: newId(), at: now } }
-      : { ...cur, setup: { nonce: newId(), at: now, forMs: change === 'open' ? SETUP_MS : 0 } };
+      : { ...cur, setup: { nonce: newId(), at: now, forMs: change === 'open' ? SETUP_MS : 0, ...(change === 'open' && person !== undefined ? { person } : {}) } };
     await h.callWS({ type: 'frontend/set_system_data', key: PIN_ADMIN_KEY, value });
     host.pinAdmin = value;
     host.setMsg = change === 'open' ? 'PIN setup is open on the tablet for 10 minutes.'
       : change === 'close' ? 'PIN setup is closed.' : 'The tablet’s PINs are cleared.';
-  } catch { host.setMsg = 'Not changed: Home Assistant refused it.'; }
+    return true;
+  } catch { host.setMsg = 'Not changed: Home Assistant refused it.'; return false; }
 }
 
 /** The stored hash that belongs to the picked person: a kid's is never read by the adult check, or the other way round. */
@@ -107,7 +124,7 @@ export function openPad(host: FamilyDashPanel, e?: Event, person?: string, kids:
 export function pickAdult(host: FamilyDashPanel, id: string) {
   const kid = !adults(host.hass!).some((a) => a.id === id);
   const has = !!host.pins && !!hashFor(host.pins, id, kid);
-  host.pad = { ...host.pad!, person: id, kid, digits: '', first: '', msg: '', step: has ? 'enter' : setupOpen(host) ? 'new' : 'nopin' };
+  host.pad = { ...host.pad!, person: id, kid, digits: '', first: '', msg: '', step: has ? 'enter' : setupOpen(host, id) ? 'new' : 'nopin' };
 }
 
 export function padKey(host: FamilyDashPanel, k: string) {
@@ -193,7 +210,7 @@ export function renderGrownUp(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
   if (!kidUser(h) || !host.kidSafe) return html``;
   return html`<div class="grown">
-      ${setupOpen(host) ? html`<span class="setupnote" role="status">PIN setup open · <span class="num">${setupLeft(host)}</span> left</span>` : nothing}
+      ${setupOpen(host) ? html`<span class="setupnote" role="status">${setupNote(host)}</span>` : nothing}
       <button class="gbtn" @click=${(e: Event) => openPad(host, e)} aria-label="Unlock with a PIN">${icon(mdiDialpad)}PIN</button></div>`;
 }
 
@@ -224,7 +241,7 @@ export function sheetPin(host: FamilyDashPanel): TemplateResult {
   if (stuck) {
     return html`<div class="pad"><p class="pinhint" role="status">${stuck}</p></div>`;
   }
-  const open = setupOpen(host) ? html`<p class="setupnote" role="status">PIN setup open · <span class="num">${setupLeft(host)}</span> left</p>` : nothing;
+  const open = setupOpen(host) ? html`<p class="setupnote" role="status">${setupNote(host)}</p>` : nothing;
   const askAdmin = 'An admin can allow PIN setup from their phone (Settings → PINs).';
   const noPins = !Object.keys(rec.pins).length && !Object.keys(rec.kidPins ?? {}).length;
   if (p.step === 'pick') {
@@ -248,7 +265,7 @@ export function sheetPin(host: FamilyDashPanel): TemplateResult {
   }
   const head = html`<div class="pad-who"><span class="av" style="background:${who?.color ?? 'var(--muted)'}">${who?.initial ?? '?'}</span><b>${who?.name ?? ''}</b></div>`;
   if (p.step === 'nopin') {
-    if (setupOpen(host)) { window.setTimeout(() => { if (host.pad?.step === 'nopin') host.pad = { ...host.pad, step: 'new' }; }, 0); return html``; }
+    if (setupOpen(host, p.person)) { window.setTimeout(() => { if (host.pad?.step === 'nopin') host.pad = { ...host.pad, step: 'new' }; }, 0); return html``; }
     return html`<div class="pad">${head}<p class="pinhint ${noPins ? 'first' : ''}" role="status">${noPins ? 'No PINs yet.' : `No PIN yet for ${who?.name}.`} ${askAdmin}</p></div>`;
   }
   const wait = p.step === 'enter' ? lockedFor(rec, Date.now(), p.kid ? p.person : undefined) : 0;

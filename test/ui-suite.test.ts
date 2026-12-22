@@ -102,8 +102,8 @@ const blockInfo = blockFiles.map((file) => {
   return { file, text, title: m ? m[1].replace(/\\(.)/g, '$1') : null };
 });
 
-test('blocks: 52 files, each named NN-slug.mjs, and nothing else in the folder', () => {
-  assert.equal(blockFiles.length, 52);
+test('blocks: 53 files, each named NN-slug.mjs, and nothing else in the folder', () => {
+  assert.equal(blockFiles.length, 53);
   for (const f of blockFiles) assert.match(f, /^\d{2}[a-z]?-[a-z0-9-]+\.mjs$/, f);
 });
 
@@ -129,8 +129,8 @@ test('blocks: --only picks by the number in the title, not the padded file name'
   const preview = files('preview');
   assert.equal(preview.length, 1);
   assert.match(preview[0], /^44-/);
-  assert.deepEqual(files(null), blockFiles, 'no value keeps all 52, in name order');
-  assert.equal(files('').length, 52, 'an empty value is no value');
+  assert.deepEqual(files(null), blockFiles, 'no value keeps all 53, in name order');
+  assert.equal(files('').length, 53, 'an empty value is no value');
   assert.equal(files('99').length, 0);
   const order = files(null);
   assert.ok(order.indexOf(order.find((f) => f.startsWith('12-'))!) < order.indexOf(order.find((f) => f.startsWith('12b-'))!), '12 comes before 12b');

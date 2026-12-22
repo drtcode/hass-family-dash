@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, pbkdf2Sync } from 'node:crypto';
 import { pbkdf2, sha256, utf8 } from '../src/pbkdf2.ts';
 import {
-  anyPause, applyReset, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseRecord, setKidPin,
-  setPin, succeeded, verifyPin,
+  anyPause, applyReset, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseAdmin, parseRecord, setKidPin,
+  setPin, setupWindow, STALE_MS, succeeded, verifyPin,
 } from '../src/pin.ts';
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString('hex');
@@ -149,4 +149,23 @@ test('parseRecord keeps good kid PINs and counts and drops bad ones; an old reco
   assert.equal(old.kidLocks, undefined);
   const reset = applyReset({ reset: { id: 'abcdef12', at: 0 } }, r)!;
   assert.deepEqual([reset.kidPins, reset.kidLocks, reset.pins], [undefined, undefined, {}]);
+});
+
+test('parseAdmin: a good `person` is kept, none is for everyone, a bad one drops the whole setup', () => {
+  const setup = { nonce: 'abcdef1234', at: 1000, forMs: 600_000 };
+  assert.deepEqual(parseAdmin({ setup: { ...setup, person: 'name:kai' } }).setup, { ...setup, person: 'name:kai' });
+  assert.deepEqual(parseAdmin({ setup }).setup, setup);
+  for (const person of ['name:', '', 'light.lamp', 7, null]) assert.equal(parseAdmin({ setup: { ...setup, person } }).setup, undefined, String(person));
+});
+
+test('setupWindow: a one-person window stays one-person after an old record; a new window for all drops the person', () => {
+  const now = 10_000_000;
+  const one = setupWindow({ setup: { nonce: 'aaaaaa', at: now, forMs: 600_000, person: 'name:kai' } }, { until: 0 }, now);
+  assert.deepEqual(one, { nonce: 'aaaaaa', until: now + 600_000, person: 'name:kai' });
+  const old = setupWindow({ setup: { nonce: 'bbbbbb', at: now - STALE_MS - 1, forMs: 600_000 } }, one, now);
+  assert.deepEqual(old, { ...one, nonce: 'bbbbbb' });
+  const all = setupWindow({ setup: { nonce: 'cccccc', at: now, forMs: 600_000 } }, one, now);
+  assert.equal(all.person, undefined);
+  const closed = setupWindow({ setup: { nonce: 'dddddd', at: now, forMs: 0 } }, one, now);
+  assert.deepEqual(closed, { nonce: 'dddddd', until: 0 });
 });

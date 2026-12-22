@@ -4,6 +4,7 @@
 // not a security boundary (Kiosk can read its own data, and 4 digits are few).
 
 import { pbkdf2, utf8 } from './pbkdf2.ts';
+import { isPersonKey } from './settings.ts';
 
 export const PIN_KEY = 'family-dash-pins';
 export const PIN_LEN = 4;
@@ -132,7 +133,8 @@ export const PIN_ADMIN_KEY = 'family-dash-pin-admin';
 export const SETUP_MS = 10 * 60_000;
 export const STALE_MS = 15 * 60_000;
 
-export interface PinAdmin { setup?: { nonce: string; at: number; forMs: number }; reset?: { id: string; at: number } }
+/** `person` (a person key): the window is for that one person only; without it, for anyone. */
+export interface PinAdmin { setup?: { nonce: string; at: number; forMs: number; person?: string }; reset?: { id: string; at: number } }
 
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
 
@@ -141,21 +143,23 @@ export function parseAdmin(x: unknown): PinAdmin {
   const out: PinAdmin = {};
   if (!x || typeof x !== 'object') return out;
   const s = (x as any).setup, r = (x as any).reset;
-  if (s && typeof s.nonce === 'string' && ID.test(s.nonce) && Number.isFinite(s.at) && Number.isFinite(s.forMs)) {
-    out.setup = { nonce: s.nonce, at: s.at, forMs: Math.max(0, Math.min(SETUP_MS, s.forMs)) };
+  // A `person` that is there but isn't a person key drops the whole setup: without it the window would open for everyone.
+  if (s && typeof s.nonce === 'string' && ID.test(s.nonce) && Number.isFinite(s.at) && Number.isFinite(s.forMs) && (s.person === undefined || isPersonKey(s.person))) {
+    out.setup = { nonce: s.nonce, at: s.at, forMs: Math.max(0, Math.min(SETUP_MS, s.forMs)), ...(s.person === undefined ? {} : { person: s.person }) };
   }
   if (r && typeof r.id === 'string' && ID.test(r.id) && Number.isFinite(r.at)) out.reset = { id: r.id, at: r.at };
   return out;
 }
 
-export interface SetupWindow { nonce?: string; until: number }
+export interface SetupWindow { nonce?: string; until: number; person?: string }
 
 /** The tablet's own setup window after seeing `admin` at `now` (its clock). A nonce acts once. */
 export function setupWindow(admin: PinAdmin, local: SetupWindow, now: number): SetupWindow {
   const s = admin.setup;
   if (!s || s.nonce === local.nonce) return local;
-  if (Math.abs(now - s.at) > STALE_MS) return { nonce: s.nonce, until: local.until }; // old news (or a far-off clock)
-  return { nonce: s.nonce, until: s.forMs > 0 ? now + s.forMs : 0 };
+  // Every branch keeps the person that belongs to its `until`: a one-person window never becomes everyone's.
+  if (Math.abs(now - s.at) > STALE_MS) return { ...local, nonce: s.nonce }; // old news (or a far-off clock)
+  return { nonce: s.nonce, until: s.forMs > 0 ? now + s.forMs : 0, ...(s.forMs > 0 && s.person !== undefined ? { person: s.person } : {}) };
 }
 
 /** The record after an admin reset, or null when there's nothing to do. Clears PINs and the cool-down together. */
