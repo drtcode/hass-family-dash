@@ -49,6 +49,8 @@ const make = () => ({
   names: {} as Record<string, string>,
   /** Entity ids, area ids or patterns like "media_player.*_group" to leave out everywhere. */
   hide: [] as string[],
+  /** Worked out by effective() (settings.ts), not a setting: the hide list as the house has it, without the tablet's own, so only the house decides who is hidden. Unset only when applyConfig runs without effective(); then `hide` counts. */
+  hidePeople: undefined as string[] | undefined,
   /** Wall tablet at night: dim to a clock after this much idle time (kid-safe users only). */
   night: { fromHour: 21, toHour: 6, idleMinutes: 3 },
   /** Signed updates (deploy/updater.json): the sensor holding the newest signed release tag. */

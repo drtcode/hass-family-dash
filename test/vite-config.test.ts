@@ -73,3 +73,9 @@ test('the indentation cut changes nothing on screen: no multi-line text in those
   assert.ok(files.length > 8, files.join());
   assert.deepEqual(files.flatMap((f) => indentProblems(readFileSync(f, 'utf8')).map((p) => `${f} ${p}`)), []);
 });
+
+test('no template placeholder in any screen stylesheet: the minifier writes `;` after one at the end, and the browser then drops the next rule', () => {
+  const files = readdirSync('src/screens').filter((f) => f.endsWith('.css.ts'));
+  assert.ok(files.length > 5, files.join());
+  assert.deepEqual(files.filter((f) => readFileSync(`src/screens/${f}`, 'utf8').includes('${')), [], 'put the slice in styles.ts instead of a placeholder');
+});

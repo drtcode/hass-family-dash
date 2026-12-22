@@ -599,6 +599,11 @@ export interface ArrAppCfg { sd?: number; hd?: number; uhd?: number; root?: stri
 export const personKey = (p: { entity?: string; name: string }): string =>
   p.entity ?? `name:${p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)}`;
 
+/** Who an add starts on: the signed-in kid, else the house default, else Family (''). Only someone on the list. */
+export function startPerson(want: string | undefined, kid: string | null, keys: string[]): string {
+  return kid && keys.includes(kid) ? kid : want && keys.includes(want) ? want : '';
+}
+
 /** The folder for an add: that person's, else Family's, else the first; only a folder the app itself listed. */
 export function folderFor(cfg: ArrAppCfg | undefined, person: string, roots: RootFolder[] | undefined): string | undefined {
   const ok = (roots ?? []).filter((r) => r.accessible !== false).map((r) => r.path);

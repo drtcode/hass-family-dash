@@ -12,6 +12,13 @@ export const adultBarStyles = css`
     background: rgba(29, 28, 26, .12); color: #1D1C1A; cursor: pointer; flex: none; }
   .abtn.lock { background: #1D1C1A; color: #FBEBC4; padding: 0 20px; }
   .abtn svg.i { width: 20px; height: 20px; }
+  .abtn:disabled { opacity: .45; cursor: default; }
+  /* Change PIN looks 44px high, like Lock; its tap area is 56px, without a taller bar */
+  .abtn.own { position: relative; }
+  .abtn.own::after { content: ''; position: absolute; inset: -2px 0 -10px; }
+  @container (max-width: 760px) {
+    .adultbar b .si { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   .abtn:focus-visible { outline: 2px solid #1D1C1A; outline-offset: 2px; }
   .pinhint { font-weight: 600; }
   .pinhint code { font-size: .95em; padding: 1px 6px; border-radius: 6px; background: var(--well); }

@@ -5,7 +5,8 @@ import { adults } from '../model';
 import { html, nothing, type TemplateResult } from 'lit';
 import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
 import { config, type DashConfig } from '../config';
-import { areaLookup, hiddenRows, house } from '../discover';
+import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
+import { addable, addedNote, nextColor, PEOPLE_MAX } from '../people-list';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
@@ -19,7 +20,7 @@ import {
 import { choresAvailable, socketUp } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
-import { settingsPins } from './settings-pins';
+import { coded, settingsPins } from './settings-pins';
 import { loadArrMeta, whoAv } from './media-arr';
 import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, icon, kidUser, restartHa } from './shared';
 
@@ -45,7 +46,7 @@ export function draftSettings(host: FamilyDashPanel) {
     night: { ...config.night }, lowBattery: config.lowBattery, fridgeDoorMinutes: config.fridgeDoorMinutes,
     cooktopAlertMinutes: config.cooktopAlertMinutes, grownUpSeconds: config.grownUpSeconds,
     calendars: H.calendarsAll.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
-    people: (config.people ?? H.people.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
+    people: (config.people ?? H.peopleAll.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
     names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
     kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS), pinKids: personKeys(config.pinKids),
   };
@@ -292,7 +293,7 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
         })}</tbody>
         </table></div>
         <h4 class="sub">Folders</h4>
-        <p class="muted small">Where each person’s additions go. Someone without a folder uses Family’s. Default: who’s picked when Add opens.</p>
+        <p class="muted small">Where each person’s additions go. Someone without a folder uses Family’s. Default: who’s picked when Add opens. A signed-in kid’s Add starts on them.</p>
         <div class="tabwrap"><table class="foldtab">
           <thead><tr><th scope="col">For</th><th scope="col">Add or preview up to</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder (TV)' : 'Radarr folder (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
           <tbody>${host.whoList().map((r) => html`<tr>
@@ -403,10 +404,17 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
   const found = q.length < 2 ? [] : Object.values(h.states)
     .filter((e) => e.entity_id.includes(q) || String(e.attributes.friendly_name ?? '').toLowerCase().includes(q)).slice(0, 25);
   const hidden = new Set(d.hide ?? []);
-  const hiddenNow = hiddenRows(h, config.hide, config.names, areaLookup(h));
+  // People are hidden for the whole house (effective()), so their entries come from the house's list, not this login's.
+  const isPerson = (key: string) => key.startsWith('person.');
+  const hiddenNow = hiddenRows(h, [...config.hide.filter((x) => !isPerson(x)), ...(config.hidePeople ?? config.hide).filter(isPerson)], config.names, areaLookup(h));
+  const houseOnly = (key: string) => mode !== 'house' && houseEntry(h, key);
+  const showsPerson = hiddenNow.some((r) => houseEntry(h, r.key)) || found.some((e) => isPerson(e.entity_id));
 
-  // People: order and colour (who is an adult stays in the YAML).
+  // People: order, colour, and adding someone (who is an adult stays in the YAML).
   const ppl = d.people ?? [];
+  const savedPeople = new Set((config.people ?? house(h).peopleAll).map((p) => p.entity));
+  const canAdd = mode === 'house' ? addable(h, ppl) : [];
+  const personName = (p: { name?: string; entity?: string }) => p.name ?? h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity;
   const move = (i: number, by: number) => {
     const list = [...ppl];
     const [x] = list.splice(i, 1);
@@ -481,13 +489,24 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
 
       <h3 class="sh">People</h3>
       <div class="setlist">
-        ${ppl.map((p, i) => html`<div class="setrow">
+        ${ppl.map((p, i) => {
+        const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity);
+        return html`<div class="setrow personrow">
           <input type="color" aria-label=${`Colour of ${p.name ?? p.entity}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
-          <span class="pname">${p.name ?? h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity}</span>
+          <span class="pname">${personName(p)}${added ? html`<small class="addnote">${coded(addedNote(h, p.entity!))}</small>` : nothing}</span>
+          ${p.entity && isHidden(h, p.entity) ? html`<span class="calhid">Hidden</span>` : nothing}
           <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
           <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
-        </div>`)}
+          ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${personName(p)}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
+        </div>`;
+      })}
       </div>
+      ${canAdd.length ? html`<details class="pinoff padd"><summary>Add a person (${canAdd.length})</summary>
+          <div class="setlist">
+            ${canAdd.map((c) => html`<div class="setrow addrow"><span class="pname">${c.name}</span>
+              <button class="sbtn paddbtn" aria-label=${`Add: ${c.name}`} ?disabled=${ppl.length >= PEOPLE_MAX} @click=${() => upd({ people: [...ppl, { entity: c.entity, color: nextColor(ppl.map((p) => p.color)) }] })}>Add</button></div>`)}
+          </div></details>` : nothing}
+      ${mode === 'tablet' ? html`<p class="muted small paddtab">To add someone, an admin does it from their phone.</p>` : nothing}
       <p class="muted small">Who can unlock adult mode, and who is kid-safe, stay in the YAML.</p>
       ${save(['people'])}
 
@@ -496,7 +515,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       <div class="setlist hidlist">
         ${hiddenNow.map((r) => html`<div class="setrow hidrow" data-kind=${r.kind}>
             <div class="hidtxt"><span class="hidlbl">${r.label}</span>${r.kind === 'pattern' ? html`<code class="hidsub">${r.sub}</code>` : html`<span class="hidsub">${r.sub}</span>`}</div>
-            <label class="chk"><input type="checkbox" aria-label=${`Hide ${r.label}`} ?disabled=${ro} .checked=${hidden.has(r.key)} @change=${(ev: Event) => { const on = (ev.target as HTMLInputElement).checked; upd({ hide: on ? [...(d.hide ?? []).filter((x) => x !== r.key), r.key] : (d.hide ?? []).filter((x) => x !== r.key) }); }}>Hide</label>
+            <label class="chk"><input type="checkbox" aria-label=${`Hide ${r.label}`} ?disabled=${ro || houseOnly(r.key)} .checked=${houseOnly(r.key) || hidden.has(r.key)} @change=${(ev: Event) => { const on = (ev.target as HTMLInputElement).checked; upd({ hide: on ? [...(d.hide ?? []).filter((x) => x !== r.key), r.key] : (d.hide ?? []).filter((x) => x !== r.key) }); }}>Hide</label>
           </div>`)}
         ${hiddenNow.length ? nothing : html`<p class="muted small hidnone">Nothing is hidden.</p>`}
       </div>
@@ -507,11 +526,13 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
         return html`<div class="setrow">
             <input type="text" aria-label=${`Name for ${id}`} maxlength="60" ?disabled=${ro} .value=${d.names?.[id] ?? ''} placeholder=${String(e.attributes.friendly_name ?? id)}
               @change=${(ev: Event) => { const v = (ev.target as HTMLInputElement).value.trim(); const names = { ...d.names }; if (v) names[id] = v; else delete names[id]; upd({ names }); }}>
-            <label class="chk"><input type="checkbox" ?disabled=${ro} .checked=${hidden.has(id)} @change=${(ev: Event) => { const on = (ev.target as HTMLInputElement).checked; upd({ hide: on ? [...(d.hide ?? []), id] : (d.hide ?? []).filter((x) => x !== id) }); }}>Hide</label>
+            <label class="chk"><input type="checkbox" ?disabled=${ro || houseOnly(id)} .checked=${houseOnly(id) ? isHidden(h, id) : hidden.has(id)} @change=${(ev: Event) => { const on = (ev.target as HTMLInputElement).checked; upd({ hide: on ? [...(d.hide ?? []), id] : (d.hide ?? []).filter((x) => x !== id) }); }}>Hide</label>
           </div>`;
       })}
         ${q.length >= 2 && !found.length ? html`<p class="muted small">Nothing matches.</p>` : nothing}
       </div>
+      ${showsPerson ? html`<p class="muted small hidpeople">${mode === 'house' ? 'Hiding a person removes them everywhere, also from the PIN pad. They can’t unlock the tablet until you show them again.'
+        : 'People are hidden for the whole house. An admin does that from their phone.'}</p>` : nothing}
       ${save(['names', 'hide'])}
 
       <h3 class="sh">Appliances</h3>

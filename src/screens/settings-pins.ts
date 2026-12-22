@@ -47,8 +47,8 @@ async function removeKidPin(host: FamilyDashPanel, r: PinRow) {
     ? `${r.name} counts as a grown-up again, because they have a Home Assistant login.` : `${r.name}’s kid PIN is off.`);
 }
 
-/** `adults` in the why-line is a settings key: shown as code. */
-const coded = (s: string) => s.split('`').map((part, i) => (i % 2 ? html`<code>${part}</code>` : part));
+/** `adults` in a why-line is a settings key: shown as code. */
+export const coded = (s: string) => s.split('`').map((part, i) => (i % 2 ? html`<code>${part}</code>` : part));
 
 const WHAT: Record<PinRow['kind'], string> = { adult: 'Grown-up', yaml: 'Grown-up (YAML)', kid: 'Kid PIN', none: '' };
 
@@ -78,7 +78,7 @@ export function settingsPins(host: FamilyDashPanel): TemplateResult {
       <ul class="pinrows">${rows.map((r) => row(host, r))}</ul>
       ${off.length ? html`<details class="pinoff"><summary>Not on the dashboard (${off.length})</summary>
           <p class="muted small">${off.join(', ')}</p>
-          <p class="muted small">Not on the People list, so no PIN. Add them to <code>people</code> (README → Settings).</p></details>` : nothing}
+          <p class="muted small">Not on the People list, so no PIN. Add them under People above.</p></details>` : nothing}
       <p class="muted small">The kid-safe tablet only takes new PINs while you allow it. ${left > 0 ? html`<b>Open now${forWhom ? ` for ${forWhom}` : ''}, about ${left} min left.</b>` : 'Closed.'}</p>
       <div class="setrow pinadmin">
         <button class="sbtn" @click=${() => pinAdminWrite(host, 'open')}>Allow PIN setup on the tablet for 10 min</button>

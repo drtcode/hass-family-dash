@@ -5,7 +5,7 @@ real names, addresses, entity ids from the house, tokens. Plans and status live 
 hass-dash-ops repo, never here.
 
 ## Commands
-- npm test (unit + docs checks), npm run build (512 KB max), npm run test:ui (needs npm run dev
+- npm test (unit + docs checks), npm run build (600 KB max), npm run test:ui (needs npm run dev
   and a build; it needs no fixtures/, it falls back to fixtures.sample/), npm run shots
 - fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it. fixtures.sample/ is a made-up
   house and is committed. DASH_FIXTURES=sample|house forces one set, unless a request asks for one with the

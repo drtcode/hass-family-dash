@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, pbkdf2Sync } from 'node:crypto';
 import { pbkdf2, sha256, utf8 } from '../src/pbkdf2.ts';
 import {
-  anyPause, applyReset, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseAdmin, parseRecord, setKidPin,
+  anyPause, applyReset, changeKidPin, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseAdmin, parseRecord, setKidPin,
   setPin, setupWindow, STALE_MS, succeeded, verifyPin,
 } from '../src/pin.ts';
 
@@ -168,4 +168,27 @@ test('setupWindow: a one-person window stays one-person after an old record; a n
   assert.equal(all.person, undefined);
   const closed = setupWindow({ setup: { nonce: 'dddddd', at: now, forMs: 0 } }, one, now);
   assert.deepEqual(closed, { nonce: 'dddddd', until: 0 });
+});
+
+test('changeKidPin: saves over the proven PIN and clears that kid’s count only', () => {
+  const old = hashPin('1111', 10), other = hashPin('2222', 10), adult = hashPin('3333', 10), next = hashPin('4444', 10);
+  let r = setKidPin(setKidPin(setPin(emptyRecord(), 'person.kim', adult), 'name:robin', old), 'name:ari', other);
+  r = failed(failed(failed(r, 0), 0, 'name:robin'), 0, 'name:ari');
+  const out = changeKidPin(r, 'name:robin', old, next)!;
+  assert.equal(out.kidPins!['name:robin'], next);
+  assert.equal(out.kidPins!['name:ari'], other);
+  assert.equal(out.pins['person.kim'], adult);
+  assert.equal(lockOf(out, 'name:robin').fails, 0);
+  assert.equal(lockOf(out, 'name:ari').fails, 1);
+  assert.equal(lockOf(out).fails, 1);
+});
+
+test('changeKidPin: refuses a wrong proof, a missing PIN and a record after a reset', () => {
+  const old = hashPin('1111', 10), next = hashPin('4444', 10);
+  const r = setKidPin(emptyRecord(), 'name:robin', old);
+  assert.equal(changeKidPin(r, 'name:robin', hashPin('1111', 10), next), null, 'changed since: same digits, another hash');
+  assert.equal(changeKidPin(r, 'name:robin', '', next), null, 'no proof');
+  assert.equal(changeKidPin(r, 'name:ari', old, next), null, 'no PIN for them');
+  assert.equal(changeKidPin(clearKidPin(r, 'name:robin'), 'name:robin', old, next), null, 'cleared');
+  assert.equal(changeKidPin(applyReset({ reset: { id: 'abcdef123', at: 0 } }, r)!, 'name:robin', old, next), null, 'reset');
 });

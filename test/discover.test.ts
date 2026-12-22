@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
-import { areaLookup, hiddenRows, house, sentence } from '../src/discover.ts';
+import { areaLookup, hiddenRows, house, houseEntry, sentence } from '../src/discover.ts';
 import { eventShown } from '../src/model.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
 
@@ -324,5 +324,86 @@ test('adults: a PIN kid with a login is not one, and stays a kid when a login ar
   assert.deepEqual(adults(h).map((a) => a.id), ['person.kai']);
   assert.deepEqual(pinKids(h), []);
   assert.ok(!verifyPin('1470', rec.pins['person.kai'], 50), 'the kid hash does not verify as theirs');
+  applyConfig(undefined);
+});
+
+// ---- I-045 Hide for people and the front door ----
+
+/** The made-up house with a second person, and a second lock beside the front one. */
+function famHass(): Hass {
+  const h = hass();
+  h.states['person.alex'].attributes.user_id = 'u1';
+  h.states['person.sam'] = st('person.sam', 'home', { friendly_name: 'Sam', user_id: 'u2' });
+  return h;
+}
+
+test('hide takes a person off, named or discovered, by id and by pattern; peopleAll keeps them and nobody changes colour', () => {
+  const h = famHass();
+  for (const people of [undefined, [{ entity: 'person.alex' }, { entity: 'person.sam' }, { name: 'Noor' }]]) {
+    const cfg = { kidSafeUsers: ['kiosk'], ...(people ? { people } : {}) };
+    applyConfig(cfg);
+    const before = house(h).peopleAll.map((p) => [p.entity ?? p.name, p.color]);
+    for (const hide of [['person.alex'], ['person.al*']]) {
+      applyConfig({ ...cfg, hide });
+      const H = house(h);
+      assert.ok(!H.people.some((p) => p.entity === 'person.alex'), hide[0]);
+      assert.deepEqual(H.peopleAll.map((p) => [p.entity ?? p.name, p.color]), before, 'peopleAll keeps them');
+      assert.deepEqual(H.people.map((p) => p.color), before.filter(([id]) => id !== 'person.alex').map(([, c]) => c), 'the others keep their colours');
+    }
+  }
+  applyConfig({ people: [{ name: 'Noor' }], hide: ['Noor', '*'] });
+  assert.deepEqual(house(h).people.map((p) => p.name), ['Noor'], 'a name-only person has no entity and is never hidden');
+  applyConfig(undefined);
+});
+
+test('a hidden named front door: no door and none of its alerts, and no fallback to another lock; a hidden sensor alone changes nothing', async () => {
+  const { alerts } = await import('../src/model.ts');
+  const h = famHass();
+  h.states['lock.front'] = st('lock.front', 'unlocked', { friendly_name: 'Side Door Lock' });
+  h.states['lock.back'] = st('lock.back', 'unlocked', { friendly_name: 'Back Lock' });
+  h.states['binary_sensor.front_door'].state = 'on';
+  h.states['binary_sensor.front_jammed'].state = 'on';
+  for (const id of ['lock.front', 'binary_sensor.front_door']) h.states[id].last_changed = '2026-12-11T13:00:00Z';
+  const frontDoor = { lock: 'lock.front', contact: 'binary_sensor.front_door', jammed: 'binary_sensor.front_jammed' };
+  const doorAlerts = () => alerts(h, new Date('2026-12-11T14:00:00Z'), []).map((a) => a.id).filter((id) => /front/.test(id));
+  applyConfig({ frontDoor });
+  assert.deepEqual(doorAlerts(), ['lock.front:jam', 'binary_sensor.front_door', 'lock.front'], 'shown when nothing is hidden');
+  for (const hide of ['lock.front', 'entry', 'lock.fr*']) {
+    applyConfig({ frontDoor, hide: [hide] });
+    assert.equal(house(h).door, undefined, hide);
+    assert.deepEqual(doorAlerts(), [], hide);
+  }
+  applyConfig({ frontDoor, hide: ['binary_sensor.front_door'] });
+  assert.equal(house(h).door?.lock, 'lock.front');
+  assert.ok(doorAlerts().includes('binary_sensor.front_door'), 'the open alert stays');
+  applyConfig(undefined);
+});
+
+test('a hidden person is not an adult, with and without the YAML adults; a tablet’s own hide list hides nobody', async () => {
+  const { adults, people } = await import('../src/model.ts');
+  const { effective } = await import('../src/settings.ts');
+  const h = famHass();
+  applyConfig({ kidSafeUsers: ['kiosk'], hide: ['person.alex'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.sam']);
+  applyConfig({ kidSafeUsers: ['kiosk'], adults: ['person.alex', 'person.sam'], hide: ['person.alex'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.sam']);
+  for (const yaml of [{ kidSafeUsers: ['kiosk'] }, { kidSafeUsers: ['kiosk'], adults: ['person.alex'] }]) {
+    applyConfig(effective(yaml, {}, { hide: ['person.alex'] }));
+    assert.ok(people(h).some((p) => p.entity === 'person.alex'), 'still on Now');
+    assert.ok(adults(h).some((a) => a.id === 'person.alex'), 'still an adult');
+  }
+  applyConfig(undefined);
+});
+
+test('houseEntry: a person’s id and a house pattern that reaches a person are not a tablet’s to change', async () => {
+  const { effective } = await import('../src/settings.ts');
+  const h = famHass();
+  applyConfig(effective({}, { hide: ['*.sam', 'lock.*', 'person.alex'] }, {}));
+  assert.equal(houseEntry(h, 'person.alex'), true);
+  assert.equal(houseEntry(h, 'person.gone'), true, 'also someone removed from Home Assistant');
+  assert.equal(houseEntry(h, '*.sam'), true);
+  assert.equal(houseEntry(h, 'lock.*'), false, 'it reaches no person');
+  applyConfig(effective({}, {}, { hide: ['*.sam'] }));
+  assert.equal(houseEntry(h, '*.sam'), false, 'a tablet’s own pattern hides nobody, so the tablet may untick it');
   applyConfig(undefined);
 });

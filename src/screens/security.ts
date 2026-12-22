@@ -57,9 +57,11 @@ export function renderSecurity(host: FamilyDashPanel): TemplateResult {
   const contact = fd?.contact ? h.states[fd.contact] : undefined;
   const locked = lock?.state === 'locked';
   const battery = fd?.battery ? h.states[fd.battery] : undefined;
+  // With no door and no leak sensor the left column goes, so the cameras don't sit beside an empty one.
+  const side = !!fd || H.leaks.length > 0;
   return html`<div class="page-h"><h1>Security</h1>${renderGrownUp(host)}</div>
-      <div class="sgrid">
-        <div class="col">
+      <div class=${side ? 'sgrid' : 'sgrid one'}>
+        ${side ? html`<div class="col">
           ${fd ? html`<section class="card door" aria-labelledby="fd">
             <div class="big">${icon(locked ? mdiLock : mdiLockOpenVariant)}
               <div><b id="fd">${isUnavailable(lock) ? `${fd.name} lock offline` : `${fd.name} ${locked ? 'locked' : lock!.state === 'jammed' ? 'jammed' : 'unlocked'}`}</b>
@@ -75,7 +77,7 @@ export function renderSecurity(host: FamilyDashPanel): TemplateResult {
             </dl>
           </section>` : nothing}
           ${renderLeaks(host)}
-        </div>
+        </div>` : nothing}
         <section class="card" aria-labelledby="cm">
           <div class="hd"><h2 id="cm">Cameras</h2><span>${icon(mdiCctv, 'i')}</span></div>
           <div class="cams">

@@ -189,7 +189,7 @@ library folders): run the installer line once; Settings → Movies & TV shows th
   profile (so HD is always offered); SD and 4K unset = *Not offered*. **Make default / ✓ Default** picks what new ones get;
   an app that doesn't offer that tier uses the nearest (HD, then SD, then 4K).
 - **Folders** (admins): a folder per app for **Family** (the shared folder) and for each person, picked from the app's own root folders,
-  plus the default (✓ Default: who is preselected on Add). A person without one uses Family's; unset, the app's first root folder.
+  plus the default (✓ Default: who is preselected on Add; a signed-in kid's Add starts on the kid). A person without one uses Family's; unset, the app's first root folder.
   The column **Add or preview up to** gives each PIN kid their own limit (**Same as the house** leaves them on the house's);
   give a kid a PIN first (Settings → PINs).
 - **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags stay hidden. Each named tag is
@@ -296,7 +296,7 @@ that list current).
 `restart_schedule` and `add_chore` for automations and voice (Developer tools → Actions lists them).
 
 **Know the limit.** Any signed-in HA user, the kid-safe tablet included, can change chores through HA's API, as they
-can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN allows Done and Undo), but the PIN keeps
+can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN allows Done and Undo, and changing that PIN), but the PIN keeps
 small hands out; it is not a boundary.
 Every change is logged with the HA user who made it.
 With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. Only an admin can restart.
@@ -322,7 +322,7 @@ keep it if you may add the integration again. The `--chores` flag adds nothing e
 6. When `install.sh`, `deploy/` or `custom_components/` changed, pin the installer lines in README.md and DEPLOY.md
    again: commit the code first, then put that commit's full id in both lines in a later docs commit. Release pull
    requests are merged, not squashed, so the commit reaches main.
-7. `npm run build` (512 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it runs
+7. `npm run build` (600 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it runs
    `npm test`, the build and `npm run test:ui` on `fixtures.sample/`), `npm run shots` (look at them).
 8. Then `npm run release -- vX.Y.Z`.
 
@@ -467,7 +467,8 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
   times the 10 minutes on its own clock, so a phone and tablet whose clocks differ a little still work; a request more than
   15 minutes old is ignored. A tablet still on an older version opens setup for everyone until it reloads.
 - **Kid PINs:** **Give a kid PIN** (or **Make this a kid PIN**) on a person's row, then they choose a PIN. No HA login is
-  needed. It unlocks that kid's **Add or preview up to** limit and ticking chores done; nothing else.
+  needed. It unlocks that kid's **Add or preview up to** limit and ticking chores done, and lets them change their own PIN
+  (**Change PIN** in the amber bar: the current PIN, then the new one twice, with no setup window); nothing else.
 - **Who has a PIN:** on the tablet, enter a grown-up's PIN, then **PINs**. The admin's phone can't read it.
 - **Forgot a PIN?** Another adult unlocks, taps **PINs**, and clears or changes it (the same screen resets the pause
   after wrong tries). **Nobody remembers one?** An admin taps **Reset tablet PINs** (hold), which clears every PIN and
@@ -477,7 +478,8 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
   (HA checks). The PINs themselves live in the tablet user's HA profile data (`family-dash-pins`), hashed; kids' PINs are
   kept apart from the grown-ups'. Every tablet signed in as that user shares them.
 - Who appears: the people on Now. Grown-ups are those with an HA user, except kid-safe users and PIN kids (set `adults`
-  to choose).
+  to choose). An admin adds someone in ⚙ Settings → People → **Add a person**. A person on the house's or the YAML's
+  hide list is off every screen and the PIN pad (a tablet's own hide list can't hide or show people).
 
 **Settings (⚙).** Saved in Home Assistant, never in `/local` or the browser (the table below lists every place):
 - *House:* HA's frontend system data, key `family-dash-settings`. Every logged-in user can read it; only admins can
@@ -520,8 +522,8 @@ tablet's HA user is allowed to. HA has no per-device
 permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the
 local-network-only login are what keep that out of reach.
 
-A PIN kid's sign-in opens only their own rating limit for Add and Preview, and marking chores done. Gated only in the
-dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
+A PIN kid's sign-in opens only their own rating limit for Add and Preview, marking chores done, and changing their own PIN.
+Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
 above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and
 Watching / Not watching (it changes Sonarr's episode flags), Delete (it tags a title in Sonarr or Radarr), the Marked for delete list and its Undo (it takes that tag off again) and Replace (it drops one download from the download client). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.

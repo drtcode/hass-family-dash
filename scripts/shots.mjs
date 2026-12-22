@@ -213,6 +213,22 @@ const shots = [
       [`${vp}-v34-miss-unwatched${grade}`, w, h, `${q}&arr=1&arrunwatched=1&arrunaired=1&view=media`, 'missUnwatched'],
     ];
   })),
+  // v0.35: Security wide again and with the door hidden, a phone header with four people, adding a person, Hidden now with a
+  // person and the door, the kid's Change PIN and its pad, and Add starting on the signed-in kid; tablet and phone, day and evening
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    const kid = `${q}&user=kiosk&kids=1&kid=1`;
+    return [
+      [`${vp}-v35-security${grade}`, w, h, `${q}&view=security`],
+      [`${vp}-v35-security-hidden${grade}`, w, h, `${q}&view=security&hidefam=1`],
+      [`${vp}-v35-now-people${grade}`, w, h, `${q}&people=4`],
+      [`${vp}-v35-add-person${grade}`, w, h, `${q}&addperson=1`, 'addPerson'],
+      [`${vp}-v35-hidden-now${grade}`, w, h, `${q}&hidefam=1`, 'hiddenNow'],
+      [`${vp}-v35-kid-bar${grade}`, w, h, kid],
+      [`${vp}-v35-own-pin${grade}`, w, h, kid, 'ownPin'],
+      [`${vp}-v35-kid-add${grade}`, w, h, `${kid}&arr=1&view=media`, 'kidAddPop'],
+    ];
+  })),
 ];
 
 // Open a detail sheet before the shot.
@@ -225,6 +241,20 @@ const sheets = {
   add: (p) => p.getByRole('button', { name: 'Add event' }).first().click(),
   edit: async (p, page) => { await sheets.event(p); await page.waitForTimeout(400); await p.locator('dash-modal button.editbtn').click(); },
   room: (p) => p.locator('section.room button.rhead').first().click(), // the first room card
+  // Settings → People with "Add a person" open and the first one added
+  addPerson: async (p, page) => {
+    await sheets.settings(p); await page.waitForTimeout(600);
+    await p.locator('dash-modal .padd summary').click(); await p.locator('dash-modal .paddbtn').first().click(); await page.waitForTimeout(300);
+    await p.locator('dash-modal .personrow').first().evaluate((el) => el.closest('.setlist').previousElementSibling.scrollIntoView());
+  },
+  hiddenNow: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .hidlist').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
+  ownPin: (p) => p.locator('.adultbar .abtn.own').click(),
+  // Add's popover with the kid signed in. Not tvAddPop: it replaces the stored settings, and with them the kids' People list.
+  kidAddPop: async (p, page) => {
+    await sheets.tv(p, page); await p.locator('button.arradd').click(); await page.waitForTimeout(500);
+    await p.locator('dash-modal input.arrq').fill('*'); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
+    await p.locator('dash-modal .frow button.addbtn', { hasText: /^\s*Add\s*$/ }).first().click(); await page.waitForTimeout(500);
+  },
   dishwasher: (p) => p.locator('button.tile.appl', { hasText: 'Dishwasher' }).first().click(),
   notices: (p) => p.locator('.strip .smore').click(),
   pin: async (p) => { await p.locator('.grown .gbtn').first().click(); if (await p.locator('dash-modal .adult').count()) await p.locator('dash-modal .adult').first().click(); },

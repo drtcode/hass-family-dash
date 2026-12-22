@@ -9,7 +9,7 @@ import {
 } from '@mdi/js';
 import { config } from './config.ts';
 import { personKeys } from './settings.ts';
-import { house, PALETTE, roomOf } from './discover.ts';
+import { house, isHidden, PALETTE, roomOf } from './discover.ts';
 import { applianceVM, duration, type ApplianceVM, type Kind } from './appliances.ts';
 
 /** Appliance icons, imported one by one (the bundle stays small). */
@@ -96,7 +96,8 @@ export function adults(h: Hass): AdultVM[] {
   });
   return ids.flatMap((id, i) => {
     const e = h.states[id];
-    if (!e) return [];
+    // Hidden people can't unlock, also when the YAML `adults` names them
+    if (!e || isHidden(h, id)) return [];
     // The name Now shows (settings), so the pad says "Sam", not the HA username
     const shown = house(h).people.find((p) => p.entity === id)?.name;
     const name = String(shown ?? config.names[id] ?? e.attributes.friendly_name ?? id.slice(7)).split(/\s+/)[0];

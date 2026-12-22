@@ -36,6 +36,11 @@ export const settingsStyles = css`
   .setrow input[type='text'] { flex: 1; min-width: 0; }
   .setrow input[type='color'] { width: 48px; height: 48px; border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
   .setrow .pname { flex: 1; font-weight: 600; }
+  .addnote { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .personrow { flex-wrap: wrap; }
+  .personrow .pname { flex: 1 1 120px; }
+  .personrow .premove, .addrow .paddbtn { min-height: var(--tap); }
+  .personrow .premove { margin-left: auto; }
   .hidrow { min-height: 48px; }
   .hidtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .hidlbl { font-weight: 600; overflow-wrap: anywhere; }
