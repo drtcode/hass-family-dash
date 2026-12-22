@@ -1,16 +1,26 @@
 // Sign a release on your own computer. The passphrase is typed here and never
 // stored, sent or logged.
 //   npm run sign -- --pubkey            print the public key (goes in deploy/updater.json)
-//   npm run sign -- v0.3.0              sign that GitHub release's dash.js and upload dash.js.sig (needs `gh`)
-//   npm run sign -- v0.3.0 --file dist/dash.js --out dash.js.sig     sign a local file, no upload
+//   npm run sign -- v0.34.0             check that GitHub's dash.js and ha-files.json are what the tag builds here, list the
+//                                       Home Assistant files that changed, then sign both and upload the signatures (needs `gh`)
+//   npm run sign -- v0.34.0 --skip-dash-check    leave out the dash.js build, if this computer builds it differently
+//   npm run sign -- v0.3.0 --file dist/dash.js --out dash.js.sig     sign a local dash.js, no checks, no upload
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { keyFromPassphrase, signRelease as signWithKey, verifyRelease } from './signkey.mjs';
+import { bundle, CHORES_DIR, SINGLE } from './ha-files.mjs';
+import { DASH, HA_FILES, keyFromPassphrase, signRelease as signWithKey, verifyRelease } from './signkey.mjs';
+
+const VERSION_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
+/** From this version on a release carries ha-files.json, which is signed too. */
+export const HA_FILES_FROM = 'v0.34.0';
+export const cmp = (a, b) => { const x = VERSION_RE.exec(a), y = VERSION_RE.exec(b); for (let i = 1; i <= 3; i++) { const d = Number(x[i]) - Number(y[i]); if (d) return d; } return 0; };
 
 const opts = (args) => (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 function ask(prompt) {
   // Tests may pass FAMILY_DASH_PASSPHRASE. Don't use it for real signing: it would sit in your shell history.
@@ -34,38 +44,160 @@ function ask(prompt) {
 
 const readCfg = () => (existsSync('deploy/updater.json') ? JSON.parse(readFileSync('deploy/updater.json', 'utf8')) : {});
 
-/** Sign a release (vX.Y.Z): download its dash.js, ask for the passphrase, sign and upload dash.js.sig.
- *  `args` are the CLI extras (--file, --out, --no-upload). Used by `npm run sign` and `npm run release`. */
-export async function signTag(version, args = []) {
+/** git in the current folder; the output as bytes. */
+const gitRun = (args) => execFileSync('git', args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+
+/** A tag's files, read as stored, so Windows line endings don't matter. */
+function tagFiles(tag, git) {
+  return {
+    read: (path) => git(['show', `${tag}:${path}`]),
+    list: () => String(git(['ls-tree', '-r', '-z', '--name-only', tag, '--', CHORES_DIR])).split('\0').filter(Boolean),
+  };
+}
+
+/** dash.js as the tag builds it on this computer, in a throwaway worktree, with what release.yml gives its build. */
+export function buildDash(tag, git = gitRun) {
+  const dir = mkdtempSync(join(tmpdir(), 'fd-sign-'));
+  const tree = join(dir, 'tree');
+  const commit = String(git(['rev-parse', `${tag}^{commit}`])).trim();
+  // Through node, not the `npm` command, which Windows can't start without a shell. vite is the step of `npm run build`
+  // that writes dash.js; the rest of that script doesn't touch it.
+  const npm = process.env.npm_execpath;
+  const step = (cmd, args, env = {}) => {
+    try {
+      execFileSync(cmd, args, { cwd: tree, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+    } catch (e) {
+      throw new Error(`Couldn't build ${tag} here:\n${String(e.stderr || e.stdout || e.message).trim().slice(-2000)}\nNothing signed.`);
+    }
+  };
+  try {
+    git(['-c', 'core.autocrlf=false', 'worktree', 'add', '--detach', tree, tag]);
+    if (npm) step(process.execPath, [npm, 'ci']); else step('npm', ['ci']);
+    step(process.execPath, [join('node_modules', 'vite', 'bin', 'vite.js'), 'build'], { DASH_VERSION: tag, DASH_COMMIT: commit });
+    return sha256(readFileSync(join(tree, 'dist', 'dash.js')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    try { git(['worktree', 'prune']); } catch { /* a leftover worktree entry is harmless */ }
+  }
+}
+
+/** Every release of the repo, all pages. */
+function listReleases(repo) {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const got = JSON.parse(execFileSync('gh', ['api', `repos/${repo}/releases?per_page=100&page=${page}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+    all.push(...got);
+    if (got.length < 100) return all;
+  }
+}
+
+/** The newest release below `version` that was signed (not merely tagged: every merge is tagged). */
+export function newestSigned(releases, version) {
+  return releases
+    .filter((r) => !r.draft && VERSION_RE.test(r.tag_name) && cmp(r.tag_name, version) < 0 && r.assets.some((a) => a.name === 'dash.js.sig'))
+    .map((r) => r.tag_name)
+    .sort(cmp)
+    .at(-1) ?? null;
+}
+
+/** The HA files at a tag as { path under /config: text }; a file that tag doesn't have is left out. */
+function haFilesAt(tag, git) {
+  const { read, list } = tagFiles(tag, git);
+  const from = { ...SINGLE };
+  for (const path of list()) from[path] = path;
+  const out = {};
+  for (const [to, path] of Object.entries(from)) {
+    try { out[to] = String(read(path)).replaceAll('\r\n', '\n'); } catch { /* not in that release */ }
+  }
+  return out;
+}
+
+/** What the owner reads before signing: the HA files that changed since the newest signed release, or all of them. */
+export function changeList(version, since, now, git = gitRun) {
+  let before = null;
+  if (since) {
+    try { git(['rev-parse', '--verify', '--quiet', `${since}^{commit}`]); before = haFilesAt(since, git); } catch { /* that tag isn't here: list everything */ }
+  }
+  if (!before) return [`Every file ${version} puts in Home Assistant (no earlier signed release to compare with):`, ...Object.keys(now).map((p) => `  ${p}`)];
+  const lines = [...new Set([...Object.keys(before), ...Object.keys(now)])].sort().flatMap((p) => {
+    if (before[p] === now[p]) return [];
+    return [`  ${before[p] === undefined ? 'added  ' : now[p] === undefined ? 'removed' : 'changed'}  ${p}`];
+  });
+  if (!lines.length) return [`No file in Home Assistant changed since ${since}, the newest signed release.`];
+  return [`Files in Home Assistant that changed since ${since}, the newest signed release:`, ...lines,
+    `To read the changes: git diff ${since} ${version} -- deploy ${CHORES_DIR.replace(/\/$/, '')}`];
+}
+
+async function download(repo, version, name) {
+  const url = `https://github.com/${repo}/releases/download/${version}/${name}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Couldn't download ${url}: ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
+}
+
+/** Sign a release (vX.Y.Z): check its dash.js and ha-files.json against the tag, ask for the passphrase once, sign and
+ *  upload both signatures. `args` are the CLI extras (--file, --out, --no-upload, --skip-dash-check). Used by
+ *  `npm run sign` and `npm run release`; `deps` is for tests. */
+export async function signTag(version, args = [], deps = {}) {
   const opt = opts(args);
-  const cfg = readCfg();
-  if (!/^v\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Usage: npm run sign -- vX.Y.Z  (or --pubkey)');
+  const d = {
+    cfg: readCfg(), download, git: gitRun, build: buildDash, releases: listReleases, ask, log: console.log,
+    upload: (file, repo) => execFileSync('gh', ['release', 'upload', version, file, '--clobber', '--repo', repo], { stdio: 'inherit' }),
+    ...deps,
+  };
+  const { cfg, git, log } = d;
+  if (!VERSION_RE.test(version ?? '')) throw new Error('Usage: npm run sign -- vX.Y.Z  (or --pubkey)');
   if (!cfg.pubkey) throw new Error('deploy/updater.json needs "pubkey" (npm run sign -- --pubkey).');
 
-  let file;
-  if (opt('--file')) file = readFileSync(opt('--file'));
+  const local = opt('--file');
+  let dash, ha = null;
+  if (local) dash = readFileSync(local);
   else {
     if (!cfg.repo) throw new Error('deploy/updater.json needs "repo": "owner/name".');
-    const url = `https://github.com/${cfg.repo}/releases/download/${version}/dash.js`;
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`Couldn't download ${url}: ${r.status}`);
-    file = Buffer.from(await r.arrayBuffer());
+    try { git(['rev-parse', '--verify', '--quiet', `refs/tags/${version}`]); } catch { throw new Error(`The tag ${version} isn't here. Run git fetch --tags first.`); }
+    dash = await d.download(cfg.repo, version, 'dash.js');
+    if (cmp(version, HA_FILES_FROM) >= 0) ha = await d.download(cfg.repo, version, 'ha-files.json');
   }
-  const sha = createHash('sha256').update(file).digest('hex');
-  console.log(`${version} dash.js sha256 ${sha}`);
+  log(`${version} dash.js sha256 ${sha256(dash)}`);
 
-  const { privateKey, publicKey } = keyFromPassphrase(await ask('Passphrase: '));
+  // Sign only what this tag makes here: a file changed on GitHub, or by its build, is refused.
+  if (ha) {
+    const { read, list } = tagFiles(version, git);
+    const made = bundle(version, read, list);
+    if (!ha.equals(Buffer.from(made))) throw new Error('GitHub\'s HA files are not what this tag builds. Nothing signed.');
+    log(`${version} ha-files.json sha256 ${sha256(ha)}: the same as the tag's files.`);
+  }
+  if (!local) {
+    if (args.includes('--skip-dash-check')) log('Warning: dash.js was not checked against a build on this computer (--skip-dash-check).');
+    else {
+      log('Building dash.js from the tag on this computer (about a minute)…');
+      if (d.build(version, git) !== sha256(dash)) throw new Error('GitHub\'s dash.js is not what this tag builds. Nothing signed.');
+      log('dash.js: the same as this computer\'s build.');
+    }
+  }
+  if (ha) {
+    const since = newestSigned(d.releases(cfg.repo), version);
+    log(['', ...changeList(version, since, JSON.parse(String(ha)).files, git), ''].join('\n'));
+  }
+
+  const { privateKey, publicKey } = keyFromPassphrase(await d.ask('Passphrase: '));
   if (publicKey !== cfg.pubkey) throw new Error('That passphrase doesn\'t match the public key in deploy/updater.json (typo?). Nothing signed.');
-  const sig = signWithKey(privateKey, version, sha);
-  if (!verifyRelease(cfg.pubkey, version, sha, sig)) throw new Error('Self-check failed.');
-
+  const signed = (data, kind) => {
+    const sha = sha256(data);
+    const sig = signWithKey(privateKey, version, sha, kind);
+    if (!verifyRelease(cfg.pubkey, version, sha, sig, kind)) throw new Error('Self-check failed.');
+    return `${sig}\n`;
+  };
   const out = opt('--out') ?? 'dist/dash.js.sig';
   mkdirSync(dirname(out), { recursive: true }); // a fresh clone has no dist/
-  writeFileSync(out, sig + '\n');
-  console.log(`Signed: ${out}`);
-  if (!opt('--file') && !args.includes('--no-upload')) {
-    execFileSync('gh', ['release', 'upload', version, out, '--clobber', '--repo', cfg.repo], { stdio: 'inherit' });
-    console.log('Uploaded. Home Assistant will offer the update within 6 hours.');
+  // dash.js.sig goes up last: a release is offered only once it has it, so never a half-signed one.
+  const files = [];
+  if (ha) files.push([join(dirname(out), 'ha-files.json.sig'), signed(ha, HA_FILES)]);
+  files.push([out, signed(dash, DASH)]);
+  for (const [file, text] of files) { writeFileSync(file, text); log(`Signed: ${file}`); }
+  if (!local && !args.includes('--no-upload')) {
+    for (const [file] of files) d.upload(file, cfg.repo);
+    log('Uploaded. Home Assistant will offer the update within 6 hours.');
   }
 }
 
@@ -80,4 +212,6 @@ async function cli(args) {
   await signTag(args[0], args.slice(1));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await cli(process.argv.slice(2));
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  cli(process.argv.slice(2)).catch((e) => { console.error(`\n${e.message}`); process.exit(1); });
+}

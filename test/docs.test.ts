@@ -1,35 +1,44 @@
 // The docs rule (DEPLOY.md §4 → Release checklist), the parts a machine can hold:
 // - package.json's version is the CHANGELOG's top section;
 // - on a release branch (build/vX.Y.Z), package.json and the CHANGELOG say that version (part branches skip);
-// - deploy/arr.hash records the arr package (scripts/arr-package.mjs writes it), and when the package changed since
-//   the previous CHANGELOG version, the top section says "Run the `--arr` installer line again";
-// - the same for the House chores package: deploy/chores.hash (scripts/chores-package.mjs) and "Run the `--chores` installer line again";
-// - the House chores manifest.json says package.json's version.
+// - deploy/ha.hash records the marker of the files Home Assistant reads only at start (scripts/ha-files.mjs writes it),
+//   and when it changed since the previous CHANGELOG version, the top section says "Hold to restart after this update"
+//   or "Run the installer line";
+// - the House chores manifest.json says the version in which the integration last changed (deploy/chores.hash);
+// - README and DEPLOY pin one commit in their installer lines, and its install.sh is the current one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error plain JS module
-import { arrNoteOk, changelogSection, checkFiles } from '../scripts/release.mjs';
+import { changelogSection, checkFiles, restartNoteOk } from '../scripts/release.mjs';
+// @ts-expect-error plain JS module
+import { marker, readDisk } from '../scripts/ha-files.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const num = (v: string) => v.slice(1).split('.').map(Number);
 const cmp = (a: string, b: string) => { const x = num(a), y = num(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
 
-/** The package hash in force at `version`: the last arr.hash line at or below it. */
+/** The hash in force at `version`: the last ledger line at or below it. */
 export function hashAt(lines: Array<[string, string]>, version: string): string | undefined {
   return lines.filter(([v]) => cmp(v, version) <= 0).sort(([a], [b]) => cmp(a, b)).at(-1)?.[1];
 }
 
-test('arrNoteOk: a changed package needs the positive phrase; "No need" never counts', () => {
-  assert.equal(arrNoteOk('## v0.22.0\n- **Run the `--arr` installer line again** (new calls).', true), true);
-  assert.equal(arrNoteOk('## v0.22.0\n- Run the --arr installer line again.', true), true);
-  assert.equal(arrNoteOk('## v0.22.0\n- Run `install.sh --arr` again.', true), true);
-  assert.equal(arrNoteOk('## v0.22.0\n- **No need to run `--arr` again.**', true), false);
-  assert.equal(arrNoteOk('## v0.22.0\n- Nothing about it.', true), false);
-  assert.equal(arrNoteOk('## v0.21.0\n- **No need to run `--arr` again.**', false), true);
-  assert.equal(arrNoteOk('## v0.21.0\n- anything', false), true);
+test('restartNoteOk: changed restart files need the positive phrase; a sentence that says no never counts', () => {
+  const ok = (text: string) => restartNoteOk(`## v0.34.0\n- ${text}`, true);
+  assert.equal(ok('**Hold to restart** after this update: the House chores package changed.'), true);
+  assert.equal(ok('Hold to restart after this update.'), true);
+  assert.equal(ok('**Run the installer line one more time** (⚙ Settings → Updates). It restarts Home Assistant.'), true);
+  assert.equal(ok('Run the installer line again.'), true);
+  assert.equal(ok('Nothing new here. Then Hold to restart after this update.'), true);
+  assert.equal(ok('No Hold to restart after this update.'), false);
+  assert.equal(ok('**No need to run the installer line.**'), false);
+  assert.equal(ok('You don’t have to run the installer line.'), false);
+  assert.equal(ok('There is no need to\n  run the installer line.'), false);
+  assert.equal(ok('Nothing about it.'), false);
+  assert.equal(ok('Run the `--arr` installer line again.'), false);
+  assert.equal(restartNoteOk('## v0.34.0\n- No need to run the installer line.', false), true);
+  assert.equal(restartNoteOk('## v0.34.0\n- anything', false), true);
 });
 
 test('hashAt: the package in force at a version', () => {
@@ -76,46 +85,39 @@ test('docs: on a release branch, package.json and the CHANGELOG say the branch\'
   assert.deepEqual(problems, [], `${problems.join(' ')} Bump package.json to ${v} and add \`## v${v}\` to CHANGELOG.md (DEPLOY.md > Release checklist)`);
 });
 
-test('docs: a changed arr package says "Run the `--arr` installer line again" (deploy/arr.hash)', () => {
-  const yaml = read('deploy/family_dash_arr.yaml');
-  const hash = createHash('sha256').update(yaml).digest('hex').slice(0, 12);
-  const lines = read('deploy/arr.hash').split('\n').filter(Boolean).map((l) => l.split(' ') as [string, string]);
-  assert.ok(lines.some(([, h]) => h === hash), `deploy/arr.hash doesn't list ${hash}: run node scripts/arr-package.mjs (after bumping package.json)`);
+/** The version and the one before it, from the CHANGELOG, and the lines of a `vX.Y.Z <hash>` ledger. */
+function ledger(path: string) {
+  const lines = read(path).split(/\r?\n/).filter(Boolean).map((l) => l.split(' ') as [string, string]);
   const log = read('CHANGELOG.md');
-  const versions = [...log.matchAll(/^## (v\d+\.\d+\.\d+)/gm)].map((m) => m[1]);
-  const [top, prev] = versions;
-  const changed = !prev || hashAt(lines, prev) !== hash;
-  assert.ok(arrNoteOk(changelogSection(log, top), changed),
-    `deploy/family_dash_arr.yaml changed since ${prev}: the ${top} CHANGELOG section must say "Run the \`--arr\` installer line again"`);
+  const [top, prev] = [...log.matchAll(/^## (v\d+\.\d+\.\d+)/gm)].map((m) => m[1]);
+  return { lines, log, top, prev };
+}
+
+test('docs: changed restart files say "Hold to restart after this update" or "Run the installer line" (deploy/ha.hash)', () => {
+  const now = marker(readDisk);
+  const { lines, log, top, prev } = ledger('deploy/ha.hash');
+  assert.ok(lines.some(([, h]) => h === now), `deploy/ha.hash doesn't list ${now}: run node scripts/ha-files.mjs (after bumping package.json)`);
+  assert.ok(restartNoteOk(changelogSection(log, top), !prev || hashAt(lines, prev) !== now),
+    `a package or House chores changed since ${prev}: the ${top} CHANGELOG section must say "Hold to restart after this update" or "Run the installer line"`);
 });
 
-/** The House chores rule, as arrNoteOk is the arr rule. "No need to run `--chores` again" never counts. */
-const CHORES_AGAIN = /Run the `?--chores`? installer line again|Run `install\.sh --chores` again/i;
-export const choresNoteOk = (section: string | undefined, changed: boolean) => !changed || CHORES_AGAIN.test(section ?? '');
-
-test('choresNoteOk: a changed package needs the positive phrase; "No need" never counts', () => {
-  assert.equal(choresNoteOk('## v0.31.0\n- **Run the `--chores` installer line again** (new files).', true), true);
-  assert.equal(choresNoteOk('## v0.31.0\n- Run the --chores installer line again.', true), true);
-  assert.equal(choresNoteOk('## v0.31.0\n- Run `install.sh --chores` again.', true), true);
-  assert.equal(choresNoteOk('## v0.31.0\n- **No need to run `--chores` again.**', true), false);
-  assert.equal(choresNoteOk('## v0.31.0\n- Run the `--arr` installer line again.', true), false);
-  assert.equal(choresNoteOk('## v0.32.0\n- anything', false), true);
-});
-
-test('docs: a changed House chores package says "Run the `--chores` installer line again" (deploy/chores.hash)', () => {
-  // The package script's own hash: sha256 of deploy/chores.files, first 12 hex. Its --check (npm test) keeps the file list honest.
-  const hash = createHash('sha256').update(read('deploy/chores.files')).digest('hex').slice(0, 12);
-  const lines = read('deploy/chores.hash').split('\n').filter(Boolean).map((l) => l.split(' ') as [string, string]);
-  assert.ok(lines.some(([, h]) => h === hash), `deploy/chores.hash doesn't list ${hash}: run node scripts/chores-package.mjs (after bumping package.json)`);
-  const log = read('CHANGELOG.md');
-  const versions = [...log.matchAll(/^## (v\d+\.\d+\.\d+)/gm)].map((m) => m[1]);
-  const [top, prev] = versions;
-  const changed = !prev || hashAt(lines, prev) !== hash;
-  assert.ok(choresNoteOk(changelogSection(log, top), changed),
-    `the House chores files changed since ${prev}: the ${top} CHANGELOG section must say "Run the \`--chores\` installer line again"`);
-});
-
-test('docs: the House chores manifest.json version is package.json\'s version', () => {
+test('docs: the House chores manifest.json version is the one in which the integration last changed (deploy/chores.hash)', () => {
   const manifest = JSON.parse(read('custom_components/house_chores/manifest.json'));
-  assert.equal(manifest.version, JSON.parse(read('package.json')).version, 'bump both together (DEPLOY.md > Release checklist)');
+  const { lines } = ledger('deploy/chores.hash');
+  assert.equal(`v${manifest.version}`, lines.at(-1)?.[0], 'run node scripts/chores-package.mjs (after bumping package.json)');
+});
+
+/** The commit every installer line in the text pins, or why there isn't one. */
+function pinned(text: string): string[] {
+  return [...text.matchAll(/raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/([0-9a-f]{40})\/install\.sh/g)].map((m) => m[1]);
+}
+
+test('docs: README and DEPLOY pin one commit, and its install.sh is the current one', (t) => {
+  const commits = [...pinned(read('README.md')), ...pinned(read('DEPLOY.md'))];
+  assert.ok(pinned(read('README.md')).length && pinned(read('DEPLOY.md')).length, 'both name an installer line with a commit');
+  assert.equal(new Set(commits).size, 1, `README and DEPLOY pin different commits: ${[...new Set(commits)].join(', ')}`);
+  let there: string;
+  try { there = execFileSync('git', ['show', `${commits[0]}:install.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return t.skip('this clone does not have the pinned commit'); }
+  assert.equal(there.replaceAll('\r\n', '\n'), read('install.sh').replaceAll('\r\n', '\n'),
+    'README and DEPLOY pin an older install.sh: pin the last code commit (DEPLOY.md > Release checklist)');
 });
