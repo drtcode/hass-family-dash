@@ -93,6 +93,10 @@ export default async function () {
       && !/PIN set|No PIN/.test((await rows(admin).allTextContents()).join(' ')));
     const sizes = await panel(admin).locator('dash-modal .personrow .pbtns > *').evaluateAll((els) => els.flatMap((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
     check(`PINs (${at}): every row button is 56 px square`, sizes.length >= 24 && sizes.every((s) => s === 56), [...new Set(sizes)].join(','));
+    const order = await rows(admin).evaluateAll((els) => els.map((li) => [...li.querySelectorAll('.pbtns > *')].map((e) => (e.matches('hold-button') ? 'remove' : e.classList.contains('pinbtn') ? 'pin' : e.getAttribute('aria-label').split(' ').pop())).join(' ')));
+    check(`PINs (${at}): up and down are furthest right, after Remove PIN and the PIN button`, order.join('|') === 'pin up down|pin up down|remove pin up down|remove pin up down', order.join('|'));
+    const lefts = await rows(admin).evaluateAll((els) => ['.pinbtn', 'button[aria-label$=" up"]', 'button[aria-label$=" down"]'].map((s) => new Set(els.map((li) => Math.round(li.querySelector(s).getBoundingClientRect().left))).size));
+    check(`PINs (${at}): the PIN, up and down buttons each line up in a column`, lefts.every((n) => n === 1), lefts.join(','));
     check(`PINs (${at}): nothing overflows sideways`, await panel(admin).locator('.setsheet').evaluate((e) => e.scrollWidth <= e.clientWidth + 1) && await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await setPin(admin, 'Noor');
     const setup = (await stored(admin, 'family-dash-pin-admin'))?.setup;
@@ -414,6 +418,8 @@ export default async function () {
     check(`People (${vp.width}): a grown-up not on the list: "Grown-up (YAML)", a PIN button, no colour or order`, (await extra.count()) === 1
       && (await extra.locator('.pstate').textContent()) === 'Grown-up (YAML) · not on this list' && (await extra.locator('.pinbtn').count()) === 1
       && (await extra.locator('input[type=color], button[aria-label^="Move"]').count()) === 0 && (await extra.locator('.av').count()) === 1, (await rows(admin).allTextContents()).join('|'));
+    const x = async (loc) => Math.round((await loc.boundingBox()).x);
+    check(`People (${vp.width}): its PIN button lines up with the others`, (await x(extra.locator('.pinbtn'))) === (await x(rows(admin).first().locator('.pinbtn'))), `${await x(extra.locator('.pinbtn'))} ${await x(rows(admin).first().locator('.pinbtn'))}`);
     await press(admin, extra.locator('.pinbtn'));
     check(`People (${vp.width}): its Set PIN opens setup for them`, (await stored(admin, 'family-dash-pin-admin'))?.setup?.person === 'person.sam_example'
       && /tap PIN, then Sam, and choose a PIN\./.test(await extra.locator('.pinmsg').textContent()), await extra.textContent());

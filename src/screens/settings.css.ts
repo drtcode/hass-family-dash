@@ -37,6 +37,7 @@ export const settingsStyles = css`
   .personrow > .av { flex: none; margin: 0 10px; } /* 48 px wide, as the colour field beside it */
   .personrow .pbtns { display: flex; gap: var(--s2); }
   .personrow .iconbtn, .personrow hold-button { width: var(--tap); height: var(--tap); flex: none; }
+  .personrow .pspace { width: var(--tap); flex: none; } /* where up and down would be, so this row's PIN button lines up */
   .personrow .premove, .addrow .paddbtn { min-height: var(--tap); }
   .personrow .pinmsg, .pinchoice { flex: 1 0 100%; margin: 0; }
   .pinchoice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }

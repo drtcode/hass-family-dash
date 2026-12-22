@@ -67,7 +67,7 @@ function focusPin(host: FamilyDashPanel, key: string) {
   host.updateComplete.then(() => host.renderRoot.querySelector<HTMLElement>(`.personrow[data-person="${key}"] .pinbtn`)?.focus());
 }
 
-/** The PIN button and, on a kid PIN, Remove PIN (a hold): the end of a person's row. */
+/** On a kid PIN, Remove PIN (a hold), then the PIN button: before the row's up and down, so the PIN buttons line up on every row. */
 export function pinButtons(host: FamilyDashPanel, r: PinRow): TemplateResult | typeof nothing {
   const act = pinAct(r);
   if (act === 'none') return nothing;
@@ -80,9 +80,10 @@ export function pinButtons(host: FamilyDashPanel, r: PinRow): TemplateResult | t
       if (act === 'give') giveKidPin(host, r); else setNow(host, r, true);
     }
   };
-  return html`<button class="iconbtn pinbtn" aria-label=${label} title=${label} aria-expanded=${act === 'choose' ? String(host.pinAsk === r.key) : nothing} ?disabled=${off} @click=${tap}>${icon(mdiKeyOutline)}</button>
-    ${r.kind === 'kid' ? html`<hold-button class="unkid" style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert);--hold-pad:0" label="Hold" icon=${mdiKeyRemove} duration="1200"
-      spoken=${`Remove ${r.name}’s kid PIN`} title=${`Remove ${r.name}’s kid PIN`} ?disabled=${off} @confirm=${() => removeKidPin(host, r)}></hold-button>` : nothing}`;
+  const remove = r.kind === 'kid' ? html`<hold-button class="unkid" style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert);--hold-pad:0" label="Hold" icon=${mdiKeyRemove} duration="1200"
+      spoken=${`Remove ${r.name}’s kid PIN`} title=${`Remove ${r.name}’s kid PIN`} ?disabled=${off} @confirm=${() => removeKidPin(host, r)}></hold-button>` : nothing;
+  return html`${remove}
+    <button class="iconbtn pinbtn" aria-label=${label} title=${label} aria-expanded=${act === 'choose' ? String(host.pinAsk === r.key) : nothing} ?disabled=${off} @click=${tap}>${icon(mdiKeyOutline)}</button>`;
 }
 
 /** Under a person's row: what happened, and the two choices for a grown-up who could be a PIN kid. */

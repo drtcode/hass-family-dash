@@ -534,10 +534,10 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
           <span class="pname"><b>${name}</b>${state(pin)}${added ? html`<small class="addnote">${coded(addedNote(h, p.entity!))}</small>` : nothing}</span>
           ${p.entity && isHidden(h, p.entity) ? html`<span class="calhid">Hidden</span>` : nothing}
           <span class="pbtns">
-            <button class="iconbtn" aria-label=${`Move ${name} up`} title=${`Move ${name} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
-            <button class="iconbtn" aria-label=${`Move ${name} down`} title=${`Move ${name} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
             ${pin ? pinButtons(host, pin) : nothing}
             ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${name}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
+            <button class="iconbtn" aria-label=${`Move ${name} up`} title=${`Move ${name} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
+            <button class="iconbtn" aria-label=${`Move ${name} down`} title=${`Move ${name} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
           </span>
           ${pin ? pinUnder(host, pin) : nothing}
         </div>`;
@@ -545,7 +545,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
         ${pins?.extra.map((r) => html`<div class="setrow personrow" data-person=${r.key}>
           ${whoAv(host, r)}
           <span class="pname"><b>${r.name}</b>${state(r, ' · not on this list')}</span>
-          <span class="pbtns">${pinButtons(host, r)}</span>
+          <span class="pbtns">${pinButtons(host, r)}<span class="pspace"></span><span class="pspace"></span></span>
           ${pinUnder(host, r)}
         </div>`)}
       </div>
