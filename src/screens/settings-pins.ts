@@ -60,7 +60,7 @@ const WHAT: Record<PinRow['kind'], string> = { adult: 'Grown-up', yaml: 'Grown-u
 export const pinState = (r: PinRow) => (r.kind === 'none' ? coded(r.why) : WHAT[r.kind]);
 
 /** PIN changes can't be made while this screen or Home Assistant is offline (HA4). */
-const pinOff = (host: FamilyDashPanel) => !host.online || !socketUp(host.hass!);
+export const pinOff = (host: FamilyDashPanel) => !host.online || !socketUp(host.hass!);
 
 /** Focus goes back to a row's PIN button, once it is drawn again. */
 function focusPin(host: FamilyDashPanel, key: string) {

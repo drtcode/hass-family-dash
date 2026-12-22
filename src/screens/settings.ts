@@ -21,7 +21,7 @@ import {
 import { choresAvailable, socketUp } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
-import { coded, pinButtons, pinState, pinUnder, settingsPins } from './settings-pins';
+import { coded, pinButtons, pinOff, pinState, pinUnder, settingsPins } from './settings-pins';
 import { loadArrMeta, whoAv } from './media-arr';
 import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, icon, kidUser, restartHa } from './shared';
 
@@ -524,6 +524,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       ${settingsMedia(host, d, upd, ro, mode, save)}
 
       <h3 class="sh">People</h3>
+      ${pins && pinOff(host) ? html`<p class="muted small pinsoff" role="status">Offline. PIN changes need Home Assistant.</p>` : nothing}
       <div class="setlist">
         ${ppl.map((p, i) => {
         const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity);

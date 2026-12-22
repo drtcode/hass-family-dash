@@ -88,7 +88,7 @@ Also built in:
   painting, **right** for the one before; a swipe keeps the screen asleep. Only the style term is sent to the museum; images are never bundled. Turn it on in **Settings**.
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
-  people's order and colours and their PINs, names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
+  names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
   self-signed switch, the Quality table, Folders with the kids' limits, Tags on Add); **People** (order and colours, adding a
   person, who has which kind of PIN, Set PIN, kid PINs, setup and reset. PIN changes save at once; order, colours and new
   people wait for **Save**); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is

@@ -408,6 +408,18 @@ export default async function () {
       check('Settings (I-071): no "What kids can do" block; the checkboxes come after the Folders table and before the texts', order === 'foldtab,kidfind,kidunrated,muted,tagnames'
         && await p.locator('dash-modal .setgrid .kidlimit').count() === 0 && await p.locator('dash-modal button.save-kids').count() === 0 && !/What kids can do/.test(await p.locator('dash-modal .setsheet').textContent()), order);
       check('Settings (I-071): the Folders table still fits the sheet with the dropdown in it', await p.locator('dash-modal .tabwrap').nth(1).evaluate((t) => t.scrollWidth <= t.clientWidth + 1));
+      // Family's folder dropdowns are as wide as the chosen text needs ("The first (/data/movies)"), a limit dropdown as wide as any rating.
+      const cut = await p.locator('dash-modal .foldtab select').evaluateAll((ss) => ss.filter((s) => s.matches('.arrfold[data-person=everyone], .kidlimit, .arrlimit')).flatMap((s) => {
+        const texts = s.matches('.arrfold') ? [s.selectedOptions[0].textContent] : [...s.options].map((o) => o.textContent).filter((t) => !t.startsWith('Same as the house'));
+        return texts.map((text) => {
+          const fit = s.cloneNode(false), o = document.createElement('option');
+          o.textContent = text; fit.appendChild(o);
+          fit.style.cssText = 'width:auto;min-width:0'; s.parentElement.appendChild(fit);
+          const need = fit.getBoundingClientRect().width; fit.remove();
+          return { text, has: s.getBoundingClientRect().width, need };
+        });
+      }).filter((x) => x.has + 0.5 < x.need));
+      check('Settings (I-071): Family’s folders and the rating limits read in full', cut.length === 0, JSON.stringify(cut));
       check('Settings (I-071): the moved dropdown is at least 48 px high', (await p.locator('dash-modal select.kidlimit').boundingBox()).height >= 47.5);
       await p.locator('dash-modal select.kidlimit').selectOption('3');
       await p.locator('dash-modal select.arruhd.sonarr').selectOption({ label: 'Ultra-HD' });

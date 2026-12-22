@@ -14,7 +14,12 @@ export const settingsStyles = css`
   .setsheet .chk, .setrow .chk { flex-direction: row; align-items: center; gap: 10px; min-height: 48px; color: var(--ink); font-weight: 500; }
   .setsheet input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
   .setsheet .foldtab select { min-height: 48px; }
-  .setsheet .foldtab select.kidlimit, .setsheet .foldtab select.arrlimit { min-width: 140px; } /* so the table still fits the tablet's sheet */
+  /* Folders: tighter cells, so Radarr's "The first (/data/movies)" reads in full and the table still fits the tablet's sheet */
+  .setsheet .foldtab:not(.qualtab) th, .setsheet .foldtab:not(.qualtab) td { padding-right: var(--s1); }
+  .setsheet .foldtab select.kidlimit, .setsheet .foldtab select.arrlimit { min-width: 138px; padding: 0 var(--s2); } /* "PG-13 · TV-14" whole */
+  .setsheet .foldtab .arrdefp { padding: 0 var(--s2); }
+  .setsheet .foldtab select.arrfold { padding: 0 var(--s1) 0 var(--s2); }
+  .setsheet .foldtab select.arrfold.radarr { min-width: 190px; }
   .setlist { display: flex; flex-direction: column; gap: 8px; }
   .setrow { display: flex; align-items: center; gap: 10px; }
   .updrow { flex-wrap: wrap; min-height: 56px; }
@@ -33,8 +38,9 @@ export const settingsStyles = css`
   .addnote { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
   .personrow { flex-wrap: wrap; }
   .personrow .pname { flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .personrow .pname b { font-weight: 600; } /* the browser's bolder would make it 900 (D10) */
   .pstate { font-size: 13px; font-weight: 500; color: var(--muted); }
-  .personrow > .av { flex: none; margin: 0 10px; } /* 48 px wide, as the colour field beside it */
+  .personrow > .av { flex: none; margin: 0 var(--s2); }
   .personrow .pbtns { display: flex; gap: var(--s2); }
   .personrow .iconbtn, .personrow hold-button { width: var(--tap); height: var(--tap); flex: none; }
   .personrow .pspace { width: var(--tap); flex: none; } /* where up and down would be, so this row's PIN button lines up */

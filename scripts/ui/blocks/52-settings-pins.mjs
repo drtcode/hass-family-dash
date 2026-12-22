@@ -76,6 +76,8 @@ export default async function () {
     const heads = await panel(admin).locator('.setsheet h3.sh').allTextContents();
     check(`PINs (${at}): one People section, no PINs section; PINs is a sub-heading in it`, heads.filter((t) => t === 'People').length === 1 && !heads.includes('PINs')
       && (await panel(admin).locator('.setsheet h4.sub', { hasText: /^PINs$/ }).count()) === 1, heads.join('|'));
+    const weights = await rows(admin).locator('.pname b').evaluateAll((bs) => bs.map((b) => getComputedStyle(b).fontWeight));
+    check(`PINs (${at}): names are weight 600, not the browser’s bolder`, weights.length === 4 && weights.every((w) => w === '600'), weights.join(' '));
     check(`PINs (${at}): a default-list grown-up: "Grown-up", one key button with the choice`, got[0][1] === 'Grown-up' && got[0][2] === 'PIN options' && got[1][1] === 'Grown-up', JSON.stringify(got));
     check(`PINs (${at}): a PIN kid: "Kid PIN", Set PIN and Remove PIN`, got[2][1] === 'Kid PIN' && got[2][2] === 'Set PIN+Remove', JSON.stringify(got[2]));
     check(`PINs (${at}): no Remove PIN on a grown-up`, (await rowOf(admin, first).locator('hold-button.unkid').count()) === 0 && (await rowOf(admin, second).locator('hold-button.unkid').count()) === 0);
@@ -146,9 +148,9 @@ export default async function () {
     await openSettings(admin);
     check('Give: someone without a grown-up PIN says why, with "Give a kid PIN"', (await summary(admin)).filter((r) => r[2] === 'Give a kid PIN').length === 2
       && /Listed by name only, with no Home Assistant login\./.test(await stateOf(admin, 'Kai')), JSON.stringify(await summary(admin)));
-    await mkKid(admin, 'Kai');
+    await press(admin, rowOf(admin, 'Kai').locator('.pinbtn')); // one tap, not mkKid, which would also tap through a choice line
     await until(async () => (await stored(admin, 'family-dash-pin-admin'))?.setup?.person === 'name:kai');
-    check('Give: saved and opened in one tap', JSON.stringify((await stored(admin, 'family-dash-settings'))?.pinKids) === '["name:kai"]'
+    check('Give: saved and opened in one tap', await panel(admin).locator('dash-modal .pinchoice').count() === 0 && JSON.stringify((await stored(admin, 'family-dash-settings'))?.pinKids) === '["name:kai"]'
       && (await stored(admin, 'family-dash-pin-admin'))?.setup?.person === 'name:kai', JSON.stringify((await stored(admin, 'family-dash-settings'))?.pinKids));
     check('Give: the row is now "Kid PIN", with what to do', (await stateOf(admin, 'Kai')) === 'Kid PIN'
       && /tap Kai on Now and choose a PIN\.$/.test((await rowOf(admin, 'Kai').locator('.pinmsg').textContent()).trim()));
@@ -434,11 +436,13 @@ export default async function () {
     const [first] = (await summary(admin)).map((r) => r[0]);
     await press(admin, rowOf(admin, first).locator('.pinbtn')); // the choice line is open as the connection drops
     const off = () => panel(admin).locator('dash-modal .pinbtn, dash-modal .pinchoice button, dash-modal hold-button.unkid button').evaluateAll((els) => els.map((e) => e.disabled));
-    check('People: the PIN buttons are on while connected', (await off()).every((d) => !d));
+    const said = () => panel(admin).locator('dash-modal .pinsoff').allTextContents();
+    check('People: the PIN buttons are on while connected', (await off()).every((d) => !d) && (await said()).length === 0);
     await admin.evaluate(() => window.dash.socket(false)); await settled(admin);
     check('People: the connection down turns the PIN buttons, the choice and Remove PIN off', await until(async () => { const d = await off(); return d.length >= 6 && d.every(Boolean); }), JSON.stringify(await off()));
+    check('People: and the section says why', (await said()).join('') === 'Offline. PIN changes need Home Assistant.', JSON.stringify(await said()));
     await admin.evaluate(() => window.dash.socket(true)); await settled(admin);
-    check('People: and back on when it returns', await until(async () => (await off()).every((d) => !d)));
+    check('People: and back on when it returns', await until(async () => (await off()).every((d) => !d) && (await said()).length === 0));
     await h.ctx.close();
   }
 
