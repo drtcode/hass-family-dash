@@ -44,6 +44,9 @@ async function giveKidPin(host: FamilyDashPanel, r: PinRow) {
 }
 
 async function removeKidPin(host: FamilyDashPanel, r: PinRow) {
+  // Setup still open for them would now set a grown-up PIN: close it first. Setup for everyone stays as the admin left it.
+  const s = host.pinAdmin.setup;
+  if (s?.person === r.key && s.forMs > 0 && !(await pinAdminWrite(host, 'close'))) return say(host, r.key, host.setMsg);
   if (!(await savePinKids(host, r.key, false))) return;
   focusPin(host, r.key); // the hold button is gone
   // With no YAML `adults`, someone with a login is on the default list again.

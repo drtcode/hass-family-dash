@@ -67,7 +67,7 @@ Also built in:
   fans, Delete, Replace, Watching, a quality other than the default, Settings, Exit and calendar changes stay grown-up
   only, and Find missing follows the house setting. It ends like adult mode: idle, **Lock**, **Sleep** or the night
   clock. A kid PIN never becomes a grown-up PIN, also if the person later gets a login. Someone the YAML `adults` names
-  is always a grown-up. **Remove PIN** (hold the key with a minus) ends it; a person with a login then counts as a grown-up again. Two people
+  is always a grown-up. **Remove PIN** (hold the key with a minus) ends it; a person with a login then counts as a grown-up again. It also closes PIN setup that is open for that person. Two people
   listed by name only whose names give the same key (`Kai B.` and `Kai-B`) share one PIN. A person listed by name who
   is later listed by their `person` entity needs a new kid PIN.
   **Change PIN** (in the amber bar) lets a signed-in kid change their own PIN: the current one, then the new one twice.

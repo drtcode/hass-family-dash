@@ -5,6 +5,7 @@
 - **Changed:** **N marked for delete** sits below **Find all missing**.
 - **Changed:** on an admin login, **What kids can do** is now part of **Folders**: the **Family** row holds the limit, with the two checkboxes under the table. One **Save** at the end of Movies & TV saves them all.
 - **Changed:** tags nobody has named are closed under **Hidden tags** in **Tags on Add**.
+- **Fixed:** removing a kid PIN also closes PIN setup that is open for that person.
 - **Changed:** **PINs** is now part of **People**: each person's row says what they are and has a key button. A grown-up's key asks **Set PIN** or **Make kid PIN**, and **Remove PIN** on a kid's row is a hold.
 - **No need to run `--arr` again.**
 

@@ -245,6 +245,44 @@ export default async function () {
   const nobody = (s) => s.adult === null && s.kid === null && s.safe && !s.pins.length;
 
   {
+    // Remove PIN closes a setup open for that person: they count as a grown-up again, and the tablet must not offer them that PIN
+    const { h, admin, tab, tap, who, shows, second } = await open();
+    const win = () => tab.evaluate(() => window.dash.el.setupWin);
+    await mkKid(admin, second);
+    await until(async () => /^person\./.test((await win()).person ?? ''));
+    await removePin(admin, second);
+    await until(async () => (await stateOf(admin, second)) === 'Grown-up' && (await win()).until === 0);
+    await tap(second);
+    check('Remove PIN: setup open for them is closed: "An admin can allow…", and no digits', await shows(/An admin can allow PIN setup/) && (await panel(tab).locator('dash-modal .key').count()) === 0
+      && (await win()).until === 0 && !(await who()).pins.length, `${await padText(tab)} ${JSON.stringify(await win())}`);
+    await h.ctx.close();
+  }
+
+  {
+    // A close that is refused removes nothing; a setup for everyone is left open
+    const { h, admin } = await open();
+    const setupNow = async () => (await stored(admin, 'family-dash-pin-admin'))?.setup;
+    const kids = async () => JSON.stringify((await stored(admin, 'family-dash-settings'))?.pinKids);
+    await mkKid(admin, 'Kai');
+    await until(async () => (await setupNow())?.person === 'name:kai');
+    await admin.evaluate(() => {
+      const hass = window.dash.el.hass; window.callWS = hass.callWS.bind(hass);
+      hass.callWS = (m) => (m.type === 'frontend/set_system_data' && m.key === 'family-dash-pin-admin' ? Promise.reject(new Error('refused')) : window.callWS(m));
+    });
+    await removePin(admin, 'Kai');
+    const said = async () => (await rowOf(admin, 'Kai').locator('.pinmsg').textContent()).trim();
+    check('Remove PIN: setup that can’t be closed: says so under the row, removes nothing', await until(async () => (await said()) === 'Not changed: Home Assistant refused it.')
+      && (await kids()) === '["name:kai"]' && (await stateOf(admin, 'Kai')) === 'Kid PIN', `${await said()} ${await kids()}`);
+    await admin.evaluate(() => { window.dash.el.hass.callWS = window.callWS; });
+    await adminSetup(admin, 'Allow PIN setup');
+    const all = await setupNow();
+    await removePin(admin, 'Kai');
+    await until(async () => (await kids()) === '[]');
+    check('Remove PIN: setup open for everyone stays open', (await kids()) === '[]' && all.forMs > 0 && all.person === undefined && JSON.stringify(await setupNow()) === JSON.stringify(all), JSON.stringify(await setupNow()));
+    await h.ctx.close();
+  }
+
+  {
     const { h, admin, tab, tap, who, shows, second } = await open('', '1');
     await adminSetup(admin, 'Allow PIN setup');
     await tap(second);
