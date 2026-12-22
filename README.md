@@ -49,7 +49,7 @@ Also built in:
   that one person, for 10 minutes: they tap their name on Now and choose a PIN. **Allow PIN setup on the tablet for
   10 min** opens it for everyone (an amber "PIN setup open" note shows); while it is open for everyone, whoever is at
   the tablet can set the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends it
-  early, and **Reset tablet PINs** clears them all. The admin's phone can't see who has a PIN: on the tablet, enter a
+  early (a pad already asking for a new PIN saves nothing), and **Reset tablet PINs** clears them all. The admin's phone can't see who has a PIN: on the tablet, enter a
   grown-up's PIN and tap **PINs**, which says **PIN set** or **No PIN** and changes or clears any PIN. Five wrong tries
   pause that person's pad for a minute (longer each time): the grown-ups share one count, each kid has their own, and
   **Reset tries** clears them all. PINs are stored hashed in the tablet user's HA profile data, so all kid-safe tablets
@@ -166,6 +166,7 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   and **+N more**. Tap the name to open the room's sheet. A room with nothing due says when the next chore is.
 - **A room's sheet** has a **Controls · Chores** switch. Chores lists everything for that room, by category: **Done**,
   **Snooze** (hide it for a few days), **Skip** (this time only) and **Edit**. Done shows a toast with **Undo** for 8 seconds.
+  **Undo** goes away once you may no longer do what it takes back, such as after **Lock**.
 - **All chores** and **Chore report** sit on their own bar under the floor tabs. All chores groups by Overdue, Due today and
   Coming up, with filters. The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
   room by category grid, who did what, and the history (**Download CSV**).

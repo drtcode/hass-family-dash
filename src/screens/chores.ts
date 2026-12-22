@@ -32,7 +32,8 @@ import { icon, kidUser, type Sheet } from './shared';
 
 // ---------- state ----------
 
-export interface Toast { id: number; text: string; undo?: number | string; err?: boolean }
+/** `grownUp`: the action Undo takes back needs a grown-up (all but Done). */
+export interface Toast { id: number; text: string; undo?: number | string; grownUp?: boolean; err?: boolean }
 export interface FormDraft {
   id?: string; occ?: string; name: string; description: string; category_id: string; where: string;
   /** A new chore: every place ticked (one chore each) and the first due day; an edit keeps the single `where`. */
@@ -238,15 +239,18 @@ export async function doAct(host: FamilyDashPanel, occ: string, action: ChoreAct
       : action === 'skip' ? `${n} skipped this time. Next due ${next ? dayText(next.due) : 'soon'}.`
       : action === 'restart' ? `${n} schedule restarted. Due ${next ? dayText(next.due) : 'soon'}.`
       : `${n} snoozed until ${next?.snoozed_until ? dayText(next.snoozed_until) : 'later'}.`;
-    toast(host, { text, undo: r.action_id });
+    toast(host, { text, undo: r.action_id, grownUp: action !== 'done' });
     return true;
   } catch (e) { failed(host, e); return false; } finally { ui(host, { busy: false, leaving: [] }); }
 }
 
+/** Undo takes the same permission as what it takes back, asked now: the toast outlives Lock and the end of a sign-in. */
+const mayUndo = (host: FamilyDashPanel, t: Toast) => t.undo !== undefined && (t.grownUp ? host.canWrite : canTick(host));
+
 /** Undo for the 8 s the toast shows (the server allows 120 s). */
 async function undoLast(host: FamilyDashPanel) {
   const t = host.choresUi.toast;
-  if (t?.undo === undefined || host.choresUi.busy) return;
+  if (t?.undo === undefined || !mayUndo(host, t) || host.choresUi.busy) return;
   ui(host, { toast: null, busy: true });
   try { applySnap(host, (await undo(host.hass!, t.undo)).snapshot); toast(host, { text: 'Undone.' }); }
   catch (e) { failed(host, e); } finally { ui(host, { busy: false }); }
@@ -772,7 +776,7 @@ export function renderChoreToast(host: FamilyDashPanel, inSheet = false): Templa
   const t = host.choresUi.toast;
   if (!t) return nothing;
   return html`<div class="ch-toast ${inSheet ? 'in' : ''}" role="status"><span>${t.text}</span>
-    ${t.undo !== undefined ? html`<button class="ch-un" ?disabled=${host.choresUi.busy} @click=${() => undoLast(host)}>Undo</button>` : nothing}
+    ${mayUndo(host, t) ? html`<button class="ch-un" ?disabled=${host.choresUi.busy} @click=${() => undoLast(host)}>Undo</button>` : nothing}
     <button class="ch-x" aria-label="Dismiss" @click=${() => ui(host, { toast: null })}>${icon(mdiClose)}</button></div>`;
 }
 

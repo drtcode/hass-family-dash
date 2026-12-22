@@ -36,6 +36,7 @@ export async function onPinAdmin(host: FamilyDashPanel, a: PinAdmin) {
   host.pinAdmin = a;
   if (!kidUser(host.hass)) return;
   host.setupWin = setupWindow(a, host.setupWin, Date.now());
+  recheckSetup(host);
   if (a.reset && a.reset.id !== host.pins?.resetSeen) {
     await loadPins(host);
     const next = host.pins && applyReset(a, host.pins);
@@ -154,6 +155,18 @@ export function recheckPad(host: FamilyDashPanel): boolean {
   return true;
 }
 
+/**
+ * A kid-safe pad takes a new PIN only while setup is open for its person. Since it asked, the admin may have closed setup or opened it
+ * for someone else, or its time ran out: then it saves nothing and says so. (In adult mode a grown-up sets PINs with setup closed.)
+ * A busy pad is left alone: its save has started. True when it did.
+ */
+export function recheckSetup(host: FamilyDashPanel): boolean {
+  const p = host.pad;
+  if (!p || p.busy || !host.kidSafe || (p.step !== 'new' && p.step !== 'confirm') || setupOpen(host, p.person)) return false;
+  host.pad = { ...p, step: 'nopin', digits: '', first: '', msg: '' };
+  return true;
+}
+
 /** After a save, which takes a moment: is `p`, the pad as it was, out of date? The open pad is put right if so. */
 function stale(host: FamilyDashPanel, p: Pad): boolean {
   recheckPad(host);
@@ -172,7 +185,7 @@ function signIn(host: FamilyDashPanel, p: Pad) {
 
 export async function padDone(host: FamilyDashPanel, digits: string) {
   const p = host.pad;
-  if (!p || p.digits !== digits || recheckPad(host)) return; // the pad started again under these digits, or does so now
+  if (!p || p.digits !== digits || recheckPad(host) || recheckSetup(host)) return; // the pad moved on under these digits, or does so now
   const rec = host.pins ?? emptyRecord();
   const kid = p.kid ? p.person : undefined;
   if (p.step === 'enter') {

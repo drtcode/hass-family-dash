@@ -397,7 +397,8 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
   opens PIN setup on the tablet for that one person for 10 minutes; they tap their name on Now and choose a 4-digit PIN.
   **Allow PIN setup on the tablet for 10 min** opens it for everyone: the tablet shows "PIN setup open · 9:41 left" and
   each person taps **PIN**, picks their name and sets one. While it is open for everyone, whoever is at the tablet can set
-  the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends either early. The tablet
+  the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends either early. Closing, or **Set now** for
+  someone else, also stops a pad that is already asking for a new PIN. The tablet
   times the 10 minutes on its own clock, so a phone and tablet whose clocks differ a little still work; a request more than
   15 minutes old is ignored. A tablet still on an older version opens setup for everyone until it reloads.
 - **Kid PINs:** **Give a kid PIN** (or **Make this a kid PIN**) on a person's row, then they choose a PIN. No HA login is

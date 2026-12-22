@@ -122,12 +122,12 @@ export default async function () {
   }
 
   // A pad left open while the admin makes its person a PIN kid: it decides their role again, so no grown-up PIN is set or used.
-  const open = async (extra = '') => {
+  const open = async (extra = '', kids = 'setup') => {
     const h = await house();
-    const admin = await h.page(`?sun=up&kids=setup${extra}`);
+    const admin = await h.page(`?sun=up&kids=${kids}${extra}`);
     await openSettings(admin);
     const [first, second] = (await summary(admin)).map((r) => r[0]);
-    const tab = await h.page(`?sun=up&user=kiosk&kids=setup${extra}`, { width: 1097, height: 617 });
+    const tab = await h.page(`?sun=up&user=kiosk&kids=${kids}${extra}`, { width: 1097, height: 617 });
     const tap = async (name) => {
       await press(tab, panel(tab).locator('button.person', { hasText: name }));
       await panel(tab).locator('dash-modal .pad').waitFor();
@@ -181,6 +181,50 @@ export default async function () {
     const s = await who();
     check('Pad open: the login is gone before the PIN is done → nothing saved, nobody in', s.adult === null && s.kid === null && !s.pins.length && !s.kidPins.length, JSON.stringify(s));
     check('Pad open: back to the names', /Who’s unlocking\?/.test(await padText(tab)), await padText(tab));
+    await h.ctx.close();
+  }
+
+  // A pad that already asks for a new PIN saves nothing once setup is closed, or opened for someone else
+  const adminSetup = (admin, label) => press(admin, panel(admin).locator('dash-modal .pinadmin button', { hasText: label }));
+  const nobody = (s) => s.adult === null && s.kid === null && s.safe && !s.pins.length;
+
+  {
+    const { h, admin, tab, tap, who, shows, second } = await open('', '1');
+    await adminSetup(admin, 'Allow PIN setup');
+    await tap(second);
+    check('Setup closed: first the pad asks for a new PIN', await shows(new RegExp(`New PIN for ${second}`)), await padText(tab));
+    await typePad(tab, '1111');
+    await adminSetup(admin, 'Close PIN setup now');
+    check('Setup closed under an open pad: it says so at once, with no keys', await shows(/An admin can allow PIN setup/) && (await panel(tab).locator('dash-modal .key').count()) === 0, await padText(tab));
+    if (await panel(tab).locator('dash-modal .key').count()) await typePad(tab, '1111'); // a pad that still takes digits gets the second entry
+    check('Setup closed under an open pad: nothing saved, nobody in', nobody(await who()), JSON.stringify(await who()));
+    await h.ctx.close();
+  }
+
+  {
+    const { h, admin, tab, tap, who, shows, second } = await open('', '1');
+    await adminSetup(admin, 'Allow PIN setup');
+    await tap(second);
+    await shows(new RegExp(`New PIN for ${second}`));
+    await typePad(tab, '1111');
+    await press(admin, rowOf(admin, 'Noor').locator('.setnow'));
+    check('Setup narrowed to someone else under an open pad: it says so at once', await shows(/An admin can allow PIN setup/) && (await panel(tab).locator('dash-modal .key').count()) === 0, await padText(tab));
+    if (await panel(tab).locator('dash-modal .key').count()) await typePad(tab, '1111'); // a pad that still takes digits gets the second entry
+    check('Setup narrowed to someone else under an open pad: nothing saved, nobody in', nobody(await who()), JSON.stringify(await who()));
+    await h.ctx.close();
+  }
+
+  {
+    // The 10 minutes can also run out with no word from the admin: the pad checks before it saves
+    const { h, admin, tab, tap, who, shows, second } = await open('', '1');
+    await adminSetup(admin, 'Allow PIN setup');
+    await tap(second);
+    await shows(new RegExp(`New PIN for ${second}`));
+    await typePad(tab, '1111');
+    await tab.evaluate(() => { const d = window.dash.el; d.setupWin = { ...d.setupWin, until: 0 }; });
+    await settled(tab);
+    await typePad(tab, '1111');
+    check('Setup time over before the PIN is done: nothing saved, nobody in', nobody(await who()) && /An admin can allow PIN setup/.test(await padText(tab)), JSON.stringify(await who()));
     await h.ctx.close();
   }
 

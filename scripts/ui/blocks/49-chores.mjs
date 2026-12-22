@@ -234,6 +234,21 @@ export default async function () {
     await page.close();
   }
   {
+    // The toast outlives Lock: its Undo goes with the permission for what it takes back
+    const { page } = await rooms(1, T, '&user=kiosk&kids=1');
+    const p = panel(page);
+    await page.evaluate(() => window.dash.adult()); await settled(page);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await press(page, p.getByRole('button', { name: /^Skip .+ this time$/ }).first());
+    await until(async () => /skipped this time/.test(await toastText(p)));
+    check('Grown-up Skip: the toast offers Undo', (await p.locator('.ch-toast .ch-un').count()) === 1, await toastText(p));
+    await press(page, p.locator('.adultbar .lock'));
+    check('After Lock: the toast has no Undo for a Skip', /skipped this time/.test(await toastText(p)) && (await p.locator('.ch-toast .ch-un').count()) === 0);
+    await page.evaluate(() => window.dash.kid()); await settled(page);
+    check('A kid signs in: still no Undo for a grown-up’s Skip', (await p.locator('.adultbar').count()) === 1 && (await p.locator('.ch-toast .ch-un').count()) === 0);
+    await page.close();
+  }
+  {
     // Nobody signed in, with PIN kids: the words say how to tick
     const { page } = await rooms(1, T, '&user=kiosk&kids=1');
     const p = panel(page);

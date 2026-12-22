@@ -9,6 +9,8 @@
 - **Changed:** the installer lines now name the exact release by its commit instead of its version number.
 - **Changed:** tapping a name that has no PIN now says a grown-up can add one.
 - **Fixed:** the hold to reset tablet PINs no longer cancels itself while PIN setup is open.
+- **Fixed:** closing PIN setup, or opening it for one person, also stops a PIN pad that was already asking for a new PIN.
+- **Fixed:** **Undo** on a chore message goes away once you may no longer do what it takes back, such as after **Lock**.
 - **No need to run `--arr` again.**
 - **Run the `--chores` installer line again** (only its version number changed, so it can wait).
 
