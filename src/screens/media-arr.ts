@@ -9,7 +9,7 @@ import { people } from '../model';
 import {
   ArrError, changedSince, markedVMs, undoOffNote, arrCanUndo, UNDO_CMD, listOf, nextHealth, folderFor, namedTags, personKey, TAG_CMD, type Tag, ADD_CMDS, addData, addDefaults,
   addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, MONITORS, profileFor, WHENS, chipTags, defaultTier, QUALITY_LABEL,
-  tagsToSend, tiersFor, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
+  tagsToSend, tiersFor, startPerson, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
   arrTabs, movieMissing, movieVMs, records, seriesVMs, DEL_CMDS, deleteTagId, deletedIds, hideDeleted, newDeleteTag,
   visibleFound, addOff, addOffNote, arrCanMissOff, offGaps, REPLACE_CMD, replaceData, LIB_KEY, type LibView, type QueueVM, type ArrApp, type ArrTab, type Episode, type Movie,
   type Profile, type Series, type ShowVM, isDown,
@@ -456,10 +456,9 @@ export function whoAv(host: FamilyDashPanel, w: { key: string; color: string; in
   return html`<span class="av wav" aria-hidden="true" style="background-color:${w.color};${w.picture ? `background-image:url('${w.picture}')` : ''}">${w.key ? (w.picture ? '' : w.initial) : icon(mdiHomeOutline)}</span>`;
 }
 
-/** Who an add is for when nothing was picked yet: the default from Settings if on the list, else Family (''). */
+/** Who an add is for when nothing was picked yet: the signed-in kid, else the default from Settings, else Family (''). */
 export function arrDefaultPerson(host: FamilyDashPanel): string {
-  const want = config.arr?.person ?? '';
-  return people(host.hass!).map(personKey).includes(want) ? want : '';
+  return startPerson(config.arr?.person, host.kidActive ? host.kidBy : null, people(host.hass!).map(personKey));
 }
 
 export function sheetArrAdd(host: FamilyDashPanel, tab: ArrTab): TemplateResult {
@@ -586,7 +585,9 @@ export function popAdd(host: FamilyDashPanel, e: Event) {
   const cfg = config.arr?.[appOf(tab)];
   const dflt = defaultTier(config.arr?.quality, cfg);
   const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: host.kidsNow, quality: opt.quality, dflt });
-  host.arrAddOpt = { monitor: opt.monitor, when: opt.when, quality: opt.quality, person: opt.person, tags: { ...host.arrAddOpt.tags, [tab]: opt.tags } };
+  // The default is not remembered as a pick: Family shown before a kid signs in must not stick after they do (I-066).
+  const person = opt.person === arrDefaultPerson(host) ? null : opt.person;
+  host.arrAddOpt = { monitor: opt.monitor, when: opt.when, quality: opt.quality, person, tags: { ...host.arrAddOpt.tags, [tab]: opt.tags } };
   closePop(host, false);
   gate(host, locked, (pinned) => { if (pinned) openArrAdd(host, tab, undefined, true); arrAddOne(host, tab, f, opt); }, e, (key) => kidMayAdd(key, f.cert, opt.quality, dflt));
 }
