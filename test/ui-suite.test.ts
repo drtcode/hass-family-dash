@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { parseWorkers, pickBlocks, report, runPool, until } from '../scripts/ui-pool.mjs';
+import { parseSet, parseWorkers, pickBlocks, report, runPool, until } from '../scripts/ui-pool.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const json = (p: string) => JSON.parse(read(p));
@@ -209,6 +209,13 @@ test('ui-pool: --workers parses (default 4, --workers 1, a bad value is an error
   assert.equal(parseWorkers(['--workers', '1']), 1);
   assert.equal(parseWorkers(['--verbose', '--workers', '8']), 8);
   for (const bad of [['--workers'], ['--workers', 'x'], ['--workers', '0'], ['--workers', '-2'], ['--workers', '2.5']]) assert.throws(() => parseWorkers(bad), /--workers needs a whole number/, bad.join(' '));
+});
+
+test('ui-pool: --house and --sample pick the fixture set; neither leaves it to the server; both are an error', () => {
+  assert.equal(parseSet([]), '');
+  assert.equal(parseSet(['--only', '9', '--house']), 'house');
+  assert.equal(parseSet(['--sample', '--verbose']), 'sample');
+  assert.throws(() => parseSet(['--house', '--sample']), /pick one/);
 });
 
 test('ui-pool: until returns true as soon as the condition holds, and false at the timeout without throwing', async () => {

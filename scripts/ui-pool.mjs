@@ -1,5 +1,6 @@
 // The pure parts of test:ui (scripts/interact.mjs and scripts/ui/), kept apart so test/ui-suite.test.ts can test them: no Playwright, no browser.
 //   parseWorkers   reads `--workers N` (default 4; a bad value is an error, never a silent fallback)
+//   parseSet       reads `--house` / `--sample`
 //   pickBlocks     sorts the block files by name and keeps the ones `--only` asks for
 //   until          polls a condition and returns true as soon as it holds, false at the timeout (it never throws)
 //   runPool        runs the blocks on N workers, taking them from the list in block order
@@ -15,6 +16,13 @@ export function parseWorkers(args) {
   const raw = args[i + 1];
   if (raw === undefined || !/^\d+$/.test(raw) || Number(raw) < 1) throw new Error(`--workers needs a whole number from 1 up, not "${raw ?? ''}"`);
   return Number(raw);
+}
+
+/** The fixture set the command line asks for: `--house`, `--sample`, or neither ('' = what the dev server serves). Throws on both. */
+export function parseSet(args) {
+  const house = args.includes('--house'), sample = args.includes('--sample');
+  if (house && sample) throw new Error('--house and --sample together: pick one');
+  return house ? 'house' : sample ? 'sample' : '';
 }
 
 /**
