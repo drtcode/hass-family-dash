@@ -14,6 +14,7 @@ const UPDATE_FIRST = 'Install the update first. This line can change with it.';
 const ONCE_MORE = 'Run this one more time. After that, Hold to update does everything.';
 const MISMATCH = 'The dashboard and its files in Home Assistant don’t match. Run this one.';
 const OUTDATED = 'Run this one: some files in Home Assistant are out of date.';
+const OLD_COPY = 'This screen has an old copy of a file. Tap the version number, bottom right. Still here? Run this one.';
 const NOTES = 'Only run this when the release notes say so.';
 
 test('one line, with no flag, whatever is installed', () => {
@@ -28,7 +29,7 @@ test('one reason shows: the first that is true', () => {
   assert.equal(why({ updateReady: true, files: 'old', arr: 'old' }), UPDATE_FIRST);
   assert.equal(why({ files: 'old', loader: undefined }), ONCE_MORE);
   assert.equal(why({ files: 'other', chores: 'old' }), MISMATCH);
-  assert.equal(why({ loader: undefined }), OUTDATED);
+  assert.equal(why({ loader: undefined }), OLD_COPY);
   assert.equal(why({ arr: 'old' }), OUTDATED);
   assert.equal(why({ chores: 'old' }), OUTDATED);
   assert.equal(why({ chores: 'unknown' }), NOTES);

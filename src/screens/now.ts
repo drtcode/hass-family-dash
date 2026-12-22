@@ -78,7 +78,7 @@ export function stripItems(host: FamilyDashPanel): AlertVM[] {
   const said: AlertVM[] = host.filesMsg ? [{ id: 'files-msg', level: 'info', icon: mdiInformationOutline, title: host.filesMsg }] : [];
   // Installs from before v0.10.0 have the old loader, which re-downloads dash.js every 10 minutes.
   const loader: AlertVM[] = h.user?.is_admin && (window as any).__FD_LOADER__ !== 2 && !host.loaderHintSeen && host.files !== 'restart'
-    ? [{ id: 'loader', level: 'info', icon: mdiUpdate, title: 'Re-run the installer to turn on caching', detail: 'Or copy loader.js from the release to www/family-dash. Reloads then skip the full download. Tap to hide.' }] : [];
+    ? [{ id: 'loader', level: 'info', icon: mdiUpdate, title: 'This screen has an old copy cached', detail: 'Tap the version number, bottom right, to reload it. Tap here to hide.' }] : [];
   const tz = h.config.time_zone;
   const arrDown: AlertVM[] = (['sonarr', 'radarr'] as ArrApp[]).filter((a) => isDown(host.arrHealth[a]) && arrSetup(h)[a] === 'ready').map((a) => ({
     id: `arr:${a}`, level: 'info', icon: mdiTelevisionOff, title: host.arrHealth[a]!.msg,

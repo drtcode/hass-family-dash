@@ -91,7 +91,7 @@ const cards = css`
 
 const version = css`
   /* Version, quietly, bottom right */
-  .ver { position: fixed; right: 10px; bottom: 6px; z-index: 4; font-size: 11px; color: var(--muted); opacity: .4; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .ver { position: fixed; right: 10px; bottom: 6px; z-index: 4; font-size: 11px; color: var(--muted); opacity: .4; background: none; border: 0; padding: 6px; margin: -6px; font-family: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
 
 `;
 

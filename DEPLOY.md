@@ -97,6 +97,9 @@ over 2 seconds, it falls back to the old 10-minute stamp. Installs from before v
 run the installer line, or copy `loader.js` from the release to `/config/www/family-dash/`. Until then admins see a
 reminder on the dashboard (tap it to hide). From v0.34.0 **Hold to update** replaces `loader.js` too.
 
+**An old cached copy:** a browser can keep an old `loader.js` after the file in Home Assistant is current. That screen
+says it has an old copy. Tap the version number (bottom right) on it: it fetches `loader.js` again and reloads.
+
 ## 3. Updating
 
 - **New releases:** within 6 hours of a release being signed, admins see **Update vX.Y.Z ready** on the

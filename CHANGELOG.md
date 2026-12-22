@@ -9,6 +9,11 @@
 - **Changed:** **PINs** is now part of **People**: each person's row says what they are and has a key button. A grown-up's key asks **Set PIN** or **Make kid PIN**, and **Remove PIN** on a kid's row is a hold.
 - **No need to run `--arr` again.**
 
+## v0.36.1
+- **Reload a screen:** tap the version number, bottom right. It fetches the dashboard again, past the browser's cache.
+- **Changed:** a screen running an old cached `loader.js` now says so, instead of asking you to run the installer.
+- **No need to run `--arr` again.**
+
 ## v0.36.0
 - **Chores can belong to someone:** a grown-up picks **Who** when adding or editing a chore, or in Manage chores. A tick on someone else's chore asks **Who did it?**
 - **Photos on chores:** add a picture of how it should look. **Photo** on the chore's row shows it, on the wall tablet too.
