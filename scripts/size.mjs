@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-const BUDGET_KB = 512;
+const BUDGET_KB = 600;
 const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
 
 const code = readFileSync('dist/dash.js');

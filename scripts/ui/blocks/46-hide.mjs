@@ -1,6 +1,7 @@
 // test:ui block 46: Hide: Settings → Names and hiding lists what is hidden now (I-008); Hide wins over named calendars, scenes and lights (I-039)
+// Also Hide for people and the front door (I-045), with ?hidefam=1: an admin's page and the tablet's share one browser context.
 // Run alone: npm run test:ui -- --only 46
-import { check, settled, open, panel, until } from '../helpers.mjs';
+import { check, settled, open, panel, until, ready, typePad, browser, base, PIN } from '../helpers.mjs';
 export const title = '46. Hide: the Hidden now list, and Hide wins over named calendars, scenes and lights';
 export default async function () {
   // ?hidelist=1: the house settings name two calendars, two scenes and two lights; the stored settings hide a calendar (Family), a scene
@@ -118,4 +119,102 @@ export default async function () {
     check('Phone (390): rows are 44 px or taller', tall);
     await page.close();
   }
+  await people();
+}
+
+/** I-045: the second adult of the sample house (Sam) and the front door, hidden in the stored house settings (?hidefam=1). */
+async function people() {
+  const T = { width: 1097, height: 617 };
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  let opened = 0;
+  const screen = async (qs, viewport) => {
+    const pg = await ctx.newPage();
+    pg.__clock = opened++ === 0; // the fake clock belongs to the context
+    if (viewport) await pg.setViewportSize(viewport);
+    await pg.route(`${base}fixtures/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-dash-fixtures': 'sample' } }));
+    await pg.goto(base + qs, { waitUntil: 'networkidle' });
+    await ready(pg);
+    return pg;
+  };
+  const admin = await screen('?sun=up&hidefam=1');
+  const tab = await screen('?sun=up&hidefam=1&user=kiosk&adultms=600000', T);
+  const t = panel(tab), a = panel(admin);
+  const names = () => t.locator('header.top .person span').allTextContents().then((l) => l.map((x) => x.trim()));
+  const go = async (view) => { await tab.evaluate((v) => window.dash.el.go(v), view); await settled(tab); };
+  const padText = async () => {
+    await go('climate');
+    await t.locator('.grown .gbtn').click(); await settled(tab);
+    const text = await t.locator('dash-modal').textContent();
+    await tab.keyboard.press('Escape'); await settled(tab);
+    return text;
+  };
+  const chips = async () => (await t.locator('.strip').textContent()).replace(/\s+/g, ' ');
+
+  await until(async () => (await names()).length === 1);
+  check('Hide a person: not on Now', JSON.stringify(await names()) === '["Robin"]', JSON.stringify(await names()));
+  check('Hide the front door: no unlocked chip on Now', !/Front door/.test(await chips()), await chips());
+  const pad = await padText();
+  check('Hide a person: not on the PIN pad', !/Sam/.test(pad) && /Robin/.test(pad), pad);
+  await go('security');
+  check('Hide the front door: no card on Security', await t.locator('.card.door').count() === 0 && await t.locator('.card.leaks').count() === 1);
+
+  await a.locator('nav.rail button.gear:visible, button.setlink:visible').first().click(); await settled(admin);
+  const hid = a.locator('.setsheet .hidrow');
+  const rowsNow = (await hid.locator('.hidlbl').allTextContents()).join('|');
+  check('Hidden now: the person and the door', rowsNow === 'Front door|Sam', rowsNow);
+  check('Hidden now: a person’s second line says "A person"', (await hid.filter({ hasText: 'Sam' }).locator('.hidsub').textContent()) === 'A person');
+  check('Hidden now: says what hiding a person does', /Hiding a person removes them everywhere, also from the PIN pad\./.test(await a.locator('.setsheet .hidpeople').textContent()));
+  const samRow = a.locator('.setsheet .personrow', { hasText: 'Sam' });
+  check('People: the hidden person is listed and says Hidden', await samRow.count() === 1 && /Hidden/.test(await samRow.textContent()));
+  await admin.locator('family-dash-panel .setsheet input[placeholder^="porch"]').fill('sam'); await settled(admin);
+  const find = a.locator('.setsheet .setrow:has(input[aria-label="Name for person.sam_example"]) input[type=checkbox]');
+  check('Find: the hidden person is checked and can be changed by an admin', await find.isChecked() && await find.isEnabled());
+
+  // A tablet in tablet mode can neither hide nor show people
+  await tab.evaluate(() => window.dash.adult(0)); await settled(tab);
+  await go('now');
+  await t.locator('nav.rail button.gear').click(); await settled(tab);
+  const tbox = t.locator('.setsheet .hidrow', { hasText: 'Sam' }).locator('input');
+  check('Tablet mode: the person’s Hide box is checked and disabled', await tbox.isChecked() && await tbox.isDisabled());
+  check('Tablet mode: says people are hidden for the whole house', /People are hidden for the whole house\. An admin does that from their phone\./.test(await t.locator('.setsheet .hidpeople').textContent()));
+  check('Tablet mode: the door’s box can still be changed', await t.locator('.setsheet .hidrow', { hasText: 'Front door' }).locator('input').isEnabled());
+  await tab.keyboard.press('Escape'); await settled(tab);
+  await t.locator('.adultbar .abtn.lock').click(); await settled(tab);
+
+  // Unhide both and Save: back without a reload, and the old PIN works
+  await admin.bringToFront();
+  await hid.filter({ hasText: 'Sam' }).locator('input').uncheck(); await settled(admin);
+  await hid.filter({ hasText: 'Front door' }).locator('input').uncheck(); await settled(admin);
+  await a.locator('.setsheet .save-names').click(); await settled(admin);
+  check('Unhidden: the person is back on the tablet without a reload', await until(async () => (await names()).includes('Sam')), JSON.stringify(await names()));
+  await go('now');
+  check('Unhidden: the unlocked chip is back', /Front door unlocked/.test(await chips()), await chips());
+  await go('security');
+  check('Unhidden: the door card is back', await t.locator('.card.door').count() === 1);
+  await go('now');
+  await t.locator('header.top button.person', { hasText: 'Sam' }).click(); await settled(tab);
+  await typePad(tab, PIN);
+  check('Unhidden: the old PIN still works', /Adult mode · Sam/.test(await t.locator('.adultbar').textContent()));
+
+  // Hidden from the admin's side while signed in: signed out at once
+  await admin.evaluate(() => window.dash.sysSet('family-dash-settings', { hide: ['person.sam_example'] }));
+  check('Hidden while signed in: adult mode ends', await until(async () => (await tab.evaluate(() => window.dash.el.adultBy)) === null && (await t.locator('.adultbar').count()) === 0));
+
+  // A tablet with its own hide list still doesn't offer the hidden adult
+  await tab.evaluate(() => window.dash.el.hass.callWS({ type: 'frontend/set_user_data', key: 'family-dash-settings', value: { hide: ['light.gone_example'] } }));
+  await until(async () => tab.evaluate(() => window.dash.el.tabletLayer?.hide?.length === 1));
+  await settled(tab);
+  const own = await padText();
+  check('A tablet with its own hide list still doesn’t offer the hidden adult', !/Sam/.test(own) && /Robin/.test(own), own);
+  await go('now');
+  check('A tablet with its own hide list: still not on Now', !(await names()).includes('Sam'), JSON.stringify(await names()));
+
+  // No door and no leak sensor: no left column, the cameras fill the width
+  await tab.evaluate(() => window.dash.el.hass.callWS({ type: 'frontend/set_user_data', key: 'family-dash-settings', value: {} }));
+  await admin.evaluate(() => window.dash.sysSet('family-dash-settings', { hide: ['lock.front_door_example', 'binary_sensor.kitchen_sink_leak_example', 'binary_sensor.bathroom_floor_leak_example'] }));
+  await go('security');
+  await until(async () => (await t.locator('.sgrid.one').count()) === 1);
+  const fill = await t.locator('.sgrid').evaluate((g) => ({ cols: g.querySelectorAll(':scope > .col').length, grid: g.getBoundingClientRect().width, cams: g.querySelector('section[aria-labelledby="cm"]').getBoundingClientRect().width }));
+  check('No door, no leaks: one column and the cameras fill the width', fill.cols === 0 && Math.abs(fill.grid - fill.cams) <= 1, JSON.stringify(fill));
+  await ctx.close();
 }

@@ -55,6 +55,10 @@
 //                      (&intl=1 renames those four; the third is Cyrillic, so it has no person key)
 //   ?kids=setup        the same people, no PIN kid yet; ?kids=login  the second adult (who has a login) is a PIN kid with PIN 1470
 //   &kid=1             start signed in as the first PIN kid; window.dash.kid(i) does it later
+//   ?hidefam=1         the settings name two people with logins (both in `adults`, the second with the test PIN) and an unlocked front
+//                      door; the stored house settings hide the second person and the lock (once per browser context)
+//   ?addperson=1       the People list has only the first of them, so the second (with a login) and a made-up person.kai_example
+//                      (without one) can be added; ?addperson=yaml: the same, and YAML `adults` names the first only
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
 //   ?appliances=1      synthetic appliances: dishwasher running, washer done, dryer idle, fridge door open, oven on
 import '../panel';
@@ -73,6 +77,8 @@ const TEST_PIN = '2580';
 const KID_PIN = '1470';
 /** Set once ?kids has written its house settings, so a reload keeps what was saved since. */
 const KIDS_SEEDED = 'mock-kids-seeded';
+/** The same for ?hidefam. */
+const HIDEFAM_SEEDED = 'mock-hidefam-seeded';
 /** Frontend user data, as HA keeps it per user: here, per browser tab (so it survives a reload). */
 const USER_DATA = 'mock-user-data';
 const userData = (): Record<string, unknown> => { try { return JSON.parse(sessionStorage.getItem(USER_DATA) ?? '{}'); } catch { return {}; } };
@@ -303,6 +309,11 @@ async function boot() {
     const last = ids[ids.length - 1];
     if (last) { const { user_id: _u, ...attributes } = states[last].attributes; states[last] = { ...states[last], attributes }; }
   }
+  // ?hidefam and ?addperson work on the first two people with a login who are not the kid-safe tablet.
+  const logins = Object.keys(states).filter((id) => id.startsWith('person.') && states[id].attributes.user_id && id !== personNamed(KID_NAME));
+  const lockId = Object.keys(states).find((id) => id.startsWith('lock.'));
+  if (q.get('hidefam') === '1' && lockId) states[lockId] = { ...states[lockId], state: 'unlocked' };
+  if (q.get('addperson')) states['person.kai_example'] = { entity_id: 'person.kai_example', state: 'home', attributes: { friendly_name: 'Kai' }, last_changed: '', last_updated: '' };
   if (cams === 'snapshot') for (const id of Object.keys(states)) if (id.startsWith('camera.')) {
     const { access_token: _gone, ...attributes } = states[id].attributes;
     states[id] = { ...states[id], attributes };
@@ -651,6 +662,15 @@ async function boot() {
   // ?intl=1: names with accents (kept in the font) and in Cyrillic (the system font, letter by letter)
   // With ?kids the names are changed on the seeded list below instead: here the list may still be unset (discovered).
   if (cfg && q.get('intl') === '1' && !q.get('kids')) cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
+  if (cfg && q.get('hidefam') === '1') {
+    cfg.people = logins.slice(0, 2).map((entity) => ({ entity }));
+    cfg.adults = logins.slice(0, 2);
+    cfg.frontDoor ??= { lock: lockId, contact: Object.keys(states).find((id) => id.startsWith('binary_sensor.') && states[id].attributes.device_class === 'door') };
+  }
+  if (cfg && q.get('addperson')) {
+    cfg.people = logins.slice(0, 1).map((entity) => ({ entity }));
+    if (q.get('addperson') === 'yaml') cfg.adults = logins.slice(0, 1); else delete cfg.adults;
+  }
   el.panel = { config: cfg };
   applyConfig(el.panel.config);
   const [first, second] = adults(hass); // as the YAML lists them, before any kid is picked
@@ -668,10 +688,18 @@ async function boot() {
     localStorage.setItem(SYS_DATA, JSON.stringify({ ...data, 'family-dash-settings': { ...saved, ...own } }));
     localStorage.setItem(KIDS_SEEDED, '1');
   }
+  const hidefam = q.get('hidefam') === '1';
+  if (cfg && hidefam && !localStorage.getItem(HIDEFAM_SEEDED)) {
+    const data = sysData();
+    const saved = (data['family-dash-settings'] ?? {}) as Record<string, unknown>;
+    localStorage.setItem(SYS_DATA, JSON.stringify({ ...data, 'family-dash-settings': { ...saved, hide: [logins[1], cfg.frontDoor.lock] } }));
+    localStorage.setItem(HIDEFAM_SEEDED, '1');
+  }
   const kidPinned = kids === '1' ? 'name:kai' : kids === 'login' ? second?.id : undefined;
-  if ((q.get('pins') === '1' || kidPinned) && !(PIN_KEY in userData())) {
+  if ((q.get('pins') === '1' || kidPinned || hidefam) && !(PIN_KEY in userData())) {
+    const grown = { ...(q.get('pins') === '1' && first ? { [first.id]: hashPin(TEST_PIN) } : {}), ...(hidefam && logins[1] ? { [logins[1]]: hashPin(TEST_PIN) } : {}) };
     sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [PIN_KEY]: { v: 1, lock: { fails: 0, until: 0 },
-      pins: q.get('pins') === '1' && first ? { [first.id]: hashPin(TEST_PIN) } : {}, ...(kidPinned ? { kidPins: { [kidPinned]: hashPin(KID_PIN) } } : {}) } }));
+      pins: grown, ...(kidPinned ? { kidPins: { [kidPinned]: hashPin(KID_PIN) } } : {}) } }));
   }
   el.hass = hass;
   document.body.appendChild(el);

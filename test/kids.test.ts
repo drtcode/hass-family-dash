@@ -121,3 +121,18 @@ test('offDashboard: people with a login who are not on the People list; never th
   assert.deepEqual(offDashboard(h), []);
   applyConfig(undefined);
 });
+
+test('someone hidden is no PIN kid, has no row in Settings and no role, and is not listed as off the dashboard (I-045)', () => {
+  const h = hass();
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE, pinKids: ['person.kai'], hide: ['person.kai'] });
+  assert.deepEqual(pinKids(h), []);
+  assert.ok(!pinRows(h).some((r) => r.key === 'person.kai'));
+  assert.equal(pinRole(h, 'person.kai'), undefined);
+  assert.equal(padFits(h, { person: 'person.kai', kid: true, may: () => true }), false);
+  assert.equal(padFits(h, { person: 'person.kai', kid: false, may: () => true }), false);
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }] });
+  assert.deepEqual(offDashboard(h), ['Kai']);
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }], hide: ['person.kai'] });
+  assert.deepEqual(offDashboard(h), []);
+  applyConfig(undefined);
+});

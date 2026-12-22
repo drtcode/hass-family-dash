@@ -1,6 +1,7 @@
 import { css } from 'lit';
 import { securityStyles } from './screens/security.css';
 import { roomsStyles, appliancesStyles } from './screens/rooms.css';
+import { choresStyles } from './screens/chores.css';
 import { headerStyles, stripStyles, nowStyles, nowAppliancesStyles } from './screens/now.css';
 import { mediaStyles, mediaTailStyles } from './screens/media.css';
 import { settingsStyles } from './screens/settings.css';
@@ -196,7 +197,8 @@ const responsive = css`
     .clock small { font-size: 16px; }
     .greet h1 { font-size: 20px; }
     .greet p { font-size: 14px; }
-    .topright { width: 100%; justify-content: space-between; gap: 12px; }
+    /* Weather and names on one row when they fit; else the names get their own row below */
+    .topright { width: 100%; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .adultbar { margin: -20px -16px 0; padding: calc(4px + env(safe-area-inset-top)) 6px 4px 14px; gap: 8px; border-radius: 0; }
     .adultbar .sub { display: none; }
     .adultbar b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
@@ -345,4 +347,6 @@ const responsive = css`
 `;
 
 // The order here is the cascade: the slices sit in the order the rules always had. Do not reorder them.
-export const styles = css`${base}${mediaStyles}${swipes}${headerStyles}${adultBarStyles}${stripStyles}${cards}${nowStyles}${roomsStyles}${securityStyles}${appliancesStyles}${nowAppliancesStyles}${pinPadStyles}${mediaTailStyles}${version}${calendarStyles}${settingsStyles}${detail}${nightArt}${responsive}`;
+// No slice may end in a `${...}` placeholder: the build's template minifier writes `;` after it, and the next slice's first
+// rule then starts with that `;` and the browser drops it. Put a slice in the list below instead.
+export const styles = css`${base}${mediaStyles}${swipes}${headerStyles}${adultBarStyles}${stripStyles}${cards}${nowStyles}${roomsStyles}${choresStyles}${securityStyles}${appliancesStyles}${nowAppliancesStyles}${pinPadStyles}${mediaTailStyles}${version}${calendarStyles}${settingsStyles}${detail}${nightArt}${responsive}`;
