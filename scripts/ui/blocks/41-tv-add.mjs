@@ -190,12 +190,13 @@ export default async function () {
         const td = r.cells[1];
         return [r.cells[0].textContent.trim().replace(/^[A-Z](?=[A-Z])/, ''), td.querySelector('select') ? 'select' : td.textContent.trim()];
       }));
-      check('Limits: Family shows the house limit, grown-ups no limit, and only PIN kids get a dropdown', cells[0][1] === 'PG · TV-PG' && cells.filter((c) => c[1] === 'select').length === 2
-        && cells.filter((c) => c[1] === 'No limit').length === 2, JSON.stringify(cells));
+      const family = p.locator(`${table} tbody tr`).first().locator('select.kidlimit');
+      check('Limits: Family holds the house limit’s dropdown (I-071), grown-ups no limit, and only PIN kids have their own', cells[0][1] === 'select' && await family.getAttribute('aria-label') === 'Family: add or preview up to'
+        && await family.inputValue() === '2' && await p.locator(`${table} select.arrlimit`).count() === 2 && cells.filter((c) => c[1] === 'No limit').length === 2, JSON.stringify(cells));
       const kai = p.locator(`${table} select.arrlimit[data-person="name:kai"]`);
       check('Limits: Kai’s dropdown is named, starts with "Same as the house" and holds Kai’s PG-13', await kai.getAttribute('aria-label') === 'Kai: add or preview up to'
         && (await kai.locator('option').first().textContent()).trim() === 'Same as the house (PG · TV-PG)' && await kai.inputValue() === '3' && await kai.locator('option').count() === 6);
-      check('Limits: the house limit says it applies when no kid is signed in', /applies when no kid is signed in/.test(await p.locator('dash-modal .kidnone').textContent()));
+      check('Limits: Family’s limit says it applies when no kid is signed in', /^Family’s limit applies when no kid is signed in\.$/.test((await p.locator('dash-modal .kidnone').textContent()).trim()));
       check('Limits: no hint when everyone is a grown-up or a PIN kid', await p.locator('dash-modal .limhint').count() === 0);
       const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data'))['family-dash-settings'].arr?.limits);
       await kai.selectOption('1');
@@ -214,7 +215,7 @@ export default async function () {
       const p = panel(page);
       await p.locator('button.setlink').click(); await p.locator('dash-modal .foldtab').first().waitFor(); await settled(page);
       check('Limits: a kid without a PIN → "House limit" and a line on how to give one', (await p.locator('dash-modal .foldtab:not(.qualtab) td .limtext', { hasText: 'House limit' }).count()) === 2
-        && /give them a kid PIN first/.test(await p.locator('dash-modal .limhint').textContent()) && await p.locator('dash-modal .kidnone').count() === 0);
+        && /give them a kid PIN first \(Settings → People\)/.test(await p.locator('dash-modal .limhint').textContent()) && await p.locator('dash-modal .kidnone').count() === 0);
       const wide = await page.evaluate(() => { const d = document.querySelector('family-dash-panel').shadowRoot.querySelector('dash-modal').shadowRoot.querySelector('dialog'); return [d.scrollWidth, d.clientWidth, document.documentElement.scrollWidth, innerWidth]; });
       check('Limits (390): the table scrolls in its own box, the sheet and the page don’t', wide[0] <= wide[1] + 1 && wide[2] <= wide[3], `${wide}`);
       await page.close();
@@ -237,6 +238,7 @@ export default async function () {
       await p.locator('dash-modal button.arrdefp').nth(2).click();
       check('Folders: "Make default" moves the ✓ Default', await p.locator('dash-modal .arrdefp').nth(2).getAttribute('aria-pressed') === 'true' && await p.locator('dash-modal .arrdefp[aria-pressed="true"]').count() === 1);
       check('Tags: Sonarr’s tags listed, each with a name field', await p.locator('dash-modal input.arrtag.sonarr').count() === 3);
+      await p.locator('dash-modal .tagmore summary').first().click();
       await p.locator('dash-modal input.arrtag.sonarr[data-tag="1"]').fill('Auto Download'); await p.locator('dash-modal input.arrtag.sonarr[data-tag="1"]').dispatchEvent('change');
       await p.locator('dash-modal button.save-arr').click(); await settled(page);
       const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']?.arr);
@@ -326,9 +328,10 @@ export default async function () {
     { // Settings: the mode bar per tag, only once named
       const { page } = await open('?sun=up&arr=1');
       const p = panel(page);
-      await p.locator('button.gear').click(); await p.locator('dash-modal .seg.tagmode.sonarr').first().waitFor(); await settled(page);
+      await p.locator('button.gear').click(); await p.locator('dash-modal .seg.tagmode.sonarr').first().waitFor({ state: 'attached' }); await settled(page);
       const bar = p.locator('dash-modal .seg.tagmode.sonarr[data-tag="2"]');
       check('Tag modes (Settings): Optional · Pre-selected · Always, off until the tag has a name', (await bar.locator('button').allTextContents()).join('|') === 'Optional|Pre-selected|Always' && await bar.locator('button').first().isDisabled());
+      await p.locator('dash-modal .tagmore summary').first().click();
       await p.locator('dash-modal input.arrtag.sonarr[data-tag="2"]').fill('Kids'); await p.locator('dash-modal input.arrtag.sonarr[data-tag="2"]').dispatchEvent('change');
       check('Tag modes (Settings): named → Optional', await bar.locator('button.m-optional').getAttribute('aria-pressed') === 'true' && !(await bar.locator('button.m-always').isDisabled()));
       await bar.locator('button.m-always').click();
@@ -398,13 +401,101 @@ export default async function () {
       await p.locator('button.gear').click(); await p.locator('dash-modal select.arruhd.sonarr').waitFor(); await settled(page);
       let opts;
       check('Settings: the 4K choice lists Sonarr’s own profiles', await until(async () => { opts = await p.locator('dash-modal select.arruhd.sonarr option').allTextContents(); return opts.includes('Ultra-HD') && opts.includes('Not offered'); }), opts.join('|'));
+      const order = await p.locator('dash-modal .setsheet').evaluate((s) => {
+        const all = [...s.querySelectorAll('.foldtab:not(.qualtab), input.kidfind, input.kidunrated, .kidpin, .tagnames')];
+        return all.map((e) => e.className.split(' ')[0]).filter((c, i, a) => c !== a[i - 1]).join(',');
+      });
+      check('Settings (I-071): no "What kids can do" block; the checkboxes come after the Folders table and before the texts', order === 'foldtab,kidfind,kidunrated,muted,tagnames'
+        && await p.locator('dash-modal .setgrid .kidlimit').count() === 0 && await p.locator('dash-modal button.save-kids').count() === 0 && !/What kids can do/.test(await p.locator('dash-modal .setsheet').textContent()), order);
+      check('Settings (I-071): the Folders table still fits the sheet with the dropdown in it', await p.locator('dash-modal .tabwrap').nth(1).evaluate((t) => t.scrollWidth <= t.clientWidth + 1));
+      // Family's folder dropdowns are as wide as the chosen text needs ("The first (/data/movies)"), a limit dropdown as wide as any rating.
+      const cut = await p.locator('dash-modal .foldtab select').evaluateAll((ss) => ss.filter((s) => s.matches('.arrfold[data-person=everyone], .kidlimit, .arrlimit')).flatMap((s) => {
+        const texts = s.matches('.arrfold') ? [s.selectedOptions[0].textContent] : [...s.options].map((o) => o.textContent).filter((t) => !t.startsWith('Same as the house'));
+        return texts.map((text) => {
+          const fit = s.cloneNode(false), o = document.createElement('option');
+          o.textContent = text; fit.appendChild(o);
+          fit.style.cssText = 'width:auto;min-width:0'; s.parentElement.appendChild(fit);
+          const need = fit.getBoundingClientRect().width; fit.remove();
+          return { text, has: s.getBoundingClientRect().width, need };
+        });
+      }).filter((x) => x.has + 0.5 < x.need));
+      check('Settings (I-071): Family’s folders and the rating limits read in full', cut.length === 0, JSON.stringify(cut));
+      check('Settings (I-071): the moved dropdown is at least 48 px high', (await p.locator('dash-modal select.kidlimit').boundingBox()).height >= 47.5);
       await p.locator('dash-modal select.kidlimit').selectOption('3');
-      await p.locator('dash-modal button.save-kids').click(); await settled(page);
       await p.locator('dash-modal select.arruhd.sonarr').selectOption({ label: 'Ultra-HD' });
       await p.locator('dash-modal select.arrfold.sonarr[data-person="everyone"]').selectOption('/data/tv');
       await p.locator('dash-modal button.save-arr').click(); await settled(page);
       const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']);
-      check('Settings: kids’ limit and 4K profile + folder saved for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
+      check('Settings (I-071): one Save stores the kids’ limit, 4K profile and folder for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
+      await page.close();
+    }
+    { // I-072: tags nobody named wait, closed, under "Hidden tags"; a row moves at Save
+      for (const vp of [{ width: 1097, height: 617 }, { width: 390, height: 844 }]) {
+        const { page } = await open('?sun=up&arr=1', vp);
+        const p = panel(page);
+        const sonarr = p.locator('dash-modal .tagnames').first();
+        const more = sonarr.locator('details.tagmore');
+        const above = () => sonarr.locator('.tagrow:not(.tagmore .tagrow) input').evaluateAll((els) => els.map((e) => e.dataset.tag));
+        const save = async () => { await p.locator('dash-modal button.save-arr').click(); await settled(page); };
+        const at = `${vp.width}`;
+        await p.locator(vp.width > 600 ? 'button.gear' : 'button.setlink').click(); await more.locator('summary').waitFor(); await settled(page);
+        check(`Hidden tags (${at}): closed at first, with the count, 56 px high`, (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)' && !(await more.evaluate((d) => d.open))
+          && !(await sonarr.locator('input.arrtag').first().isVisible()) && Math.round((await more.locator('summary').boundingBox()).height) === 56);
+        if (vp.width > 600) {
+          await more.locator('summary').click();
+          const field = sonarr.locator('input.arrtag[data-tag="2"]');
+          await field.fill('Kids'); await field.dispatchEvent('change'); await settled(page);
+          check('Hidden tags: a tag just named stays put until Save', (await above()).length === 0 && (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)');
+          await save();
+          check('Hidden tags: Save moves it above, and the count drops by one', (await above()).join() === '2' && (await more.locator('summary').textContent()).trim() === 'Hidden tags (2)' && await field.inputValue() === 'Kids', (await above()).join());
+          await field.fill(''); await field.dispatchEvent('change'); await save();
+          check('Hidden tags: clear the name and Save, and it is back under Hidden tags', (await above()).length === 0 && (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)');
+        }
+        await page.close();
+      }
+    }
+    { // I-071: the Folders Save writes `kids` only for a change made in this sheet, on top of what the house holds by then
+      const { page } = await open('?sun=up&arr=1');
+      const p = panel(page);
+      const house = () => page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings'] ?? {});
+      const other = (kids) => page.evaluate((k) => { const s = JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings'] ?? {}; window.dash.sysSet('family-dash-settings', { ...s, kids: k }); }, kids);
+      const save = async () => { await p.locator('dash-modal button.save-arr').click(); await settled(page); };
+      await p.locator('button.gear').click(); await p.locator('dash-modal select.arrfold.sonarr').first().waitFor(); await settled(page);
+      await until(async () => (await p.locator('dash-modal select.arrfold.sonarr[data-person="everyone"] option').count()) > 1);
+      await p.locator('dash-modal select.arrfold.sonarr[data-person="everyone"]').selectOption('/data/tv');
+      await save();
+      check('Kids Save: a folder change alone stores arr and no kids', (await house()).arr?.sonarr?.root === '/data/tv' && !('kids' in (await house())), JSON.stringify(await house()));
+      await other({ limit: 1, find: true, unrated: false }); await settled(page); // another admin, under this open sheet
+      await p.locator('dash-modal select.arrfold.sonarr[data-person="everyone"]').selectOption('/data/tv-kids');
+      await save();
+      check('Kids Save: a folder Save leaves another admin’s new limit alone', (await house()).kids?.limit === 1 && (await house()).arr?.sonarr?.root === '/data/tv-kids', JSON.stringify(await house()));
+      await p.locator('dash-modal input.kidunrated').check();
+      await save();
+      check('Kids Save: and so does a Save after ticking a checkbox', (await house()).kids?.limit === 1 && (await house()).kids?.unrated === true, JSON.stringify(await house()));
+      // a refused Save puts the draft’s kids back, so the retry doesn’t write another admin’s older values over newer ones
+      await p.locator('dash-modal input.kidfind').uncheck();
+      await page.evaluate(() => {
+        const h = window.dash.el.hass, real = h.callWS;
+        window.__refuse__ = true;
+        h.callWS = (m) => (window.__refuse__ && m.type === 'frontend/set_system_data' ? Promise.reject(new Error('refused')) : real(m));
+      });
+      await save();
+      check('Kids Save: a refused Save says so', /Not saved/.test(await p.locator('dash-modal .setmsg').textContent()) && (await house()).kids?.find === true);
+      await other({ limit: 0, find: true, unrated: true }); await settled(page); // the other admin again, after the refusal
+      await page.evaluate(() => { window.__refuse__ = false; });
+      await save();
+      check('Kids Save: the retry writes only what this sheet changed', JSON.stringify((await house()).kids) === JSON.stringify({ limit: 0, find: false, unrated: true }), JSON.stringify((await house()).kids));
+      await page.close();
+    }
+    { // I-071: on the kid-safe tablet in adult mode there is no Folders table: the block and its own Save stay
+      const { page } = await open('?sun=up&user=kiosk&adult=1&arr=1', { width: 1097, height: 617 });
+      const p = panel(page);
+      await p.locator('button.gear').click(); await p.locator('dash-modal .setsheet').waitFor(); await settled(page);
+      check('Settings (tablet, I-071): "What kids can do" with all three controls and its Save', await p.locator('dash-modal .setgrid .kidlimit').count() === 1 && await p.locator('dash-modal .setgrid input.kidfind').count() === 1
+        && await p.locator('dash-modal .setgrid input.kidunrated').count() === 1 && await p.locator('dash-modal .foldtab').count() === 0);
+      await p.locator('dash-modal select.kidlimit').selectOption('1');
+      await p.locator('dash-modal button.save-kids').click(); await settled(page);
+      check('Settings (tablet, I-071): save-kids still saves for this tablet login', /Saved for this tablet login/.test(await p.locator('dash-modal .setmsg').textContent()));
       await page.close();
     }
     { // v0.30 (I-042): Add is off while the app is down or the screen is offline, then back on its own

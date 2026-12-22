@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
 import { PALETTE } from '../src/discover.ts';
-import { addable, addedNote, nextColor } from '../src/people-list.ts';
+import { addable, addedNote, joinPins, nextColor, pinAct } from '../src/people-list.ts';
+import type { PinRow } from '../src/kids.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
 
 const person = (id: string, name: string, user?: string): HassEntity =>
@@ -40,9 +41,31 @@ test('addedNote: the YAML adults, a picked kid, a YAML list without them, a logi
   applyConfig({ adults: ['person.sam'], pinKids: ['person.sam', 'person.kai'] });
   assert.equal(addedNote(h, 'person.sam'), 'Grown-up: `adults` in the YAML settings names them.');
   assert.equal(addedNote(h, 'person.kai'), 'Picked for a kid PIN.');
-  assert.match(addedNote(h, 'person.ari'), /^Not a grown-up: `adults` in the YAML settings doesn’t name them\. “Give a kid PIN” is under PINs, after you save\.$/);
+  assert.match(addedNote(h, 'person.ari'), /^Not a grown-up: `adults` in the YAML settings doesn’t name them\. After you save, tap the key to give them a kid PIN\.$/);
   applyConfig({});
-  assert.equal(addedNote(h, 'person.sam'), 'Counts as a grown-up, because they have a Home Assistant login. To change that, save, then tap “Make this a kid PIN” under PINs.');
-  assert.equal(addedNote(h, 'person.kai'), 'No Home Assistant login, so no grown-up PIN. “Give a kid PIN” is under PINs, after you save.');
+  assert.equal(addedNote(h, 'person.sam'), 'Counts as a grown-up, because they have a Home Assistant login. To change that, save, then tap the key and pick Make kid PIN.');
+  assert.equal(addedNote(h, 'person.kai'), 'No Home Assistant login, so no grown-up PIN. After you save, tap the key to give them a kid PIN.');
   applyConfig(undefined);
+});
+
+const row = (key: string, kind: PinRow['kind'], pick = false): PinRow => ({ key, name: key, initial: 'X', color: '#000', kind, pick, why: '', onNow: true, login: false });
+
+test('pinAct: what the PIN button does, per kind of row', () => {
+  assert.equal(pinAct(row('a', 'yaml')), 'set');
+  assert.equal(pinAct(row('a', 'adult')), 'set', 'a grown-up who can’t get a kid PIN');
+  assert.equal(pinAct(row('a', 'adult', true)), 'choose', 'one tap never takes a grown-up’s role');
+  assert.equal(pinAct(row('a', 'kid')), 'set');
+  assert.equal(pinAct(row('a', 'none', true)), 'give');
+  assert.equal(pinAct(row('a', 'none')), 'none');
+});
+
+test('joinPins: rows follow the list being edited; someone added or hidden has none; the rest are extra', () => {
+  const rows = [row('person.robin', 'adult', true), row('name:kai', 'kid'), row('person.ari', 'yaml')];
+  const list = [{ name: 'Kai' }, { entity: 'person.robin' }, { entity: 'person.sam' }, { entity: 'person.tess' }];
+  const saved = new Set(['person.robin', 'name:kai', 'person.tess']); // sam was just added; tess is hidden, so has no row
+  const got = joinPins(list, rows, saved);
+  assert.deepEqual(got.mine.map((r) => r?.key), ['name:kai', 'person.robin', undefined, undefined], 'the list’s order');
+  assert.deepEqual(got.extra.map((r) => r.key), ['person.ari'], 'a grown-up who isn’t on the list');
+  const added = joinPins([{ entity: 'person.ari' }], [row('person.ari', 'yaml')], new Set());
+  assert.deepEqual([added.mine[0], added.extra.length], [undefined, 0], 'added and not saved: no row, and not extra either');
 });

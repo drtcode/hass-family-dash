@@ -13,19 +13,18 @@ export const settingsStyles = css`
   .setsheet .fld input[type='text'] { min-height: 48px; font-size: 16px; }
   .setsheet .chk, .setrow .chk { flex-direction: row; align-items: center; gap: 10px; min-height: 48px; color: var(--ink); font-weight: 500; }
   .setsheet input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
+  .setsheet .foldtab select { min-height: 48px; }
+  /* Folders: tighter cells, so Radarr's "The first (/data/movies)" reads in full and the table still fits the tablet's sheet */
+  .setsheet .foldtab:not(.qualtab) th, .setsheet .foldtab:not(.qualtab) td { padding-right: var(--s1); }
+  .setsheet .foldtab select.kidlimit, .setsheet .foldtab select.arrlimit { min-width: 138px; padding: 0 var(--s2); } /* "PG-13 · TV-14" whole */
+  .setsheet .foldtab .arrdefp { padding: 0 var(--s2); }
+  .setsheet .foldtab select.arrfold { padding: 0 var(--s1) 0 var(--s2); }
+  .setsheet .foldtab select.arrfold.radarr { min-width: 190px; }
   .setlist { display: flex; flex-direction: column; gap: 8px; }
   .setrow { display: flex; align-items: center; gap: 10px; }
   .updrow { flex-wrap: wrap; min-height: 56px; }
   .updrow .sbtn, .updrow hold-button { min-height: 56px; }
   .updrow .setmsg { flex: 1 1 auto; margin: 0; }
-  .pinrows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .pinrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--s3); padding: 10px 0; border-top: 1px solid var(--line); }
-  .pinrow .pwho { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; }
-  .pinrow .pwho b { font-size: 16px; font-weight: 600; }
-  .pinrow .pwho small { font-size: 13px; font-weight: 500; color: var(--muted); }
-  .pinrow .pacts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .pinrow .pacts .sbtn { min-height: var(--tap); }
-  .pinrow .pinmsg { flex: 1 0 100%; margin: 0; }
   .pinoff summary { min-height: var(--tap); display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; font-size: 14px; }
   .instline, .cmdwrap { display: flex; flex-direction: column; gap: 8px; }
   .instline .sub { margin: 4px 0 0; }
@@ -38,9 +37,18 @@ export const settingsStyles = css`
   .setrow .pname { flex: 1; font-weight: 600; }
   .addnote { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
   .personrow { flex-wrap: wrap; }
-  .personrow .pname { flex: 1 1 120px; }
+  .personrow .pname { flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .personrow .pname b { font-weight: 600; } /* the browser's bolder would make it 900 (D10) */
+  .pstate { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .personrow > .av { flex: none; margin: 0 var(--s2); }
+  .personrow .pbtns { display: flex; gap: var(--s2); }
+  .personrow .iconbtn, .personrow hold-button { width: var(--tap); height: var(--tap); flex: none; }
+  .personrow .pspace { width: var(--tap); flex: none; } /* where up and down would be, so this row's PIN button lines up */
   .personrow .premove, .addrow .paddbtn { min-height: var(--tap); }
-  .personrow .premove { margin-left: auto; }
+  .personrow .pinmsg, .pinchoice { flex: 1 0 100%; margin: 0; }
+  .pinchoice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+  .pinchoice p { flex: 1 0 100%; }
+  .pinchoice .sbtn { min-height: var(--tap); }
   .hidrow { min-height: 48px; }
   .hidtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .hidlbl { font-weight: 600; overflow-wrap: anywhere; }

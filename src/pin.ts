@@ -162,6 +162,14 @@ export function parseAdmin(x: unknown): PinAdmin {
 
 export interface SetupWindow { nonce?: string; until: number; person?: string }
 
+/** The window the tablet kept across a reload, read at `now` (its clock): never longer than one window, and never one person's read as everyone's. */
+export function parseWindow(x: unknown, now: number): SetupWindow {
+  const w = x as SetupWindow | null | undefined;
+  if (!w || typeof w.nonce !== 'string' || !ID.test(w.nonce)) return { until: 0 };
+  if (!Number.isFinite(w.until) || (w.person !== undefined && !isPersonKey(w.person))) return { nonce: w.nonce, until: 0 };
+  return { nonce: w.nonce, until: Math.min(w.until, now + SETUP_MS), ...(w.person === undefined ? {} : { person: w.person }) };
+}
+
 /** The tablet's own setup window after seeing `admin` at `now` (its clock). A nonce acts once. */
 export function setupWindow(admin: PinAdmin, local: SetupWindow, now: number): SetupWindow {
   const s = admin.setup;

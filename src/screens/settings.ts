@@ -1,26 +1,28 @@
 // The settings sheet: open, edit, save and reset the settings, the PIN, update, media and Sonarr/Radarr sections, as functions of the panel.
 import type { FamilyDashPanel } from '../panel';
-import { pinKids } from '../kids';
+import { pinKids, pinRows, type PinRow } from '../kids';
 import { adults } from '../model';
 import { html, nothing, type TemplateResult } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
 import { config, type DashConfig } from '../config';
 import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
-import { addable, addedNote, nextColor, PEOPLE_MAX } from '../people-list';
+import { addable, addedNote, joinPins, nextColor, PEOPLE_MAX } from '../people-list';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
   ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, personKeys, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode,
-  type KidsCfg, type ArtCfg, type ArtSource, effective, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
+  type KidsCfg, type ArtCfg, type ArtSource, effective, kidsToSave, splitTags, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
-  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
+  TAG_CMD, arrCanAdd, personKey, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
   type ArrApp,
 } from '../arr';
 import { choresAvailable, socketUp } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
-import { coded, settingsPins } from './settings-pins';
+import { coded, pinButtons, pinOff, pinState, pinUnder, settingsPins } from './settings-pins';
+import { closePersonSetup } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
 import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, icon, kidUser, restartHa } from './shared';
 
@@ -33,6 +35,7 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   host.setMsg = '';
   host.artCustom = false;
   host.setFind = '';
+  host.pinAsk = '';
   host.copied = null;
   host.openSheet({ kind: 'settings' }, e);
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
@@ -50,6 +53,23 @@ export function draftSettings(host: FamilyDashPanel) {
     names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
     kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS), pinKids: personKeys(config.pinKids),
   };
+  host.kidsFrom = { ...KIDS_DEFAULTS, ...config.kids };
+}
+
+/**
+ * The one Save of Movies & TV with the Folders table (I-071): `arr`, and `kids` only when a kid control changed in this sheet.
+ * A refused Save puts the draft's `kids` back as they were, so a later Save can't take another admin's values for this one's.
+ */
+export async function saveMedia(host: FamilyDashPanel) {
+  const d = host.setDraft;
+  if (!d) return;
+  const from = host.kidsFrom, before: KidsCfg = { ...KIDS_DEFAULTS, ...d.kids };
+  const kids = kidsToSave(from, before, { ...KIDS_DEFAULTS, ...config.kids });
+  if (kids) host.setDraft = { ...d, kids };
+  const ok = await saveSettings(host, kids ? ['arr', 'kids'] : ['arr']); // `arr` first: the message stays beside this Save
+  if (!kids || host.kidsFrom !== from) return; // nothing of `kids` was written, or the sheet was opened again meanwhile
+  if (ok) host.kidsFrom = kids;
+  else host.setDraft = { ...host.setDraft!, kids: kidsToSave(kids, { ...KIDS_DEFAULTS, ...host.setDraft!.kids }, before) ?? before }; // keeps a change made while it was saving
 }
 
 /** Saves one section: read the latest, replace the section, write the whole key (set_* replaces it). */
@@ -88,7 +108,10 @@ export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stor
 export async function resetSettings(host: FamilyDashPanel) {
   const h = host.hass!;
   const sys = host.settingsMode === 'house';
+  // The house reset clears the kid PINs too.
+  const closed = !sys || await closePersonSetup(host);
   host.setMsgAt = '';
+  if (!closed) { host.setMsg = 'Not reset: Home Assistant refused the change.'; return; }
   try {
     await h.callWS({ type: sys ? 'frontend/set_system_data' : 'frontend/set_user_data', key: SETTINGS_KEY, value: null });
     if (sys) host.houseLayer = {}; else host.tabletLayer = {};
@@ -210,7 +233,8 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
 }
 
 /** Movies & TV for kids (house or this tablet), then HD / 4K and library folders (admins). */
-export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored) => void, ro: boolean, mode: EditMode, save: (keys: Array<keyof Stored>) => TemplateResult | typeof nothing): TemplateResult | typeof nothing {
+export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored) => void, ro: boolean, mode: EditMode,
+  save: (keys: Array<keyof Stored>, run?: () => unknown) => TemplateResult | typeof nothing): TemplateResult | typeof nothing {
   const h = host.hass!;
   const setup = arrSetup(h);
   const apps = (['sonarr', 'radarr'] as ArrApp[]).filter((a) => setup[a] !== 'missing');
@@ -238,15 +262,24 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
     if (v === '') delete limits[person]; else limits[person] = Number(v);
     upd({ arr: { ...arr, limits } });
   };
-  /** Folders' second column (I-043): a PIN kid picks their own limit; everyone else is told which rule covers them. */
+  // The kids' three controls sit in Folders when that table shows (I-071), else in their own block: one source for both.
+  const folders = admin && addApps.length > 0;
+  const limitSelect = (label?: string) => html`<select class="kidlimit" aria-label=${label ?? nothing} ?disabled=${ro} @change=${(e: Event) => upd({ kids: { ...kids, limit: Number((e.target as HTMLSelectElement).value) } })}>
+      ${LIMITS.map((l, i) => html`<option value=${i} ?selected=${kids.limit === i}>${l}</option>`)}</select>`;
+  const kidChecks = html`<label class="fld chk"><input class="kidfind" type="checkbox" ?disabled=${ro} .checked=${kids.find} @change=${(e: Event) => upd({ kids: { ...kids, find: chk(e) } })}><span>Kids can find missing</span></label>
+      <label class="fld chk"><input class="kidunrated" type="checkbox" ?disabled=${ro} .checked=${kids.unrated} @change=${(e: Event) => upd({ kids: { ...kids, unrated: chk(e) } })}><span>Kids can add or preview unrated</span></label>`;
+  const kidTexts = (nobody: string) => html`${kidIds.size ? html`<p class="muted small kidnone">${nobody}</p>` : nothing}
+      <p class="muted small kidpin">Anything above the limit asks for a grown-up’s PIN. This is the dashboard’s rule; Home Assistant doesn’t enforce it.</p>`;
+  /** Folders' second column (I-043): Family holds the house limit, a PIN kid picks their own, everyone else is told which rule covers them. */
   const limitCell = (r: { key: string; name: string }) => {
+    if (!r.key) return limitSelect(`${r.name}: add or preview up to`);
     if (kidIds.has(r.key)) {
       const own = arr.limits?.[r.key];
       return html`<select class="arrlimit" data-person=${r.key} aria-label=${`${r.name}: add or preview up to`} ?disabled=${ro} @change=${(e: Event) => setLimit(r.key, (e.target as HTMLSelectElement).value)}>
           <option value="" ?selected=${own === undefined}>Same as the house (${LIMITS[kids.limit]})</option>
           ${LIMITS.map((l, i) => html`<option value=${i} ?selected=${own === i}>${l}</option>`)}</select>`;
     }
-    return html`<span class="limtext">${!r.key ? LIMITS[kids.limit] : grown.has(r.key) ? 'No limit' : 'House limit'}</span>`;
+    return html`<span class="limtext">${grown.has(r.key) ? 'No limit' : 'House limit'}</span>`;
   };
   const setTag = (app: ArrApp, id: number, v: string, mode?: TagMode) => {
     const tags = { ...arr[app].tags };
@@ -260,17 +293,14 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
       <p class="muted small">Adds a Preview button to a movie’s page. The tablet then asks YouTube for the trailer and sends it the trailer’s id and this dashboard’s address. Turn it off to stop that.</p>` : nothing;
   const TIERS: Array<[QualityTier, 'sd' | 'hd' | 'uhd', string]> = [['4k', 'uhd', '4K'], ['hd', 'hd', 'HD'], ['sd', 'sd', 'SD']];
   return html`${h.user?.is_admin ? nothing : html`<h3 class="sh">Movies &amp; TV</h3>`}
-      <h4 class="sub">What kids can do</h4>
+      ${folders ? nothing : html`<h4 class="sub">What kids can do</h4>
       <div class="setgrid">
-        <label class="fld"><span>Kids can add or preview up to</span><select class="kidlimit" ?disabled=${ro} @change=${(e: Event) => upd({ kids: { ...kids, limit: Number((e.target as HTMLSelectElement).value) } })}>
-          ${LIMITS.map((l, i) => html`<option value=${i} ?selected=${kids.limit === i}>${l}</option>`)}</select></label>
-        <label class="fld chk"><input class="kidfind" type="checkbox" ?disabled=${ro} .checked=${kids.find} @change=${(e: Event) => upd({ kids: { ...kids, find: chk(e) } })}><span>Kids can find missing</span></label>
-        <label class="fld chk"><input class="kidunrated" type="checkbox" ?disabled=${ro} .checked=${kids.unrated} @change=${(e: Event) => upd({ kids: { ...kids, unrated: chk(e) } })}><span>Kids can add or preview unrated</span></label>
+        <label class="fld"><span>Kids can add or preview up to</span>${limitSelect()}</label>
+        ${kidChecks}
       </div>
-      ${kidIds.size ? html`<p class="muted small kidnone">This applies when no kid is signed in.</p>` : nothing}
-      <p class="muted small">Anything above the limit asks for a grown-up’s PIN. This is the dashboard’s rule; Home Assistant doesn’t enforce it.</p>
-      ${save(['kids'])}
-      ${admin && addApps.length ? html`<h4 class="sub">Quality</h4>
+      ${kidTexts('This applies when no kid is signed in.')}
+      ${save(['kids'])}`}
+      ${folders ? html`<h4 class="sub">Quality</h4>
         <p class="muted small">What SD, HD and 4K mean in each app. ✓ Default: what new shows and movies get. If an app doesn’t offer this tier, it uses the nearest one.</p>
         <div class="tabwrap"><table class="foldtab qualtab">
           <thead><tr><th scope="col">Shown as</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr profile (TV)' : 'Radarr profile (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
@@ -313,25 +343,31 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
             : html`<button class="arrdefp" aria-pressed="false" aria-label=${`Make ${r.name} the default`} @click=${() => upd({ arr: { ...arr, person: r.key || undefined } })}>Make default</button>`}</td>
           </tr>`)}</tbody>
         </table></div>
-        ${host.whoList().some((r) => r.key && !kidIds.has(r.key) && !grown.has(r.key)) ? html`<p class="muted small limhint">To give a kid their own limit, give them a kid PIN first (Settings → PINs).</p>` : nothing}
+        <div class="setgrid">${kidChecks}</div>
+        ${host.whoList().some((r) => r.key && !kidIds.has(r.key) && !grown.has(r.key)) ? html`<p class="muted small limhint">To give a kid their own limit, give them a kid PIN first (Settings → People).</p>` : nothing}
+        ${kidTexts('Family’s limit applies when no kid is signed in.')}
         <h4 class="sub">Tags on Add</h4>
-        <p class="muted small">Name a tag to use it when adding (say “autostart” → “Auto Download”). Optional: a chip that starts off. Pre-selected: starts on. Always: no chip, always sent. Tags without a name stay hidden.</p>
+        <p class="muted small">Name a tag to use it when adding (say “autostart” → “Auto Download”). Optional: a chip that starts off. Pre-selected: starts on. Always: no chip, always sent. Tags without a name are under Hidden tags.</p>
         ${addApps.map((app) => {
         const tags = host.arrTags[app]?.filter((t) => !isDeleteTag(t)); // Delete's own tag can't be named, pre-selected or always
         const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+        // Which side a tag is on follows the saved names, so a row moves at Save and never under someone's typing.
+        const { shown, hidden } = splitTags(tags, config.arr?.[app]?.tags);
+        const tagRow = (t: { id: number; label: string }) => {
+          const c = arr[app].tags?.[String(t.id)];
+          return html`<div class="tagrow"><label class="fld"><span><code>${t.label}</code></span><input type="text" class=${`arrtag ${app}`} data-tag=${t.id} maxlength="30" placeholder="Hidden"
+              .value=${c?.name ?? ''} @change=${(e: Event) => setTag(app, t.id, (e.target as HTMLInputElement).value)}></label>
+              <div class=${`seg tagmode ${app}`} data-tag=${t.id} role="group" aria-label=${`${t.label}: on Add`}>${TAG_MODES.map((m) => html`<button class=${`m-${m}`} ?disabled=${!c}
+                aria-pressed=${(c?.mode ?? 'optional') === m && c ? 'true' : 'false'} @click=${() => c && setTag(app, t.id, c.name, m)}>${TAG_MODE_LABEL[m]}</button>`)}</div></div>`;
+        };
         return html`<div class="tagnames"><b>${name}</b>
             ${!tags ? html`<span class="muted small">${h.services?.rest_command?.[TAG_CMD[app]] ? 'Loading…' : 'Run the installer line again to use tags.'}</span>`
             : !tags.length ? html`<span class="muted small">No tags in ${name}.</span>`
-            : tags.map((t) => {
-              const c = arr[app].tags?.[String(t.id)];
-              return html`<div class="tagrow"><label class="fld"><span><code>${t.label}</code></span><input type="text" class=${`arrtag ${app}`} data-tag=${t.id} maxlength="30" placeholder="Hidden"
-                  .value=${c?.name ?? ''} @change=${(e: Event) => setTag(app, t.id, (e.target as HTMLInputElement).value)}></label>
-                  <div class=${`seg tagmode ${app}`} data-tag=${t.id} role="group" aria-label=${`${t.label}: on Add`}>${TAG_MODES.map((m) => html`<button class=${`m-${m}`} ?disabled=${!c}
-                    aria-pressed=${(c?.mode ?? 'optional') === m && c ? 'true' : 'false'} @click=${() => c && setTag(app, t.id, c.name, m)}>${TAG_MODE_LABEL[m]}</button>`)}</div></div>`;
-            })}
+            : html`${repeat(shown, (t) => t.id, tagRow)}
+              ${hidden.length ? html`<details class="pinoff tagmore"><summary>Hidden tags (${hidden.length})</summary><div class="setlist">${repeat(hidden, (t) => t.id, tagRow)}</div></details>` : nothing}`}
           </div>`;
       })}
-        ${previews}${save(['arr'])}` : previews === nothing ? nothing : html`${previews}${save(['arr'])}`}`;
+        ${previews}${save(['arr'], () => saveMedia(host))}` : previews === nothing ? nothing : html`${previews}${save(['arr'])}`}`;
 }
 
 export async function saveArrUrl(host: FamilyDashPanel, app: ArrApp, raw: string) {
@@ -382,8 +418,8 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
   const ro = mode !== 'house' && mode !== 'tablet';
   const upd = (patch: Stored) => { host.setDraft = { ...d, ...patch }; host.setMsg = ''; };
   const num = (e: Event) => Number((e.target as HTMLInputElement).value);
-  const save = (keys: Array<keyof Stored>, label = 'Save') => ro ? nothing
-    : html`<div class="setsave">${host.setMsg && host.setMsgAt === keys[0] ? said(host.setMsg) : nothing}<button class=${`sbtn save-${keys[0]}`} @click=${() => saveSettings(host, keys)}>${label}</button></div>`;
+  const save = (keys: Array<keyof Stored>, run: () => unknown = () => saveSettings(host, keys)) => ro ? nothing
+    : html`<div class="setsave">${host.setMsg && host.setMsgAt === keys[0] ? said(host.setMsg) : nothing}<button class=${`sbtn save-${keys[0]}`} @click=${run}>Save</button></div>`;
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const hourSel = (v: number, set: (n: number) => void) => html`<select ?disabled=${ro} @change=${(e: Event) => set(num(e))}>
       ${hours.map((n) => html`<option value=${n} ?selected=${n === v}>${String(n).padStart(2, '0')}:00</option>`)}</select>`;
@@ -412,7 +448,8 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
 
   // People: order, colour, and adding someone (who is an adult stays in the YAML).
   const ppl = d.people ?? [];
-  const savedPeople = new Set((config.people ?? house(h).peopleAll).map((p) => p.entity));
+  const saved = config.people ?? house(h).peopleAll;
+  const savedPeople = new Set(saved.map((p) => p.entity));
   const canAdd = mode === 'house' ? addable(h, ppl) : [];
   const personName = (p: { name?: string; entity?: string }) => p.name ?? h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity;
   const move = (i: number, by: number) => {
@@ -421,6 +458,9 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
     list.splice(Math.max(0, Math.min(list.length, i + by)), 0, x);
     upd({ people: list });
   };
+  // PINs are the admin's, on the house settings only (I-073): a state and buttons per person, and rows for grown-ups not on the list.
+  const pins = mode === 'house' ? joinPins(ppl, pinRows(h), new Set(saved.map((p) => personKey({ entity: p.entity, name: p.name ?? '' })))) : undefined;
+  const state = (r: PinRow | undefined, more = '') => (r ? html`<small class="pstate">${pinState(r)}${more}</small>` : nothing);
 
   return html`<div class="setsheet ${ro ? 'ro' : ''}">
       ${note ? html`<p class="pinhint">${note}</p>` : nothing}
@@ -488,27 +528,43 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       ${settingsMedia(host, d, upd, ro, mode, save)}
 
       <h3 class="sh">People</h3>
+      ${pins && pinOff(host) ? html`<p class="muted small pinsoff" role="status">Offline. PIN changes need Home Assistant.</p>` : nothing}
       <div class="setlist">
         ${ppl.map((p, i) => {
         const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity);
-        return html`<div class="setrow personrow">
-          <input type="color" aria-label=${`Colour of ${p.name ?? p.entity}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
-          <span class="pname">${personName(p)}${added ? html`<small class="addnote">${coded(addedNote(h, p.entity!))}</small>` : nothing}</span>
+        const pin = pins?.mine[i];
+        const name = personName(p);
+        return html`<div class="setrow personrow" data-person=${personKey({ entity: p.entity, name: p.name ?? '' })}>
+          <input type="color" aria-label=${`Colour of ${name}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
+          <span class="pname"><b>${name}</b>${state(pin)}${added ? html`<small class="addnote">${coded(addedNote(h, p.entity!))}</small>` : nothing}</span>
           ${p.entity && isHidden(h, p.entity) ? html`<span class="calhid">Hidden</span>` : nothing}
-          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
-          <button class="iconbtn" aria-label=${`Move ${p.name ?? p.entity} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
-          ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${personName(p)}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
+          <span class="pbtns">
+            ${pin ? pinButtons(host, pin) : nothing}
+            ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${name}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
+            <button class="iconbtn" aria-label=${`Move ${name} up`} title=${`Move ${name} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
+            <button class="iconbtn" aria-label=${`Move ${name} down`} title=${`Move ${name} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
+          </span>
+          ${pin ? pinUnder(host, pin) : nothing}
         </div>`;
       })}
+        ${pins?.extra.map((r) => html`<div class="setrow personrow" data-person=${r.key}>
+          ${whoAv(host, r)}
+          <span class="pname"><b>${r.name}</b>${state(r, ' · not on this list')}</span>
+          <span class="pbtns">${pinButtons(host, r)}<span class="pspace"></span><span class="pspace"></span></span>
+          ${pinUnder(host, r)}
+        </div>`)}
       </div>
       ${canAdd.length ? html`<details class="pinoff padd"><summary>Add a person (${canAdd.length})</summary>
+          <p class="muted small">Kids need to be on the list to get a PIN.</p>
           <div class="setlist">
             ${canAdd.map((c) => html`<div class="setrow addrow"><span class="pname">${c.name}</span>
               <button class="sbtn paddbtn" aria-label=${`Add: ${c.name}`} ?disabled=${ppl.length >= PEOPLE_MAX} @click=${() => upd({ people: [...ppl, { entity: c.entity, color: nextColor(ppl.map((p) => p.color)) }] })}>Add</button></div>`)}
           </div></details>` : nothing}
       ${mode === 'tablet' ? html`<p class="muted small paddtab">To add someone, an admin does it from their phone.</p>` : nothing}
       <p class="muted small">Who can unlock adult mode, and who is kid-safe, stay in the YAML.</p>
+      ${mode === 'house' ? html`<p class="muted small pinsaves">PIN changes save at once. Order, colours and new people wait for Save.</p>` : nothing}
       ${save(['people'])}
+      ${mode === 'house' ? settingsPins(host) : nothing}
 
       <h3 class="sh">Names and hiding</h3>
       <h4 class="sub hidhead">Hidden now (${hiddenNow.length})</h4>
@@ -542,7 +598,6 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       </div>
       ${save(['fridgeDoorMinutes', 'cooktopAlertMinutes'])}
 
-      ${mode === 'house' ? settingsPins(host) : nothing}
       ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small">Clears everything saved here; the YAML settings apply again.</p>
         <hold-button label="Hold to reset" duration="2000" @confirm=${() => resetSettings(host)}></hold-button>`
     : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" @click=${() => resetSettings(host)}>Use house settings</button></div>` : nothing}

@@ -418,8 +418,10 @@ export function chipOf(s: ShowVM, searching: boolean): { kind: ChipKind; label: 
 
 // ---------- the queue ----------
 
+/** What one download is doing. Only `downloading` and `adding` move (see queueActive). */
+export type QueueState = 'adding' | 'paused' | 'stuck' | 'failed' | 'offline' | 'waiting' | 'downloading';
 export interface QueueVM {
-  key: string; title: string; what: string; pct: number; left: string; waiting: boolean;
+  key: string; title: string; what: string; pct: number; left: string; state: QueueState;
   /** The row's app, the app's queue id (for Replace), whether the download is done and being imported, and the client's id for it. */
   kind: ArrTab; id: number; importing: boolean; downloadId: string;
   /** The show's or movie's id (0 when the app didn't say). */
@@ -434,22 +436,43 @@ export function timeLeft(s: string | undefined): string {
   return mins < 60 ? `${Math.max(1, mins)} min` : `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`;
 }
 
+/** The app's status, in any letter case, to what the row says. A status that isn't listed counts as downloading. */
+const QUEUE_STATUS: Record<string, QueueState> = {
+  paused: 'paused', stopped: 'paused', warning: 'stuck', failed: 'failed', downloadclientunavailable: 'offline', queued: 'waiting', delay: 'waiting',
+};
+/** A download that is done and being imported is `adding`, whatever its status says. */
+export function queueState(q: QueueItem): QueueState {
+  if (/import/i.test(q.trackedDownloadState ?? '') || !!(q.size && q.sizeleft === 0)) return 'adding';
+  return QUEUE_STATUS[(q.status ?? '').toLowerCase()] ?? 'downloading';
+}
+export const queueActive = (state: QueueState) => state === 'downloading' || state === 'adding';
+const QUEUE_WORDS = { adding: 'Adding…', paused: 'Paused', stuck: 'Stuck', failed: 'Failed', offline: 'Offline', waiting: 'Waiting' };
+
+/** The Downloading card's count: "3 active · 1 paused · 1 waiting". A count of 0 is left out. */
+export function queueSummary(list: QueueVM[]): string {
+  const parts: Array<[number, string]> = [
+    [list.filter((x) => queueActive(x.state)).length, 'active'],
+    ...(['paused', 'waiting', 'stuck', 'failed', 'offline'] as const).map((s): [number, string] => [list.filter((x) => x.state === s).length, s]),
+  ];
+  return parts.filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ');
+}
+
 export function queueVMs(tv: QueueItem[], mv: QueueItem[]): QueueVM[] {
   const one = (q: QueueItem, kind: ArrTab): QueueVM => {
     const pct = q.size ? Math.max(0, Math.min(100, Math.round((1 - (q.sizeleft ?? q.size) / q.size) * 100))) : 0;
-    const importing = /import/i.test(q.trackedDownloadState ?? '') || !!(q.size && q.sizeleft === 0);
-    const waiting = !importing && /queued|delay|paused|warning/i.test(q.status ?? '');
+    const state = queueState(q);
+    const importing = state === 'adding';
     const e = q.episode;
     return {
       key: `${kind}${q.id}`,
       title: (kind === 'tv' ? q.series?.title : q.movie?.title) ?? q.title ?? '',
       what: kind === 'mv' ? 'Movie' : e ? `S${e.seasonNumber} E${e.episodeNumber}${e.title ? ` · ${e.title}` : ''}` : '',
-      pct: importing ? 100 : pct, waiting, left: importing ? 'Adding…' : waiting ? 'Waiting' : timeLeft(q.timeleft) || 'Starting',
+      pct: importing ? 100 : pct, state, left: state === 'downloading' ? timeLeft(q.timeleft) || 'Starting' : QUEUE_WORDS[state],
       kind, id: q.id, importing, downloadId: typeof q.downloadId === 'string' ? q.downloadId : '', item: (kind === 'tv' ? q.seriesId : q.movieId) ?? 0,
     };
   };
   return [...tv.map((q) => one(q, 'tv')), ...mv.map((q) => one(q, 'mv'))]
-    .sort((a, b) => Number(a.waiting) - Number(b.waiting) || b.pct - a.pct);
+    .sort((a, b) => Number(queueActive(b.state)) - Number(queueActive(a.state)) || b.pct - a.pct);
 }
 
 /** Replace's data: the queue id, a whole number above 0; else null (nothing is sent). */

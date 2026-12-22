@@ -96,8 +96,8 @@ export function availableUpdate(host: FamilyDashPanel): string | null {
 
 /** This tab's memory across a reload: the message to show once, and the restart it asked for. */
 const MSG_KEY = 'family-dash-files-msg', TRIED_KEY = 'family-dash-restart-tried';
-const recall = (k: string): string => { try { return sessionStorage.getItem(k) ?? ''; } catch { return ''; /* private mode */ } };
-const remember = (k: string, v: string) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch { /* private mode: only this page knows */ } };
+export const recall = (k: string): string => { try { return sessionStorage.getItem(k) ?? ''; } catch { return ''; /* private mode */ } };
+export const remember = (k: string, v: string) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch { /* private mode: only this page knows */ } };
 
 /** The message the last reload carried: read once, then gone. */
 export function takeFilesMsg(): string {

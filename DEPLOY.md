@@ -185,17 +185,18 @@ restart to load it. An older updater needs the installer line once.
 
 **Adding shows and movies (v0.19.0+).** A package from before them lacks the calls (search, add, quality,
 library folders): run the installer line once; Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
-- **What kids can do:** *Kids can add or preview up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
-  *Kids can find missing* (on) and *Kids can add or preview unrated* (off). Anything above asks for a grown-up's PIN.
-  The limit here applies when no PIN kid is signed in.
 - **Quality** (admins, SD v0.20+): a table of **4K · HD · SD** × Sonarr profile · Radarr profile. HD unset = the first
   profile (so HD is always offered); SD and 4K unset = *Not offered*. **Make default / ✓ Default** picks what new ones get;
   an app that doesn't offer that tier uses the nearest (HD, then SD, then 4K).
 - **Folders** (admins): a folder per app for **Family** (the shared folder) and for each person, picked from the app's own root folders,
   plus the default (✓ Default: who is preselected on Add; a signed-in kid's Add starts on the kid). A person without one uses Family's; unset, the app's first root folder.
-  The column **Add or preview up to** gives each PIN kid their own limit (**Same as the house** leaves them on the house's);
-  give a kid a PIN first (Settings → PINs).
-- **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags stay hidden. Each named tag is
+  The kids' rules are here too. In the column **Add or preview up to**, the **Family** row is the house limit (Nothing · G/TV-Y, TV-G ·
+  PG/TV-PG (default) · PG-13/TV-14 · Anything), which applies when no PIN kid is signed in; each PIN kid can have their own
+  (**Same as the house** leaves them on the house's); give a kid a PIN first (Settings → People). Under the table: *Kids can find
+  missing* (on) and *Kids can add or preview unrated* (off). Anything above the limit asks for a grown-up's PIN. The **Save** at
+  the end of Movies & TV saves all of it. On the kid-safe tablet the same three settings are under **What kids can do**.
+- **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags
+  sit under **Hidden tags**, closed, and move up after **Save**. Each named tag is
   **Optional** (a chip, starts off), **Pre-selected** (a chip, starts on) or **Always** (no chip, always sent) (v0.20+). These apply
   to kids' adds too; kids can untick a pre-selected tag. A tag Sonarr/Radarr no longer has is never sent.
 - The SD | HD | 4K switch (in Add and on a show) lists only the tiers mapped for that app (one tier: just its label). On a show
@@ -465,15 +466,15 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
    motion, or report the tablet's battery to HA.
 
 **PINs.** PIN only: there is no grown-up hold.
-- **Setting PINs:** an admin signs in anywhere (their phone) → ⚙ Settings → **PINs**. Each person has a row. **Set now**
-  opens PIN setup on the tablet for that one person for 10 minutes; they tap their name on Now and choose a 4-digit PIN.
-  **Allow PIN setup on the tablet for 10 min** opens it for everyone: the tablet shows "PIN setup open · 9:41 left" and
+- **Setting PINs:** an admin signs in anywhere (their phone) → ⚙ Settings → **People**. Each person has a row. **Set PIN**
+  (the key button; for a grown-up who could be a PIN kid, the key and then **Set PIN**) opens PIN setup on the tablet for that one person for 10 minutes; they tap their name on Now and choose a 4-digit PIN.
+  Under **PINs**, at the end of the section, **Allow PIN setup on the tablet for 10 min** opens it for everyone: the tablet shows "PIN setup open · 9:41 left" and
   each person taps **PIN**, picks their name and sets one. While it is open for everyone, whoever is at the tablet can set
-  the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends either early. Closing, or **Set now** for
+  the PIN of a grown-up who has none, so use **Set PIN** for kids. **Close PIN setup now** ends either early. Closing, or **Set PIN** for
   someone else, also stops a pad that is already asking for a new PIN. The tablet
-  times the 10 minutes on its own clock, so a phone and tablet whose clocks differ a little still work; a request more than
+  times the 10 minutes on its own clock, so a phone and tablet whose clocks differ a little still work, and a reload of the page keeps the time left; a request more than
   15 minutes old is ignored. A tablet still on an older version opens setup for everyone until it reloads.
-- **Kid PINs:** **Give a kid PIN** (or **Make this a kid PIN**) on a person's row, then they choose a PIN. No HA login is
+- **Kid PINs:** the key button on a person's row (for a grown-up with a login: the key, then **Make kid PIN**), then they choose a PIN. **Remove PIN** (a hold) ends it, and closes PIN setup that is open for that person. **Hold to reset** (Settings → Reset) closes a setup open for one person too. They must be on the People list. No HA login is
   needed. It unlocks that kid's **Add or preview up to** limit and ticking their own chores and the ones for anyone done, and lets them change their own PIN
   (**Change PIN** in the amber bar: the current PIN, then the new one twice, with no setup window); nothing else.
 - **Who has a PIN:** on the tablet, enter a grown-up's PIN, then **PINs**. The admin's phone can't read it.

@@ -28,7 +28,7 @@ import { anyPause, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, typ
 import { adults, alerts, eventShown, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
 import { normalizeStyle } from './art-styles';
-import { type ArtSource, editMode, effective, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
+import { type ArtSource, editMode, effective, KIDS_DEFAULTS, SETTINGS_KEY, validate, type EditMode, type KidsCfg, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import {
   type ArrHealth, personKey, type Tag, type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
@@ -39,7 +39,7 @@ import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
 import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser, reloadFresh, takeFilesMsg, watchFiles } from './screens/shared';
 import type { FilesState, StatusAnswer } from './updater';
-import { loadPins, onPinAdmin, padKids, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
+import { loadPins, onPinAdmin, padKids, recallSetup, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
 import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
@@ -128,8 +128,12 @@ export class FamilyDashPanel extends LitElement {
   /** False when this Home Assistant has no system data store (older versions): YAML only. */
   @state() sysOk = true;
   @state() setDraft: Stored | null = null;
+  /** The `kids` the draft started with: a Save writes only what this sheet changed (I-071). */
+  kidsFrom: KidsCfg = KIDS_DEFAULTS;
   @state() setMsg = '';
   @state() setFind = '';
+  /** Settings → People: the person key whose "Set PIN or Make kid PIN" line is open ('' none). */
+  @state() pinAsk = '';
   /** Settings → Updates: what the last Copy said, under which box. */
   @state() copied: { at: string; cmd: string; msg: string } | null = null;
   /** The painting on screen in art mode (kept per screen, so a reload keeps it). */
@@ -166,7 +170,7 @@ export class FamilyDashPanel extends LitElement {
   private slideSent: Record<string, number> = {};
   /** Admin PIN controls (system data) and this tablet's own setup window. */
   @state() pinAdmin: PinAdmin = {};
-  @state() setupWin: SetupWindow = { until: 0 };
+  @state() setupWin: SetupWindow = recallSetup();
   /** Per light, during a slide: the level it started from and whether anything was sent yet. */
   private slideFrom: Record<string, { start: number; sent: boolean }> = {};
   private swallowClick = false;

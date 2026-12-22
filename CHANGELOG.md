@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.37.0
+- **Downloads say what they're doing:** a download that isn't moving says **Paused**, **Stuck**, **Failed**, **Offline** or **Waiting**, and the card counts each. It no longer calls them all "Waiting".
+- **Changed:** **N marked for delete** sits below **Find all missing**.
+- **Changed:** on an admin login, **What kids can do** is now part of **Folders**: the **Family** row holds the limit, with the two checkboxes under the table. One **Save** at the end of Movies & TV saves them all.
+- **Changed:** tags nobody has named are closed under **Hidden tags** in **Tags on Add**.
+- **Fixed:** removing a kid PIN, or **Hold to reset** in Settings, also closes PIN setup that is open for one person.
+- **Fixed:** reloading the tablet no longer gives PIN setup another 10 minutes.
+- **Changed:** **PINs** is now part of **People**: each person's row says what they are and has a key button. A grown-up's key asks **Set PIN** or **Make kid PIN**, and **Remove PIN** on a kid's row is a hold.
+- **No need to run `--arr` again.**
+
 ## v0.36.1
 - **Reload a screen:** tap the version number, bottom right. It fetches the dashboard again, past the browser's cache.
 - **Changed:** a screen running an old cached `loader.js` now says so, instead of asking you to run the installer.

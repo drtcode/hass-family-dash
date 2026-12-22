@@ -38,7 +38,7 @@ export class HoldButton extends LitElement {
     button:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
     .fill { position: absolute; inset: 0; background: var(--lamp); opacity: .45; transform-origin: left; }
     .t { position: relative; white-space: nowrap; }
-    :host([icon]) button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+    :host([icon]) button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 500; color: var(--hold-fg, var(--muted)); }
     :host([icon]) .fill { transform-origin: bottom; }
     svg { position: relative; width: 24px; height: 24px; fill: currentColor; }
     @media (prefers-reduced-motion: reduce) { button { transition: none; } }

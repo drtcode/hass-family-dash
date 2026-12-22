@@ -77,6 +77,20 @@ export default async function () {
       check('TV & Movies: no calls while the screen sleeps', await p.locator('.night, .artmode').count() === 1 && (await arrCalls(page)).length === n0, `${n0} → ${(await arrCalls(page)).length}`);
       await page.close();
     }
+    { // &arrqueue=states (v0.37): each download says what it is doing
+      const { page } = await media('?sun=up&arr=1&arrqueue=states');
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+      let count = '';
+      check('TV & Movies (queue states): the card counts each state', await until(async () => { count = (await p.locator('.dlq .hd .num').textContent()).trim(); return count === '4 active · 1 paused · 1 waiting · 1 stuck · 1 failed · 1 offline'; }), count);
+      const rows = await p.locator('.dlq .qrow').evaluateAll((els) => els.map((e) => ({ title: e.querySelector('b').textContent, says: e.querySelector('.qbar small').textContent.trim(), muted: e.querySelector('.prog i').classList.contains('done') })));
+      const says = Object.fromEntries(rows.map((r) => [r.title, r.says]));
+      check('TV & Movies (queue states): Paused, Stuck, Failed, Offline and Waiting', says['Lantern Lane'] === 'Paused' && says['Copper Kettle Club'] === 'Stuck' && says['The Tin Whistle'] === 'Failed'
+        && says['Moss and Button'] === 'Offline' && says['The Quiet Valley'] === 'Waiting', JSON.stringify(says));
+      check('TV & Movies (queue states): a row that isn’t moving has a muted bar, a moving one the lamp', rows.every((r) => r.muted === ['Paused', 'Stuck', 'Failed', 'Offline', 'Waiting'].includes(r.says)), JSON.stringify(rows));
+      check('TV & Movies (queue states): the long count stays inside the card', await p.locator('.dlq').evaluate((c) => c.scrollWidth <= c.clientWidth + 1));
+      await page.close();
+    }
     { // Settings → Movies & TV (admins): addresses, Test, no key field
       const settings = async (qs) => { const o = await open(qs); await panel(o.page).locator('button.gear').click(); await settled(o.page); return o; };
       {

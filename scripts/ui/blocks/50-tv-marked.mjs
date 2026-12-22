@@ -32,8 +32,8 @@ export default async function () {
     check('Marked: no button without a tagged title', await marked(none).count() === 0);
     await none.close();
     const page = await lib('?sun=up&arr=1&arrdel=1');
-    check('Marked: the button says "2 marked for delete" (both apps together), first in the side column', await until(async () => (await marked(page).textContent())?.trim() === '2 marked for delete')
-      && await page.evaluate(() => window.dash.el.shadowRoot.querySelector('.libside').firstElementChild.classList.contains('markedbtn')));
+    check('Marked: the button says "2 marked for delete" (both apps together), last in the side column, under Find all missing', await until(async () => (await marked(page).textContent())?.trim() === '2 marked for delete')
+      && await page.evaluate(() => { const b = window.dash.el.shadowRoot.querySelector('.libside').lastElementChild; return b.classList.contains('markedbtn') && b.previousElementSibling.classList.contains('missbox'); }));
     await openList(page);
     check('Marked: the sheet lists Backyard Rangers under TV shows and Clockwork Fox under Movies', (await section(page, 'TV shows').locator('.frow b').allTextContents()).join('|') === 'Backyard Rangers'
       && (await section(page, 'Movies').locator('.frow b').allTextContents()).join('|') === 'Clockwork Fox');
@@ -205,26 +205,25 @@ export default async function () {
     }
   }
 
-  { // 10. a full Downloading card: the button stays on screen, and Find all missing is reached by scrolling the column
+  { // 10. a full Downloading card: Find all missing and the button under it are reached by scrolling the column
     const page = await lib('?sun=up&arr=big&arrdel=1');
     await page.evaluate(async () => {
       for (let i = 0; i < 8; i++) window.__ARR__.queue.sonarr.push({ id: 60 + i, seriesId: 13 + i, status: 'downloading', size: 1000, sizeleft: 500, series: { title: `Extra show ${i}` }, episode: { seasonNumber: 1, episodeNumber: i + 1, title: 'Episode' }, downloadId: `x${i}` });
       await window.dash.el.loadArr(false);
     });
     await settled(page);
-    const b = await marked(page).boundingBox();
-    check('Marked (1097 × 617, a full queue): the button is wholly on screen before any scroll', await page.evaluate(() => scrollY) === 0 && b.y >= 0 && b.y + b.height <= 617, JSON.stringify(b));
     const reach = () => page.evaluate(() => {
       const side = window.dash.el.shadowRoot.querySelector('.libside');
       side.scrollTop = side.scrollHeight;
-      const s = side.getBoundingClientRect(), f = side.querySelector('.findall').getBoundingClientRect();
-      return { scrolls: side.scrollHeight > side.clientHeight, inColumn: f.top >= s.top - 1 && f.bottom <= s.bottom + 1, onScreen: f.bottom <= innerHeight + 1, s: [s.top, s.bottom], f: [f.top, f.bottom] };
+      const s = side.getBoundingClientRect();
+      const at = ['.findall', '.markedbtn'].map((sel) => { const r = side.querySelector(sel).getBoundingClientRect(); return { inColumn: r.top >= s.top - 1 && r.bottom <= s.bottom + 1, onScreen: r.top >= -1 && r.bottom <= innerHeight + 1, at: [r.top, r.bottom] }; });
+      return { scrolls: side.scrollHeight > side.clientHeight, inColumn: at.every((x) => x.inColumn), onScreen: at.every((x) => x.onScreen), s: [s.top, s.bottom], at: at.map((x) => x.at) };
     });
     const top = await reach();
-    check('Marked (1097 × 617, a full queue): the column scrolls by itself to Find all missing', top.scrolls && top.inColumn, JSON.stringify(top));
+    check('Marked (1097 × 617, a full queue): the column scrolls by itself to Find all missing and the button under it', top.scrolls && top.inColumn, JSON.stringify(top));
     await page.evaluate(() => scrollTo(0, 400)); await settled(page);
     const stuck = await reach();
-    check('Marked (1097 × 617, a full queue): with the column stuck at the top, Find all missing is on screen', stuck.inColumn && stuck.onScreen, JSON.stringify(stuck));
+    check('Marked (1097 × 617, a full queue): with the column stuck at the top, both are on screen', stuck.inColumn && stuck.onScreen, JSON.stringify(stuck));
     await page.close();
   }
 }

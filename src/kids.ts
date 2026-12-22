@@ -5,7 +5,7 @@
 
 import type { Hass } from './types.ts';
 import { config } from './config.ts';
-import { house, isHidden } from './discover.ts';
+import { house } from './discover.ts';
 import { adults, people, type AdultVM } from './model.ts';
 import { addNeedsPin, personKey, type Kids, type Quality } from './arr.ts';
 import { previewNeedsPin } from './preview.ts';
@@ -59,7 +59,7 @@ export function pinWhy(h: Hass, entity: string | undefined, name: string): strin
   return 'Not in `adults` in the YAML settings.';
 }
 
-/** One person in Settings → PINs (I-058). 'yaml': a grown-up because the YAML `adults` names them; 'adult': by the default list. */
+/** What one person's PIN row holds, for Settings → People (I-058, I-073). 'yaml': a grown-up because the YAML `adults` names them; 'adult': by the default list. */
 export interface PinRow {
   key: string; name: string; initial: string; color: string; picture?: string;
   kind: 'adult' | 'yaml' | 'kid' | 'none';
@@ -94,15 +94,6 @@ export function pinRows(h: Hass): PinRow[] {
     rows.push({ key: a.id, name: a.name, initial: a.initial, color: a.color, kind: config.adults ? 'yaml' : 'adult', why: '', pick: false, onNow: false, login: login(a.id) });
   }
   return rows;
-}
-
-/** People in Home Assistant with a login who are not on Now's list (so they have no row, and no PIN). Never the kid-safe login's own, nor someone hidden (Settings → Hidden now lists them). */
-export function offDashboard(h: Hass): string[] {
-  const listed = new Set([...people(h).map(personKey), ...adults(h).map((a) => a.id)]);
-  return Object.values(h.states).flatMap((e) => {
-    const name = String(e.attributes.friendly_name ?? e.entity_id.slice(7));
-    return e.entity_id.startsWith('person.') && e.attributes.user_id && !listed.has(e.entity_id) && !isHidden(h, e.entity_id) && !isKidSafePerson(h, e.entity_id, name) ? [name] : [];
-  });
 }
 
 /**
