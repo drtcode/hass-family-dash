@@ -16,7 +16,7 @@ export type Sheet =
   // House chores (v0.31.0): a place with no controls, the edit form, the snooze prompt and Manage chores. `back` is the sheet to return to when this one closes.
   | { kind: 'place'; key: string } | { kind: 'chore'; id?: string; place?: string; back?: Sheet } | { kind: 'snooze'; occ: string; back?: Sheet } | { kind: 'chores' }
   | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
-  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' } | { kind: 'show'; tab: ArrTab; id: number } | { kind: 'arradd'; tab: ArrTab };
+  | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' } | { kind: 'show'; tab: ArrTab; id: number } | { kind: 'arradd'; tab: ArrTab } | { kind: 'marked' };
 
 /** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
 export interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }

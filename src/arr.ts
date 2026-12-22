@@ -44,6 +44,9 @@ export const ARR = {
   sMarkDelete: 'family_dash_sonarr_mark_delete',
   mMakeDelTag: 'family_dash_radarr_make_delete_tag',
   mMarkDelete: 'family_dash_radarr_mark_delete',
+  // v0.32: Undo Delete (re-run `install.sh --arr`): take the "delete" tag off one show or movie
+  sUndoDelete: 'family_dash_sonarr_undo_delete',
+  mUndoDelete: 'family_dash_radarr_undo_delete',
   // v0.30: Replace (re-run `install.sh --arr`): drop one download from the client, blocklist that copy and search for another
   sReplace: 'family_dash_sonarr_replace',
   mReplace: 'family_dash_radarr_replace',
@@ -57,6 +60,9 @@ export const DEL_CMDS: Record<ArrApp, { make: ArrCmd; mark: ArrCmd }> = {
   sonarr: { make: ARR.sMakeDelTag, mark: ARR.sMarkDelete },
   radarr: { make: ARR.mMakeDelTag, mark: ARR.mMarkDelete },
 };
+
+/** Per app: the one call behind Undo. Not part of DEL_CMDS, or Delete would vanish with a package from before v0.32. */
+export const UNDO_CMD: Record<ArrApp, ArrCmd> = { sonarr: ARR.sUndoDelete, radarr: ARR.mUndoDelete };
 
 /** Per app: the one call behind Replace on a Downloading row. It removes that download from the download client and blocklists the copy; nothing in the library is deleted. */
 export const REPLACE_CMD: Record<ArrApp, ArrCmd> = { sonarr: ARR.sReplace, radarr: ARR.mReplace };
@@ -177,7 +183,7 @@ interface Img { coverType?: string; remoteUrl?: string }
 export interface Series {
   id: number; title: string; sortTitle?: string; year?: number; status?: string; network?: string; monitored?: boolean; nextAiring?: string;
   previousAiring?: string; qualityProfileId?: number; images?: Img[]; statistics?: { seasonCount?: number; episodeCount?: number; episodeFileCount?: number; totalEpisodeCount?: number };
-  seasons?: Array<{ seasonNumber: number; monitored?: boolean; statistics?: { previousAiring?: string; episodeFileCount?: number; totalEpisodeCount?: number } }>; rootFolderPath?: string; path?: string; tags?: number[];
+  seasons?: Array<{ seasonNumber: number; monitored?: boolean; statistics?: { previousAiring?: string; nextAiring?: string; episodeCount?: number; episodeFileCount?: number; totalEpisodeCount?: number } }>; rootFolderPath?: string; path?: string; tags?: number[];
 }
 export interface Episode { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title?: string; airDateUtc?: string; hasFile?: boolean; monitored?: boolean }
 export interface Missing { id: number; seriesId: number; seasonNumber?: number; episodeNumber?: number; title?: string; airDateUtc?: string }
@@ -217,6 +223,8 @@ export interface ShowVM {
   unwatched: boolean;
   /** Sonarr's series flag or Radarr's movie flag (a reply without one counts as watched). The Watching filter reads this, never `unwatched`. */
   monitored: boolean;
+  /** Not watched, and something that is out has no file (v0.32): Missing only with Watching off lists these. */
+  gap: boolean;
   /** A–Z: the sort key (sortKey(title)); search: the folded title and the app's own sortTitle. */
   key: string; fold: string; alt: string;
 }
@@ -290,6 +298,22 @@ export function notWatchedGap(s: Series): boolean {
   });
 }
 
+/**
+ * True when an unwatched show has something out without its file (v0.32). Per regular season with counts: fewer files than
+ * episodes, and either fewer files than the season's `episodeCount` or no `nextAiring`, so a season that has not started is not a
+ * gap. Sonarr leaves episodes that aren't monitored out of `previousAiring` and `nextAiring`, so `previousAiring` can't say
+ * whether an old season aired. Without season counts it falls back to notWatchedGap's answer.
+ */
+export function unwatchedGap(s: Series): boolean {
+  const withStats = (s.seasons ?? []).filter((x) => x.seasonNumber >= 1 && x.statistics);
+  if (!withStats.length) return notWatchedGap(s);
+  return withStats.some((x) => {
+    const t = x.statistics!;
+    const files = t.episodeFileCount ?? 0;
+    return files < (t.totalEpisodeCount ?? 0) && (files < (t.episodeCount ?? 0) || !t.nextAiring);
+  });
+}
+
 export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem[], tz: string): ShowVM[] {
   const miss = new Map<number, number>();
   for (const m of missing) miss.set(m.seriesId, (miss.get(m.seriesId) ?? 0) + 1);
@@ -298,9 +322,10 @@ export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem
     const seasons = s.statistics?.seasonCount ?? 0;
     const ended = s.status === 'ended';
     const sub = [seasons ? `Season ${seasons}` : '', ended ? 'ended' : s.nextAiring ? shortDay(s.nextAiring, tz) : s.network ?? ''].filter(Boolean).join(' · ');
+    const gap = s.monitored === false && s.status !== 'upcoming' && unwatchedGap(s);
     return {
       kind: 'tv' as const, id: s.id, title: s.title, sub, poster: posterOf(s.images), mono: mono(s.title), ...vmText(s.title, s.sortTitle),
-      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended), unwatched: notWatchedGap(s), monitored: s.monitored !== false,
+      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended && !gap), unwatched: notWatchedGap(s), monitored: s.monitored !== false, gap,
     };
   });
 }
@@ -313,7 +338,7 @@ export function movieVMs(movies: Movie[], queue: QueueItem[]): ShowVM[] {
     const soon = !m.hasFile && !m.isAvailable;
     const rt = m.runtime ? `${Math.floor(m.runtime / 60) ? `${Math.floor(m.runtime / 60)} h ` : ''}${String(m.runtime % 60).padStart(2, '0')}` : '';
     const sub = [m.year ? String(m.year) : '', soon ? (m.status === 'inCinemas' ? 'in cinemas' : 'not out yet') : rt].filter(Boolean).join(' · ');
-    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon, unwatched: m.monitored === false && !m.hasFile, monitored: m.monitored !== false };
+    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon, unwatched: m.monitored === false && !m.hasFile, monitored: m.monitored !== false, gap: m.monitored === false && !m.hasFile && !!m.isAvailable };
   });
 }
 
@@ -322,13 +347,33 @@ const byKey = (a: ShowVM, b: ShowVM) => Number(bucket(b.key) === '#') - Number(b
   || a.key.localeCompare(b.key, 'en', { sensitivity: 'base', numeric: true }) || a.title.localeCompare(b.title);
 /**
  * To do first: downloading, then the most missing, then the rest by title. A–Z: by sortKey, '#' first.
- * "Missing only" keeps those with something missing. `watching` (v0.29) is the Watching switch: true keeps the titles
+ * "Missing only" keeps those with something missing: what the app counts, or for an unwatched title its `gap`. `watching` (v0.29) is the Watching switch: true keeps the titles
  * the app watches (`monitored`), false keeps the others; undefined keeps all. It reads `monitored` only, never the
  * chip's `unwatched` flag, which also needs a missing file. The filters run before the sort.
  */
 export function sortShows(list: ShowVM[], missingOnly = false, mode: SortMode = 'todo', watching?: boolean): ShowVM[] {
-  return list.filter((s) => (!missingOnly || s.missing > 0) && (watching === undefined || s.monitored === watching))
+  return list.filter((s) => (!missingOnly || s.missing > 0 || s.gap) && (watching === undefined || s.monitored === watching))
     .sort(mode === 'az' ? byKey : (a, b) => Number(b.downloading) - Number(a.downloading) || b.missing - a.missing || a.title.localeCompare(b.title));
+}
+
+/**
+ * Find's "N more with Watching off" (v0.32): the list is empty but the words match a title on the tab, hidden by a switch.
+ * The first change that finds something wins: Watching the other way; Missing only off; both. null: no words, no title
+ * matches at all, or the list has titles.
+ */
+export function hiddenMatches(all: ShowVM[], term: string, view: { watching: boolean; missOnly: boolean }): { n: number; words: string } | null {
+  if (!fold(term)) return null;
+  const hits = filterShows(all, term);
+  const count = (missOnly: boolean, watching: boolean) => sortShows(hits, missOnly, 'todo', watching).length;
+  if (!hits.length || count(view.missOnly, view.watching)) return null;
+  const other = view.watching ? 'Watching off' : 'Watching on';
+  const tries: Array<[boolean, boolean, string]> = [[view.missOnly, !view.watching, other]];
+  if (view.missOnly) tries.push([false, view.watching, 'Missing only off'], [false, !view.watching, `${other} and Missing only off`]);
+  for (const [missOnly, watching, how] of tries) {
+    const n = count(missOnly, watching);
+    if (n) return { n, words: `${n} more with ${how}` };
+  }
+  return null;
 }
 
 export type ChipKind = 'dl' | 'search' | 'miss' | 'soon' | 'off' | 'ok';
@@ -347,6 +392,8 @@ export interface QueueVM {
   key: string; title: string; what: string; pct: number; left: string; waiting: boolean;
   /** The row's app, the app's queue id (for Replace), whether the download is done and being imported, and the client's id for it. */
   kind: ArrTab; id: number; importing: boolean; downloadId: string;
+  /** The show's or movie's id (0 when the app didn't say). */
+  item: number;
 }
 
 /** "00:12:34" or "1.02:03:04" → "12 min", "1 h 5 min", "26 h". */
@@ -368,7 +415,7 @@ export function queueVMs(tv: QueueItem[], mv: QueueItem[]): QueueVM[] {
       title: (kind === 'tv' ? q.series?.title : q.movie?.title) ?? q.title ?? '',
       what: kind === 'mv' ? 'Movie' : e ? `S${e.seasonNumber} E${e.episodeNumber}${e.title ? ` · ${e.title}` : ''}` : '',
       pct: importing ? 100 : pct, waiting, left: importing ? 'Adding…' : waiting ? 'Waiting' : timeLeft(q.timeleft) || 'Starting',
-      kind, id: q.id, importing, downloadId: typeof q.downloadId === 'string' ? q.downloadId : '',
+      kind, id: q.id, importing, downloadId: typeof q.downloadId === 'string' ? q.downloadId : '', item: (kind === 'tv' ? q.seriesId : q.movieId) ?? 0,
     };
   };
   return [...tv.map((q) => one(q, 'tv')), ...mv.map((q) => one(q, 'mv'))]
@@ -383,24 +430,43 @@ export function sameDownload(list: QueueVM[], vm: QueueVM): number {
   return vm.downloadId ? Math.max(1, list.filter((x) => x.kind === vm.kind && x.downloadId === vm.downloadId).length) : 1;
 }
 
+/**
+ * One title's downloads, for its sheet (v0.32): one row per download, so a season pack is one row with its episode count. The row
+ * is the pack's lowest queue id, so it stays the same one however the queue sorts.
+ */
+export function downloadsOf(list: QueueVM[], kind: ArrTab, id: number): Array<{ row: QueueVM; n: number }> {
+  const by = new Map<string, { row: QueueVM; n: number }>();
+  for (const x of list) {
+    if (x.kind !== kind || !id || x.item !== id) continue;
+    const k = x.downloadId || x.key;
+    const have = by.get(k);
+    by.set(k, have ? { row: x.id < have.row.id ? x : have.row, n: have.n + 1 } : { row: x, n: 1 });
+  }
+  return [...by.values()];
+}
+
 /** The Downloading row's Replace button: the package has this app's call (it came from v0.30 or later). */
 export function arrCanReplace(h: Hass, app: ArrApp): boolean {
   return REPLACE_CMD[app] in (h.services?.rest_command ?? {});
 }
 
-// ---------- the library's Watching and Missing only, per tab (v0.30) ----------
+// ---------- the library's Watching, Missing only and order, per tab (v0.30, v0.32) ----------
 
-/** The localStorage key: both switches of both tabs, as one JSON object `{ tv: { watching, missOnly }, mv: { … } }`. */
+/** The localStorage key: both switches and the order (v0.32) of both tabs, as one JSON object `{ tv: { watching, missOnly, sort }, mv: { … } }`. */
 export const LIB_KEY = 'family-dash-library';
-export interface LibView { watching: boolean; missOnly: boolean }
-export const LIB_DEFAULT: Record<ArrTab, LibView> = { tv: { watching: true, missOnly: false }, mv: { watching: true, missOnly: false } };
-/** The stored switches. Bad JSON, a missing tab or a field that isn't true or false falls back to that field's default. */
+export interface LibView { watching: boolean; missOnly: boolean; sort: SortMode }
+export const LIB_DEFAULT: Record<ArrTab, LibView> = { tv: { watching: true, missOnly: false, sort: 'todo' }, mv: { watching: true, missOnly: false, sort: 'todo' } };
+/** The stored switches and order. Bad JSON, a missing tab or a field with any other value falls back to that field's default. */
 export function readLibView(raw: string | null | undefined): Record<ArrTab, LibView> {
   let o: Record<string, Record<string, unknown> | null> = {};
   try { const j = JSON.parse(raw ?? ''); if (j && typeof j === 'object') o = j; } catch { /* no memory yet, or bad JSON */ }
   const one = (t: ArrTab): LibView => {
     const x = o[t] && typeof o[t] === 'object' ? o[t]! : {};
-    return { watching: typeof x.watching === 'boolean' ? x.watching : LIB_DEFAULT[t].watching, missOnly: typeof x.missOnly === 'boolean' ? x.missOnly : LIB_DEFAULT[t].missOnly };
+    return {
+      watching: typeof x.watching === 'boolean' ? x.watching : LIB_DEFAULT[t].watching,
+      missOnly: typeof x.missOnly === 'boolean' ? x.missOnly : LIB_DEFAULT[t].missOnly,
+      sort: x.sort === 'todo' || x.sort === 'az' ? x.sort : LIB_DEFAULT[t].sort,
+    };
   };
   return { tv: one('tv'), mv: one('mv') };
 }
@@ -682,10 +748,35 @@ export function deletedIds(list: Array<{ id: number; tags?: number[] }> | undefi
   return list.filter((x) => x.tags?.includes(tagId)).map((x) => x.id);
 }
 
-/** `hidden` plus the ids that `now` gained after `before` was taken: what a Delete added while a library load was in flight. */
-export function addedSince(hidden: number[], before: number[], now: number[]): number[] {
-  const had = new Set(before);
-  return [...new Set([...hidden, ...now.filter((id) => !had.has(id))])];
+/** Undo's call is in the package (it came from v0.32 or later). */
+export function arrCanUndo(h: Hass, app: ArrApp): boolean {
+  return UNDO_CMD[app] in (h.services?.rest_command ?? {});
+}
+
+/**
+ * `hidden` (a load's answer) plus the ids `now` gained since `before` was taken, minus the ids it lost since: what a Delete or an
+ * Undo did while that load was in flight.
+ */
+export function changedSince(hidden: number[], before: number[], now: number[]): number[] {
+  const had = new Set(before), cur = new Set(now);
+  return [...new Set([...hidden, ...now.filter((id) => !had.has(id))])].filter((id) => !had.has(id) || cur.has(id));
+}
+
+/**
+ * The rows of one app's "Marked for delete": the titles whose id is in `ids`, from `fresh` (a list just loaded) or from `prev`
+ * when that list was not fetched or failed. Doubles drop by id; two titles with one name both stay. In A–Z order.
+ */
+export function markedVMs(prev: ShowVM[], fresh: ShowVM[] | undefined, ids: number[]): ShowVM[] {
+  const want = new Set(ids);
+  const byId = new Map((fresh ?? prev).filter((v) => want.has(v.id)).map((v) => [v.id, v]));
+  return [...byId.values()].sort(byKey);
+}
+
+/** The Marked for delete sheet's note under one app's heading while Undo is off ('' when it is on). `at`: when the rows were read, as the house's clock shows it. */
+export function undoOffNote(health: ArrHealth | undefined, online: boolean, at: string): string {
+  if (!addOff(health, online)) return '';
+  const why = !online ? 'This screen is offline' : (health!.msg || 'This app isn’t answering').replace(/[.\s]+$/, '');
+  return `${why}. Showing what was here at ${at}. Undo is off until it’s back.`;
 }
 
 export interface ArrLib { series?: Series[]; missing?: Missing[]; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string }

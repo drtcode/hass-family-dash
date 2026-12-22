@@ -177,7 +177,7 @@ const responsive = css`
     .azstrip { height: calc(100dvh - 24px - 76px - env(safe-area-inset-bottom)); }
     .libfind { flex-basis: 100%; } /* Find on its own row; the sort pair, Watching and Missing only follow in that order and wrap */
     .posters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .libside { position: static; }
+    .libside { position: static; margin: 0; padding: 0; max-height: none; overflow: visible; }
     .srow b { width: 80px; } .srow > span:last-child { width: auto; }
     :host { --tap: 48px; }
     .delbtns { flex-direction: column; }

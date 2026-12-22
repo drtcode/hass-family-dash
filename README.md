@@ -108,8 +108,8 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
 - **The library:** posters say what's missing, downloading, not out yet or not watching; **Find all missing**; ↻ **Refresh**.
   **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Watching** and
   **Missing only** sit beside them. **Watching** starts on and shows only the titles Sonarr or Radarr watches (monitors);
-  turn it off to see only the ones they don't. It never shows both at once. **Missing only** shows what's missing.
-  Each tab (TV, Movies) remembers its own **Watching** and **Missing only** on this screen (the browser keeps them, so another tablet or phone starts with Watching on), and both combine with Find. **Nothing found:** when no title on the tab matches your words, **Search for it** opens Add with your words already searched; **Clear** empties Find. If the title is in the library but **Watching** or **Missing only** hides it, only **Clear** shows. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
+  turn it off to see only the ones they don't. It never shows both at once. **Missing only** shows what's missing, and follows **Watching**: with Watching off it lists the unwatched titles that have something out which isn't here (a season whose episodes are turned off and have not aired yet counts too).
+  Each tab (TV, Movies) remembers its own **Watching**, **Missing only** and order (**To do first** or **A–Z**; a letter tap counts as A–Z) on this screen (the browser keeps them, so another tablet or phone starts with Watching on), and both switches combine with Find. **Nothing found:** when no title on the tab matches your words, **Search for it** opens Add with your words already searched; **Clear** empties Find. If the title is in the library but **Watching** or **Missing only** hides it, only **Clear** shows, with a line such as "2 more with Watching off" that names the switch to change. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
 - **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
   episodes (or when, for a movie), SD | HD | 4K and tags. The sheet remembers your picks until it closes.
 - **Add is off while Sonarr or Radarr isn't answering** (two misses in a row) or the screen is offline: the header button, Search, every result's Add and **Search for it** fade, and the Add sheet says why. They come back by themselves when the app answers.
@@ -120,14 +120,16 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
   **delete** in Sonarr or Radarr and hides it everywhere on the dashboard (the lists, the counts, search, Downloading, the missing
   total, Add's results). Nothing is deleted: a grown-up removes it for good in Sonarr or Radarr. Anything tagged **delete** there
   hides too, and removing the tag brings it back at the next refresh. Delete is off while that app can't be reached.
+- **Marked for delete and Undo (v0.32):** when something is hidden that way, **N marked for delete** (both apps together) sits at the top of the side column on TV and Movies (under the posters on a phone). It lists the hidden shows and movies, each with **Undo**: one tap takes the **delete** tag off and the title shows again. Undo is off while that app can't be reached or the screen is offline, and the list says why and how old it is. With an older package the list shows without Undo (run the installer line again). On the kid-safe tablet the button shows a lock and asks a grown-up's PIN before any title shows, and the list closes when adult mode ends.
 - **Replace (v0.30):** each **Downloading** row has a button at its right (not on a download that is done, and not with an older package: run the installer line again). A tap asks "Drop this download and look for another copy?"; hold **Hold to replace** (1.2 s, red). That removes the download from the download client, blocklists that copy and has the app search for another. Nothing in the library is deleted. A season pack is one download shown as one row per episode: the question says "This drops the whole download: N episodes" and every row of the pack goes. The card then says "Looking for another copy of …" for a few seconds. On the kid-safe tablet the button shows a lock and asks a grown-up's PIN first. Each row follows its own app: with Radarr down, a movie row's Replace is off and a show row's is not.
+  **On a show's or movie's page (v0.32):** while that title is downloading, a **Downloading** block at the top of the page has one row per download (a season pack is one row) with the same **Replace**, question and PIN.
 - **Preview (movies):** a movie's page has a **Preview** button under its title, and so does each movie in Add's results. It plays the movie's
   trailer in a big window over the page; close it, or let the trailer end, to get back. With no trailer, or with no connection or Radarr not
   answering, there is no Preview button at all. Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
   dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
 - **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
-  other than the default, Watching, Delete, Replace, and Find missing (if turned off) ask for a grown-up's PIN.
+  other than the default, Watching, Delete, the Marked for delete list and its Undo, Replace, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
 ## House chores
@@ -229,12 +231,12 @@ House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (abo
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
-`&arrold=1|019|021|023|029` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, or v0.29 without the Replace calls),
-`&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail` (Delete: a show and a movie are already tagged "delete"; both Delete calls answer 500), `&arrtwins=0` (no `_insecure` twins),
+`&arrold=1|019|021|023|029|031` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, v0.29 without the Replace calls, or v0.31 without Undo),
+`&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail|undofail` (Delete: a show and a movie are already tagged "delete"; `fail`: both Delete calls answer 500; `undofail`: as `1`, and both Undo calls answer 500), `&arrtwins=0` (no `_insecure` twins),
 `&arrdown=1|html|sonarr|radarr` (an outage, a proxy's sign-in page, or one app down from the start), `&arrreplace=fail` (both Replace calls answer 500), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 Under `?arr=1` the Sonarr queue carries a two-episode season pack (two rows, one download); Replace removes a queue item and, a second later, a Waiting copy appears. `window.__ARR__.down = 'sonarr'|'radarr'|'1'` takes one app or both down; `window.__ARR__.queue` holds the two queue lists.
-Watching and Missing only are kept per tab in localStorage under `family-dash-library`; delete the key to start again.
+Watching, Missing only and the order are kept per tab in localStorage under `family-dash-library`; delete the key to start again. `window.__ARR__.hold = 'series'|'movies'|'episodes'` holds the next such call until `window.__ARR__.release()`.
 
 ## Where things live
 

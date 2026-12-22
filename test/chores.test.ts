@@ -36,13 +36,13 @@ const vm1 = (c: Chore, due: string, sn: string | null = null) => vms([[c, due, s
 
 // ---------- dates ----------
 
-test('daysBetween counts whole days on date strings, across DST in America/Vancouver', () => {
+test('daysBetween counts whole days on date strings, across DST in America/Chicago', () => {
   assert.equal(daysBetween('2026-01-05', '2026-01-05'), 0);
   assert.equal(daysBetween('2026-01-05', '2026-01-12'), 7);
   assert.equal(daysBetween('2026-01-12', '2026-01-05'), -7);
   assert.equal(daysBetween('2025-12-31', '2026-01-01'), 1);
   assert.equal(daysBetween('2024-02-28', '2024-03-01'), 2); // leap year
-  // Spring forward 2026-03-08 and fall back 2026-11-01 (Vancouver): the day is 23 h or 25 h long, still one day.
+  // Spring forward 2026-03-08 and fall back 2026-11-01 (Chicago): the day is 23 h or 25 h long, still one day.
   assert.equal(daysBetween('2026-03-07', '2026-03-08'), 1);
   assert.equal(daysBetween('2026-03-08', '2026-03-09'), 1);
   assert.equal(daysBetween('2026-03-01', '2026-03-15'), 14);
@@ -55,7 +55,7 @@ test('daysBetween counts whole days on date strings, across DST in America/Vanco
 test('the rules survive a DST change in the process time zone', () => {
   const was = process.env.TZ;
   try {
-    for (const tz of ['America/Vancouver', 'Pacific/Auckland']) {
+    for (const tz of ['America/Chicago', 'Pacific/Auckland']) {
       process.env.TZ = tz;
       assert.equal(daysBetween('2026-03-07', '2026-03-09'), 2, tz);
       assert.equal(daysBetween('2026-10-31', '2026-11-02'), 2, tz);

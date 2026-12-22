@@ -6,7 +6,7 @@ import { config } from '../config';
 import { previewBelongs, previewNeedsPin, previewOf } from '../preview';
 import { people } from '../model';
 import {
-  ArrError, addedSince, listOf, nextHealth, folderFor, namedTags, personKey, TAG_CMD, type Tag, ADD_CMDS, addData, addDefaults,
+  ArrError, changedSince, markedVMs, undoOffNote, arrCanUndo, UNDO_CMD, listOf, nextHealth, folderFor, namedTags, personKey, TAG_CMD, type Tag, ADD_CMDS, addData, addDefaults,
   addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, MONITORS, profileFor, WHENS, chipTags, defaultTier, QUALITY_LABEL,
   tagsToSend, tiersFor, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
   arrTabs, movieMissing, movieVMs, records, seriesVMs, DEL_CMDS, deleteTagId, deletedIds, hideDeleted, newDeleteTag,
@@ -14,7 +14,7 @@ import {
   type Profile, type Series, type ShowVM, isDown,
 } from '../arr';
 import { openPad } from './kidsafe';
-import { icon, posterImg } from './shared';
+import { atTime, icon, posterImg } from './shared';
 
 // ---------- TV & Movies (Sonarr, Radarr) ----------
 
@@ -97,12 +97,17 @@ export async function loadArr(host: FamilyDashPanel, lib: boolean) {
     ...(t.mv ? [lib && get('radarr', ARR.movies, 'movies'), get('radarr', ARR.mQueue, 'mQueue'), getTags('radarr')] : []),
   ]);
   next.err = err;
-  // Lists fetched before a Delete finished can lack its tag: keep the ids Delete added since this load began
+  // Lists fetched before a Delete or an Undo finished can lack it: keep what each did to the ids since this load began
   const hidden = {
-    tv: addedSince(deletedIds(fresh.series, t.tv ? deleteTagId(freshTags.sonarr) : undefined, host.arrHidden.tv), hiddenAtStart.tv, host.arrHidden.tv),
-    mv: addedSince(deletedIds(fresh.movies, t.mv ? deleteTagId(freshTags.radarr) : undefined, host.arrHidden.mv), hiddenAtStart.mv, host.arrHidden.mv),
+    tv: changedSince(deletedIds(fresh.series, t.tv ? deleteTagId(freshTags.sonarr) : undefined, host.arrHidden.tv), hiddenAtStart.tv, host.arrHidden.tv),
+    mv: changedSince(deletedIds(fresh.movies, t.mv ? deleteTagId(freshTags.radarr) : undefined, host.arrHidden.mv), hiddenAtStart.mv, host.arrHidden.mv),
   };
   host.arrHidden = hidden;
+  const tz = h.config.time_zone;
+  host.arrMarked = {
+    tv: markedVMs(host.arrMarked.tv, fresh.series && seriesVMs(fresh.series, [], [], tz), hidden.tv),
+    mv: markedVMs(host.arrMarked.mv, fresh.movies && movieVMs(fresh.movies, []), hidden.mv),
+  };
   host.arr = hideDeleted(next, hidden);
   const now = Date.now();
   const health = { ...host.arrHealth };
@@ -157,6 +162,7 @@ export function openShow(host: FamilyDashPanel, vm: ShowVM, e: Event) {
   host.openSheet({ kind: 'show', tab: vm.kind, id: vm.id }, e);
   const key = `${vm.kind}${vm.id}`;
   host.arrShow = { key, state: 'idle' };
+  if (host.arrRep?.place === 'sheet' && (host.arrRep.state === 'confirm' || host.arrRep.state === 'err')) host.arrRep = null; // nothing left open from last time
   const h = host.hass!;
   const app: ArrApp = vm.kind === 'tv' ? 'sonarr' : 'radarr';
   loadArrMeta(host, app); // profiles (quality), folders (whose it is), tags
@@ -215,10 +221,93 @@ export async function arrDelete(host: FamilyDashPanel, vm: ShowVM) {
     return;
   }
   host.arrHidden = { ...host.arrHidden, [vm.kind]: [...new Set([...host.arrHidden[vm.kind], vm.id])] };
+  host.arrMarked = { ...host.arrMarked, [vm.kind]: markedVMs([], [...host.arrMarked[vm.kind], vm], host.arrHidden[vm.kind]) }; // listed before the next load
   host.arr = hideDeleted(host.arr, host.arrHidden);
   host.closeSheet();
   host.arrShow = null;
   arrReloadSoon(host); // the truth from the app, in a moment
+}
+
+/** "N marked for delete": titles are shown only past the PIN on the kid-safe tablet (the count shows before it). */
+export function openMarked(host: FamilyDashPanel, e: Event) {
+  gate(host, true, () => {
+    if (host.arrUndo?.state !== 'busy') host.arrUndo = null; // an Undo still running keeps every Undo off
+    host.openSheet({ kind: 'marked' }, e);
+  }, e);
+}
+
+/**
+ * Undo Delete: take the "delete" tag off one show or movie, so it shows again. In Delete's order: the tag list is read fresh (a
+ * list that won't load stops here with nothing sent); if the tag is gone, someone removed it, so nothing is sent and the title is
+ * no longer hidden. Kid-safe: the PIN was asked to open the list, and adult mode ending closes it; this is the guard for a tap
+ * that gets here another way (a screen reader's click, say).
+ */
+export async function arrUndoDelete(host: FamilyDashPanel, vm: ShowVM) {
+  if (host.kidSafe) return;
+  const h = host.hass!;
+  const app = appOf(vm.kind);
+  const key = `${vm.kind}${vm.id}`;
+  if (host.arrUndo?.state === 'busy' || addOff(host.arrHealth[app], host.online) || !arrCanUndo(h, app)) return;
+  host.arrUndo = { key, state: 'busy', title: vm.title };
+  try {
+    const list = listOf<Tag>(await arrCall(h, TAG_CMD[app]));
+    if (!list) throw new ArrError('unexpected');
+    const tags = list.filter((x) => Number.isInteger(x?.id) && typeof x?.label === 'string');
+    host.arrTags = { ...host.arrTags, [app]: tags };
+    const tagId = deleteTagId(tags);
+    if (tagId === undefined) throw new ArrError('unexpected'); // not reachable with a list in hand; never send on a guess
+    if (tagId !== null) await arrCall(h, UNDO_CMD[app], vm.kind === 'tv' ? { series_id: vm.id, tag_id: tagId } : { movie_id: vm.id, tag_id: tagId });
+  } catch (e) {
+    host.arrUndo = { key, state: 'err', msg: arrMessage(app, e), title: vm.title };
+    return;
+  }
+  const at = [...host.arrMarked.tv, ...host.arrMarked.mv].findIndex((x) => `${x.kind}${x.id}` === key); // the row's place in the sheet, for focus
+  host.arrHidden = { ...host.arrHidden, [vm.kind]: host.arrHidden[vm.kind].filter((id) => id !== vm.id) };
+  host.arrMarked = { ...host.arrMarked, [vm.kind]: host.arrMarked[vm.kind].filter((x) => x.id !== vm.id) };
+  host.arrUndo = { key, state: 'done', title: vm.title };
+  arrReloadSoon(host); // the title comes back with the next library load
+  if (host.sheet?.kind !== 'marked') return;
+  await host.updateComplete;
+  requestAnimationFrame(() => { // queried: the row is gone, so the next Undo (or the status line) takes focus
+    const btns = [...host.renderRoot.querySelectorAll<HTMLButtonElement>('.marked .undo')];
+    const next = btns.slice(Math.max(0, at)).find((b) => !b.disabled) ?? btns.find((b) => !b.disabled);
+    (next ?? host.renderRoot.querySelector<HTMLElement>('.marked .backline'))?.focus();
+  });
+}
+
+/** The sheet behind "N marked for delete": both apps' hidden titles, each with Undo. Nothing is drawn while kid-safe (the seconds before lock()). */
+export function sheetMarked(host: FamilyDashPanel): TemplateResult {
+  if (host.kidSafe) return html`<div class="marked"></div>`;
+  const h = host.hass!;
+  const u = host.arrUndo;
+  const sections = (['tv', 'mv'] as ArrTab[]).map((tab) => ({ tab, rows: host.arrMarked[tab] })).filter((s) => s.rows.length);
+  const old = sections.some((s) => !arrCanUndo(h, appOf(s.tab)));
+  return html`<div class="marked">
+      <p class="markedtop">${sections.length ? 'These are hidden here. Remove them for good in Sonarr or Radarr.' : 'Nothing is marked for delete.'}</p>
+      ${old ? html`<p class="markednote">To undo here, run the installer line again (Settings → Movies &amp; TV).</p>` : nothing}
+      ${u?.state === 'done' ? html`<p class="backline" role="status" tabindex="-1">${u.title} is back.</p>` : nothing}
+      ${sections.map(({ tab, rows }) => {
+    const app = appOf(tab);
+    const hl = host.arrHealth[app];
+    const off = addOff(hl, host.online);
+    const note = undoOffNote(hl, host.online, atTime(hl?.okAt ?? 0, h.config.time_zone));
+    return html`<section aria-label=${tab === 'tv' ? 'TV shows' : 'Movies'}>
+          <h3>${tab === 'tv' ? 'TV shows' : 'Movies'}</h3>
+          ${note ? html`<p class="markednote" role="status">${note}</p>` : nothing}
+          ${rows.map((vm) => {
+      const mine = u?.key === `${vm.kind}${vm.id}` ? u : null;
+      return html`<div class="frow">
+              <span class="pimg tiny">${posterImg(vm)}</span>
+              <div class="ftxt"><b>${vm.title}</b><small class="muted">${vm.sub}</small>
+                ${mine?.state === 'busy' ? html`<small class="muted" role="status">Bringing it back…</small>` : nothing}
+                ${mine?.state === 'err' ? html`<small class="repmsg" role="status">${mine.msg}</small>` : nothing}</div>
+              <div class="fbar">${arrCanUndo(h, app) ? html`<button class="sbtn undo" ?disabled=${off || u?.state === 'busy'}
+                aria-label=${`Undo delete of ${vm.title}`} @click=${() => arrUndoDelete(host, vm)}>Undo</button>` : nothing}</div>
+            </div>`;
+    })}
+        </section>`;
+  })}
+    </div>`;
 }
 
 /**
@@ -226,20 +315,29 @@ export async function arrDelete(host: FamilyDashPanel, vm: ShowVM) {
  * Sent only with a whole-number queue id. A season pack is one row per episode and one download, so every row of it goes at the next
  * queue load. Success: "Looking for another copy" shows for a while, then the state is cleared (only if it is still this one).
  */
-export async function arrReplace(host: FamilyDashPanel, row: QueueVM) {
+export async function arrReplace(host: FamilyDashPanel, row: QueueVM, place: 'card' | 'sheet') {
   const app = appOf(row.kind);
   const data = replaceData(row.id);
   const key = row.key;
   if (!data) return;
-  host.arrRep = { key, state: 'busy', title: row.title };
+  const base = { key, title: row.title, item: row.item };
+  const onSheet = () => host.sheet?.kind === 'show' && host.sheet.tab === row.kind && host.sheet.id === row.item; // this title's sheet is open
+  host.arrRep = { ...base, state: 'busy', place };
   try { await arrCall(host.hass!, REPLACE_CMD[app], data); } catch (e) {
-    if (host.arrRep?.key === key) host.arrRep = { key, state: 'err', msg: arrMessage(app, e), title: row.title };
+    // The sheet it was sent from may be closed by now: the card says it then, or nobody would know it failed.
+    if (host.arrRep?.key === key) host.arrRep = { ...base, state: 'err', msg: arrMessage(app, e), place: place === 'sheet' && !onSheet() ? 'card' : place };
     return;
   }
-  const done = { key, state: 'done' as const, title: row.title };
+  const done = { ...base, state: 'done' as const };
   host.arrRep = done;
   arrReloadSoon(host);
   window.setTimeout(() => { if (host.arrRep === done) host.arrRep = null; }, (window as Window & { __DASH_ARR_REPLACE_MS__?: number }).__DASH_ARR_REPLACE_MS__ ?? 8_000);
+  if (place !== 'sheet' || !onSheet()) return;
+  await host.updateComplete;
+  requestAnimationFrame(() => { // queried: the confirm row is gone, so focus stays on the sheet (unless it has moved on)
+    const at = host.shadowRoot?.activeElement;
+    if (!at || at.tagName === 'DASH-MODAL') host.renderRoot.querySelector<HTMLElement>('.showsheet .x')?.focus();
+  });
 }
 
 /** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */

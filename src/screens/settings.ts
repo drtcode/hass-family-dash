@@ -11,7 +11,7 @@ import {
   type KidsCfg, type ArtCfg, type ArtSource, effective, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
-  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, arrCanWatch, arrCanDelete, isDeleteTag,
+  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, arrCanWatch, arrCanDelete, arrCanUndo, isDeleteTag,
   type ArrApp,
 } from '../arr';
 import { pinAdminWrite } from './kidsafe';
@@ -155,7 +155,7 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
         : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}
       </div>`;
   };
-  const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a)));
+  const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a)));
   return html`<h3 class="sh">Movies &amp; TV</h3>
       ${row('sonarr')}${row('radarr')}
       <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>

@@ -118,6 +118,8 @@ export const mediaStyles = css`
   .lib { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: 'bar side' 'list side'; gap: 16px; align-items: start; }
   .lib.az { grid-template-columns: minmax(0, 1fr) 56px 300px; grid-template-areas: 'bar bar side' 'list az side'; }
   .lib .libbar { grid-area: bar; } .lib .posters { grid-area: list; } .lib .libside { grid-area: side; } .lib .azstrip { grid-area: az; }
+  /* Tablet: the side column is taller than a short list, so its extra height goes to the list's row, not the bar's. The phone has three rows. */
+  @container (min-width: 761px) { .lib { grid-template-rows: auto 1fr; } }
   .libbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .libfind { flex: 1 1 220px; min-width: 0; position: relative; display: flex; align-items: center; }
   .libfind > svg.i { position: absolute; left: 14px; width: 22px; height: 22px; color: var(--muted); pointer-events: none; }
@@ -129,6 +131,7 @@ export const mediaStyles = css`
   /* Find with no match (v0.30): Search for it (ink), then Clear (card with a line edge), stacked. Label 16/600, --tap tall (D10, D18). */
   .libacts { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); width: min(100%, 320px); }
   .libacts button { min-height: var(--tap); padding: 0 var(--s4); border-radius: 16px; font: inherit; font-weight: 600; font-size: 16px; }
+  .libmore { display: block; margin-top: var(--s2); font-size: 16px; font-weight: 400; color: var(--muted); }
   .libsearchfor { background: var(--ink); color: var(--bg); }
   .libclear { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   /* Add is off while Sonarr or Radarr isn't answering or the screen is offline (v0.30): the faded look Delete uses. */
@@ -156,7 +159,9 @@ export const mediaStyles = css`
   .pchip.miss { background: var(--ink); color: var(--bg); }
   .pchip.dl, .pchip.search { background: var(--glow); color: var(--glow-ink); }
   .pchip.dl i, .pchip.search i { background: var(--lamp); }
-  .libside { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 12px; }
+  /* The column scrolls by itself (v0.32: the "marked for delete" button takes room at its top). The 4 px of padding keeps focus outlines unclipped. */
+  .libside { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 8px; margin: -4px; padding: 4px; max-height: calc(100dvh - 16px); overflow-y: auto; }
+  .libside > * { flex: none; }
   .qrow { padding: 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
   .qrow:first-of-type { border-top: 0; }
   .qrow b, .qrow > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -177,10 +182,27 @@ export const mediaStyles = css`
   .repcancel { flex: 1 1 80px; min-height: var(--tap); border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; }
   .repcancel:disabled { opacity: .6; cursor: default; }
   .repbtns hold-button { flex: 2 1 140px; --hold-radius: 16px; }
+  /* Replace on a title's sheet (v0.32): the card's row, with D10 sizes scoped to the sheet's block. */
+  .showdl { margin-bottom: var(--s3); }
+  .showdl h3 { margin: 0; font-family: var(--font-head); font-size: 18px; font-weight: 600; }
+  .showdl .qrow b { font-size: 16px; font-weight: 600; }
+  .showdl .qbar small { font-weight: 500; }
+  .showsheet .repdone { margin-bottom: var(--s3); }
   .prog i.done { background: var(--muted); }
   .missbox p { margin: 0; font-size: 15px; }
-  .findall, .findshow { margin-top: 10px; width: 100%; min-height: var(--tap); border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; font-size: 16px; background: var(--well); color: var(--ink); }
+  .findall, .findshow, .markedbtn { margin-top: 10px; width: 100%; min-height: var(--tap); border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-weight: 600; font-size: 16px; background: var(--well); color: var(--ink); }
   .findshow { background: var(--ink); color: var(--bg); font-size: 17px; }
+  .markedbtn { margin: 0; }
+  /* Marked for delete (v0.32): Add's result row, with D10 sizes scoped to this sheet. */
+  .marked { display: flex; flex-direction: column; gap: var(--s3); }
+  .marked section { display: flex; flex-direction: column; gap: var(--s2); }
+  .marked h3 { margin: var(--s2) 0 0; font-family: var(--font-head); font-size: 18px; font-weight: 600; }
+  .markedtop { font-size: 16px; font-weight: 400; }
+  .markednote, .marked .backline { font-size: 13px; font-weight: 500; }
+  .marked .frow .ftxt b { font-size: 16px; font-weight: 600; }
+  .marked .frow .ftxt small { font-size: 13px; font-weight: 500; white-space: normal; }
+  .marked .frow .repmsg { color: var(--ink); }
+  .marked .undo { min-width: 96px; min-height: var(--tap); font-size: 16px; font-weight: 600; }
   .findall.searching, .findshow.searching, .findshow.still { background: var(--glow); color: var(--glow-ink); }
   .findshow.found { background: var(--well); color: var(--ink); }
   /* Delete on a show's or movie's page (v0.24): one button shape (like Find), then a confirm row with Cancel and a hold. Red only on the hold, as on the calendar's delete. */
