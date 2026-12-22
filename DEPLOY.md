@@ -267,8 +267,8 @@ chore, a room's sheet has a Chores side, and **All chores** and **Chore report**
 integration Rooms looks as it did, and nothing else in the dashboard changes.
 
 **How it works.** A small Home Assistant integration, `custom_components/house_chores/`, keeps the chores and what was
-done in one SQLite file, `/config/house_chores.db`. Home Assistant's backups include `/config`, so the chores and their
-history are in them. The dashboard talks to the integration through Home Assistant's own connection, so only people
+done in one SQLite file, `/config/house_chores.db`. Home Assistant's backups include `/config`, so the chores, their
+history and their photos are in them (a photo is 300 KB at most from the dashboard). The dashboard talks to the integration through Home Assistant's own connection, so only people
 signed in to HA can read or change chores. Nothing leaves the house, and the integration needs no extra Python
 packages. From v0.34.0 it is part of the signed release, so **Hold to update** keeps it current. The first install is the
 installer line, which pins one commit and checks every file against the list in `deploy/chores.files` (`npm test` keeps
@@ -293,11 +293,15 @@ that list current).
 
 **Sensors.** The integration adds **Overdue** and **Due today** counts (`sensor.house_chores_overdue`,
 `sensor.house_chores_due_today`) for automations and cards, and the services `house_chores.complete`, `skip`, `snooze`,
-`restart_schedule` and `add_chore` for automations and voice (Developer tools → Actions lists them).
+`restart_schedule` and `add_chore` for automations and voice (Developer tools → Actions lists them). `complete` and
+`add_chore` take an optional `person`: a `person.` entity id, or `name:` and the name in lower case for someone listed by name
+only. On `complete` it says who the chore counts for (without it, nobody, also on a chore that belongs to someone); on
+`add_chore` it says who the chore is for.
 
 **Know the limit.** Any signed-in HA user, the kid-safe tablet included, can change chores through HA's API, as they
-can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN allows Done and Undo, and changing that PIN), but the PIN keeps
-small hands out; it is not a boundary.
+can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN allows Done and Undo on their own chores and the
+ones for anyone, and changing that PIN), but the PIN keeps small hands out; it is not a boundary. Who may tick whose chore is a
+rule of the dashboard alone: Home Assistant doesn't check it. Photos can be read by any signed-in user, like the chores.
 Every change is logged with the HA user who made it.
 With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. Only an admin can restart.
 
@@ -467,7 +471,7 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
   times the 10 minutes on its own clock, so a phone and tablet whose clocks differ a little still work; a request more than
   15 minutes old is ignored. A tablet still on an older version opens setup for everyone until it reloads.
 - **Kid PINs:** **Give a kid PIN** (or **Make this a kid PIN**) on a person's row, then they choose a PIN. No HA login is
-  needed. It unlocks that kid's **Add or preview up to** limit and ticking chores done, and lets them change their own PIN
+  needed. It unlocks that kid's **Add or preview up to** limit and ticking their own chores and the ones for anyone done, and lets them change their own PIN
   (**Change PIN** in the amber bar: the current PIN, then the new one twice, with no setup window); nothing else.
 - **Who has a PIN:** on the tablet, enter a grown-up's PIN, then **PINs**. The admin's phone can't read it.
 - **Forgot a PIN?** Another adult unlocks, taps **PINs**, and clears or changes it (the same screen resets the pause
@@ -522,7 +526,8 @@ tablet's HA user is allowed to. HA has no per-device
 permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the
 local-network-only login are what keep that out of reach.
 
-A PIN kid's sign-in opens only their own rating limit for Add and Preview, marking chores done, and changing their own PIN.
+A PIN kid's sign-in opens only their own rating limit for Add and Preview, marking their own chores and the ones for anyone done
+(the dashboard alone holds that rule), and changing their own PIN.
 Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
 above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and

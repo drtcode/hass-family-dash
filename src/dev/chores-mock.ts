@@ -220,7 +220,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     const o = openOf(msg.occurrence_id);
     const c = choreOf(o.chore_id);
     const by = who(msg);
-    const person = msg.person === undefined ? null : personOf(msg.person);
+    const person = msg.action === 'done' && msg.person !== undefined ? personOf(msg.person) : null; // only a done counts for someone
     const action = msg.action;
     if (action === 'snooze') {
       const days = msg.days;
