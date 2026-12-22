@@ -133,3 +133,24 @@ def test_summary_message():
     many = [{"name": f"Chore {n}", "bucket": "overdue" if n < 3 else "today", "due": "2026-01-01", "id": str(n)} for n in range(8)]
     assert rp.summary_message(many) == "3 overdue, 5 due today: Chore 0, Chore 1, Chore 2, Chore 3, Chore 4 and 3 more."
     assert rp.summary_message([{"name": "Oven", "bucket": "today", "due": "x", "id": "1"}]) == "1 due today: Oven."
+
+
+def credited(person="person.robin", late=False):
+    return {"person": person, "due": "2026-03-10", "closed_on": "2026-03-11" if late else "2026-03-10"}
+
+
+def test_streaks_newest_first():
+    assert rp.streaks([]) == {}
+    assert rp.streaks([credited(), credited(), credited()]) == {"person.robin": 3}
+    assert rp.streaks([credited(), credited(), credited(late=True), credited()]) == {"person.robin": 2}
+    assert rp.streaks([credited(late=True), credited(), credited()]) == {"person.robin": 0}
+
+
+def test_streaks_per_person():
+    rows = [credited(), credited("name:sam", late=True), credited(), credited("name:sam")]
+    assert rp.streaks(rows) == {"person.robin": 2, "name:sam": 0}
+
+
+def test_streaks_done_early_or_on_the_due_day_is_on_time():
+    early = {"person": "person.robin", "due": "2026-03-10", "closed_on": "2026-03-01"}
+    assert rp.streaks([credited(), early]) == {"person.robin": 2}

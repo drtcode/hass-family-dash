@@ -9,6 +9,10 @@ complete:
       example: "Robin"
       selector:
         text:
+    person:
+      example: "person.robin"
+      selector:
+        text:
 skip:
   fields:
     chore_id:
@@ -112,6 +116,10 @@ add_chore:
       example: "2026-10-02"
       selector:
         date:
+    person:
+      example: "person.robin"
+      selector:
+        text:
     by:
       example: "Robin"
       selector:

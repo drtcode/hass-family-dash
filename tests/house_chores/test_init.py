@@ -2,6 +2,7 @@
 midnight, the daily summary, the options flow and a time zone with a DST change."""
 from __future__ import annotations
 
+import base64
 from datetime import timedelta
 
 import pytest
@@ -19,7 +20,7 @@ try:
 except ImportError:
     import voluptuous as vol
 
-from custom_components.house_chores.const import DOMAIN, EVENT_UPDATED
+from custom_components.house_chores.const import DOMAIN, EVENT_UPDATED, PHOTO_MAX
 
 TZ = "America/Chicago"
 
@@ -584,3 +585,108 @@ async def test_next_due_is_checked_and_ignored_on_a_new_chore(hass, setup, hass_
         res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, next_due=bad))
         assert not res["success"] and res["error"]["code"] == "invalid", bad
     assert (await call(client, "list"))["result"]["open"][0]["due"] == "2026-01-12"  # nothing moved
+
+
+# ---- people, streaks and photos ---------------------------------------------------------------
+
+
+async def test_person_on_a_chore_by_websocket(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, snap = await add_chore(client, setup, person="person.robin")
+    assert snap["chores"][0]["person"] == "person.robin" and snap["chores"][0]["photo"] is None
+    assert snap["streaks"] == {}
+    res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, name="Renamed"))
+    assert res["result"]["snapshot"]["chores"][0]["person"] == "person.robin"  # an older dash sends none
+    res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, person=None))
+    assert res["result"]["snapshot"]["chores"][0]["person"] is None
+    for bad in ("Robin", 5, ""):
+        res = await call(client, "chore/save", chore_id=cid, **chore_payload(setup, person=bad))
+        assert res["error"] == {"code": "invalid", "message": "Pick a person from the list."}, bad
+
+
+async def test_done_with_and_without_a_person_by_websocket(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    _, snap = await add_chore(client, setup)
+    occ = snap["open"][0]["id"]
+    bad = await call(client, "act", occurrence_id=occ, action="done", person="Robin")
+    assert bad["error"] == {"code": "invalid", "message": "Pick a person from the list."}
+    res = await call(client, "act", occurrence_id=occ, action="done", person="name:robin")
+    assert res["result"]["snapshot"]["streaks"] == {"name:robin": 1}
+    undo = await call(client, "undo", action_id=res["result"]["action_id"])
+    assert undo["result"]["snapshot"]["streaks"] == {}
+    for extra in ({}, {"person": None}):
+        occ = undo["result"]["snapshot"]["open"][0]["id"]
+        res = await call(client, "act", occurrence_id=occ, action="done", **extra)
+        assert res["success"] and res["result"]["snapshot"]["streaks"] == {}
+        undo = await call(client, "undo", action_id=res["result"]["action_id"])
+    # skip, snooze and restart ignore it, even a bad one
+    occ = undo["result"]["snapshot"]["open"][0]["id"]
+    for action in ("snooze", "restart", "skip"):
+        res = await call(client, "act", occurrence_id=occ, action=action, person="Robin")
+        assert res["success"] and res["result"]["snapshot"]["streaks"] == {}, action
+
+
+async def test_services_take_a_person(hass, setup):
+    runtime = hass.data[DOMAIN]
+    base = {"category_id": "cleaning", "where_kind": "house", "reset_days": 30}
+    out = await hass.services.async_call(
+        DOMAIN, "add_chore", {**base, "name": "Gutters", "person": "person.robin"}, blocking=True, return_response=True)
+    cid = out["id"]
+    assert runtime.snapshot()["chores"][0]["person"] == "person.robin"
+    await hass.services.async_call(DOMAIN, "complete", {"chore_id": cid, "person": "person.robin"}, blocking=True)
+    assert runtime.snapshot()["streaks"] == {"person.robin": 1}
+    await hass.services.async_call(DOMAIN, "complete", {"chore_id": cid}, blocking=True)  # credits nobody
+    await hass.services.async_call(DOMAIN, "complete", {"chore_id": cid, "person": None}, blocking=True)
+    assert runtime.snapshot()["streaks"] == {"person.robin": 1}
+    from homeassistant.exceptions import ServiceValidationError
+    with pytest.raises(ServiceValidationError, match="Pick a person from the list."):
+        await hass.services.async_call(DOMAIN, "complete", {"chore_id": cid, "person": "Robin"}, blocking=True)
+    with pytest.raises(ServiceValidationError, match="Pick a person from the list."):
+        await hass.services.async_call(DOMAIN, "add_chore", {**base, "name": "X", "person": "Robin"}, blocking=True)
+    with pytest.raises(vol.Invalid):  # only complete and add_chore take one
+        await hass.services.async_call(DOMAIN, "skip", {"chore_id": cid, "person": "person.robin"}, blocking=True)
+    assert len(runtime.snapshot()["chores"]) == 1
+
+
+async def test_photo_of_the_largest_size_goes_through_both_ways(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, _ = await add_chore(client, setup)
+    missing = await call(client, "photo", chore_id=cid)
+    assert missing["error"]["code"] == "not_found"
+    data = base64.b64encode(b"\xff\xd8\xff" + bytes(range(256)) * ((PHOTO_MAX - 3) // 256)
+                            + bytes((PHOTO_MAX - 3) % 256)).decode("ascii")
+    assert len(base64.b64decode(data)) == PHOTO_MAX
+    saved = await call(client, "photo/save", chore_id=cid, data=data, by="Robin")
+    assert saved["success"], saved
+    ver = saved["result"]["photo"]
+    assert ver and saved["result"]["snapshot"]["chores"][0]["photo"] == ver
+    assert data[:100] not in str(saved["result"]["snapshot"])
+    got = await call(client, "photo", chore_id=cid)
+    assert got["result"] == {"photo": ver, "data": data}
+    removed = await call(client, "photo/save", chore_id=cid, data=None)
+    assert removed["result"]["photo"] is None and removed["result"]["snapshot"]["chores"][0]["photo"] is None
+    assert (await call(client, "photo", chore_id=cid))["error"]["code"] == "not_found"
+
+
+async def test_photo_save_refuses_bad_pictures_and_unknown_chores(hass, setup, hass_ws_client):
+    client = await hass_ws_client(hass)
+    cid, _ = await add_chore(client, setup)
+    jpeg = base64.b64encode(b"\xff\xd8\xff\xe0made-up").decode("ascii")
+    for bad in (base64.b64encode(b"\xff\xd8\xff" + bytes(PHOTO_MAX)).decode("ascii"), "not base64!",
+                base64.b64encode(b"\x89PNG\r\n\x1a\n").decode("ascii"), base64.b64encode(b"<svg/>").decode("ascii"), 7):
+        res = await call(client, "photo/save", chore_id=cid, data=bad)
+        assert res["error"] == {"code": "invalid", "message": "That photo can't be used. Pick another."}
+    assert not (await call(client, "photo/save", chore_id=cid))["success"]  # data is required: null removes
+    assert (await call(client, "photo/save", chore_id="nope", data=jpeg))["error"]["code"] == "not_found"
+    await call(client, "chore/archive", chore_id=cid)
+    assert (await call(client, "photo/save", chore_id=cid, data=jpeg))["error"]["code"] == "not_found"
+    assert (await call(client, "photo", chore_id=cid))["error"]["code"] == "not_found"
+
+
+async def test_photo_commands_need_no_admin(hass, setup, hass_ws_client, hass_read_only_access_token):
+    admin = await hass_ws_client(hass)
+    cid, _ = await add_chore(admin, setup)
+    jpeg = base64.b64encode(b"\xff\xd8\xff\xe0made-up").decode("ascii")
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await call(reader, "photo/save", chore_id=cid, data=jpeg))["success"]
+    assert (await call(reader, "photo", chore_id=cid))["result"]["data"] == jpeg
