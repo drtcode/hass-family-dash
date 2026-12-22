@@ -174,7 +174,7 @@ npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
 npm run test:ui    # about 665 interaction checks in Chromium, four blocks at a time (needs `npm run dev` running and a build; fixtures/ is optional)
-npm run shots      # [scale] [--house] [--workers N]: screenshots to shots/, four at a time, on the made-up house (needs `npm run dev`)
+npm run shots      # [scale] [--house] [--workers N] [--only text]: screenshots to shots/, four at a time, on the made-up house (needs `npm run dev`); --only keeps the shots with that text in their name
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
 npm run art-presets -- --all  # check each art style finds enough public-domain images

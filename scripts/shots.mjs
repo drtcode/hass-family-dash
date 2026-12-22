@@ -3,10 +3,11 @@
 // because they show the house. Every PNG goes to shots/ (git-ignored). Each page asks the dev server for its set with the
 // `x-dash-fixtures` header (scripts/fixture-set.mjs), so it works whatever the server serves by default.
 // Every row picks lights and rooms by position, so any snapshot works. The shots run on N workers (default 4), each on its own page.
-// node scripts/shots.mjs [scale] [--house] [--workers N] -> shots/*.png
+// `--only text` keeps the shots with that text in their name, in any case.
+// node scripts/shots.mjs [scale] [--house] [--workers N] [--only text] -> shots/*.png
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
-import { parseShotArgs } from './shots-args.mjs';
+import { parseShotArgs, pickShots } from './shots-args.mjs';
 import { runPool } from './ui-pool.mjs';
 
 const require = createRequire(import.meta.url);
@@ -14,7 +15,7 @@ const { chromium } = require('playwright');
 let opts;
 try { opts = parseShotArgs(process.argv.slice(2)); }
 catch (e) { console.error(`shots: ${e.message}`); process.exit(2); }
-const { scale, house, workers } = opts;
+const { scale, house, workers, only } = opts;
 const set = house ? 'house' : 'sample';
 const base = 'http://127.0.0.1:5173/';
 const morning = '2026-12-11T07:42:00Z'; // the harness runs on GMT
@@ -286,6 +287,9 @@ const sheets = {
   },
 };
 
+const picked = pickShots(shots, only);
+if (!picked.length) { console.error(`shots: no shot has “${only}” in its name`); process.exit(2); }
+
 // Does the dev server know the header? An older one ignores it and serves its default set.
 {
   let res;
@@ -334,9 +338,9 @@ async function shoot([name, w, h, qs, sheet]) {
 
 console.log(`shots: fixtures ${set}, ${workers} worker${workers === 1 ? '' : 's'}, scale ${scale}`);
 const started = Date.now();
-const done = await runPool(shots, workers, shoot);
+const done = await runPool(picked, workers, shoot);
 await browser.close();
 for (const d of done) console.log(d.line);
 const errors = done.flatMap((d) => d.errors);
 if (errors.length) { console.log('ERRORS:\n' + errors.join('\n')); process.exitCode = 1; }
-console.log(`shots: ${shots.length} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+console.log(`shots: ${picked.length} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
