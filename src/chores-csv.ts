@@ -45,7 +45,7 @@ function separator(text: string): string {
   return [',', ';', '\t'].reduce((a, b) => (n(b) > n(a) ? b : a));
 }
 
-const column = (h: string) => h.replace(/\(.*?\)/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+const column = (h: string) => h.replace(/\([^()]*\)/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
 const KNOWN = HEADER.map(column);
 const norm = (s: string) => s.trim().toLowerCase();
 

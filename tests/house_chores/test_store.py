@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -512,3 +513,41 @@ def test_archive_deletes_the_photo_and_unknown_chores_are_not_found(store):
             with pytest.raises(StoreError) as err:
                 call()
             assert err.value.code == "not_found"
+
+MARKER = b"made-up-photo-marker;"
+
+
+def marked(n=5000):
+    return b"\xff\xd8\xff" + MARKER * n
+
+
+def bytes_on_disk(store):
+    """Everything SQLite keeps for the store: the file and, when it is there, its write-ahead log."""
+    base = Path(store.path)
+    return b"".join(p.read_bytes() for p in (base, base.with_name(base.name + "-wal")) if p.exists())
+
+
+@pytest.mark.parametrize("how", ["remove", "replace", "archive"])
+def test_a_photo_that_leaves_leaves_no_bytes_in_the_file(store, how):
+    cid = add(store)
+    store.save_photo(cid, marked(), NOW, None, None)
+    assert MARKER in bytes_on_disk(store)
+    if how == "archive":
+        store.archive_chore(cid, TODAY, NOW, None, None)
+    else:
+        store.save_photo(cid, None if how == "remove" else b"\xff\xd8\xff small", NOW, None, None)
+    assert MARKER not in bytes_on_disk(store)
+
+
+def test_start_up_deletes_the_photo_of_an_archived_chore(store):
+    """v0.35.0, after an install is taken back, archives a chore without knowing the photos table."""
+    gone, kept = add(store), add(store, name="Sink")
+    store.save_photo(gone, marked(), NOW, None, None)
+    store.save_photo(kept, JPEG, NOW, None, None)
+    con = sqlite3.connect(store.path)
+    with con:
+        con.execute("UPDATE chores SET active = 0 WHERE id = ?", (gone,))
+    con.close()
+    store.init(NOW)
+    assert rows(store, "SELECT chore_id FROM photos") == [{"chore_id": kept}]
+    assert MARKER not in bytes_on_disk(store)

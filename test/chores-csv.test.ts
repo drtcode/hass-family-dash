@@ -131,6 +131,12 @@ test('what is not a chores CSV: missing columns, no known column, a spreadsheet,
   assert.equal(parsed(many(500)).rows.length, 500);
 });
 
+test('a header full of brackets that never close is turned down at once, not after many seconds', () => {
+  const t0 = performance.now();
+  assert.match(error('('.repeat(199 * 1024)), /not a chores file/);
+  assert.ok(performance.now() - t0 < 2000, `took ${Math.round(performance.now() - t0)} ms`);
+});
+
 test('the template: the header line only, with a BOM and CRLF; it parses to no rows, and with one row filled in to one', () => {
   assert.equal(CSV_TEMPLATE_NAME, 'house-chores-template.csv');
   assert.equal(csvTemplate(), `\uFEFF${HEAD}\r\n`);

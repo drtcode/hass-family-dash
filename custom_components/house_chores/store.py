@@ -129,6 +129,8 @@ class ChoreStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
+        # A removed photo's bytes are overwritten, so later backups don't hold the picture.
+        conn.execute("PRAGMA secure_delete=ON")
         return conn
 
     @contextmanager
@@ -172,6 +174,8 @@ class ChoreStore:
             self._create_v1()
         if version < 2:
             self._migrate_v2()
+        with self._tx() as conn:  # v0.35.0, after an install is taken back, archives without knowing the photos table
+            conn.execute("DELETE FROM photos WHERE chore_id IN (SELECT id FROM chores WHERE active = 0)")
 
     def _create_v1(self) -> None:
         with self._tx() as conn:
