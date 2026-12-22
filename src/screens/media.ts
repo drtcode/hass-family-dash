@@ -117,7 +117,6 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
         </section>
         ${strip ? azStrip(host, tab, letters(list)) : nothing}
         <aside class="libside">
-          ${marked ? html`<button class="markedbtn num" @click=${(e: Event) => openMarked(host, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}${marked} marked for delete</button>` : nothing}
           <section class="card dlq" aria-labelledby="dlq">
             <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${queueSummary(q)}</span></div>
             ${host.arrRep?.state === 'done' ? html`<p class="repdone" role="status">Looking for another copy of ${host.arrRep.title}.</p>` : nothing}
@@ -128,6 +127,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
             <button class="findall ${host.arrAll}" ?disabled=${!miss.total || host.arrAll === 'searching'} @click=${(e: Event) => gate(host, !config.kids.find, () => arrSearchAll(host), e)}>
               ${icon(host.arrAll === 'searching' ? mdiClockOutline : host.kidSafe && !config.kids.find ? mdiLockOutline : mdiMagnify)}${host.arrAll === 'searching' ? `Searching for ${miss.total}…` : miss.total ? 'Find all missing' : 'Nothing missing'}</button>
           </section>
+          ${marked ? html`<button class="markedbtn num" @click=${(e: Event) => openMarked(host, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}${marked} marked for delete</button>` : nothing}
         </aside>
       </div>`;
 }

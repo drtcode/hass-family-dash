@@ -160,7 +160,7 @@ export const mediaStyles = css`
   .pchip.miss { background: var(--ink); color: var(--bg); }
   .pchip.dl, .pchip.search { background: var(--glow); color: var(--glow-ink); }
   .pchip.dl i, .pchip.search i { background: var(--lamp); }
-  /* The column scrolls by itself (v0.32: the "marked for delete" button takes room at its top). The 4 px of padding keeps focus outlines unclipped. */
+  /* The column scrolls by itself (v0.32: a long queue pushes Find all missing and the "marked for delete" button under it). The 4 px of padding keeps focus outlines unclipped. */
   .libside { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 8px; margin: -4px; padding: 4px; max-height: calc(100dvh - 16px); overflow-y: auto; }
   .libside > * { flex: none; }
   .dlq .hd { flex-wrap: wrap; } /* the count names each state, so it can be long */
