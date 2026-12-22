@@ -294,6 +294,7 @@ Without a snapshot the harness uses `house.example.json`.
 line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). A line before it says
 which fixtures it ran on, how many workers and how long it took. It runs on the sample
 house (`?house=sample`) with a frozen daytime clock, so it works on any snapshot and needs no `house.config.json`.
+It starts Chromium with full font hinting, so text is as wide as in the PR check on GitHub.
 It runs four blocks at a time, each in its own browser context, and prints in block order. A long block runs as
 several parts side by side (`export const parts`; each section starts `if (part(n))`), and the longest jobs start first, by the
 seconds in `scripts/ui/times.json`. A check waits for what it
