@@ -15,16 +15,18 @@ Home Assistant's own rooms and floors, so it works with no setup, and updates it
    ```
 2. **Install.** In HA's **Terminal & SSH** add-on:
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/6388b4978a1c75c2bef711e197eb2e1f3623d3d3/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 6388b4978a1c75c2bef711e197eb2e1f3623d3d3
+   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/0ea183db4a3a01972609daec0e537c5e249dd2f0/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 0ea183db4a3a01972609daec0e537c5e249dd2f0
    ```
-   If it ends by printing a **Developer tools → Actions** step, run that step in HA.
+   If it ends by printing a **Developer tools → Actions** step, run that step in HA. If the response says
+   `restart`, open Home as an admin and hold **Hold to restart**.
 3. **Open Home** in the sidebar (`/family`). Everything is discovered.
 4. **Optional:** add your family, a kid-safe tablet user and renames (see Settings below).
-5. **Updates:** admins see **Update ready** on the dashboard. Hold the button to install. To look right away:
-   ⚙ Settings → **Updates** → **Check now**. Right under it, **Installer line** has the command for the Terminal & SSH
-   add-on with a **Copy** button: pick **Dashboard**, **TV & Movies** or **House chores** (only what is installed is
-   listed). When one needs a run, it is picked and says why; otherwise run it only when the release notes say so. The
-   lines pin the commit of the release you are running. Manual installs (no update sensor) don't show it.
+5. **Updates:** admins see **Update ready** on the dashboard. **Hold to update** installs the dashboard and its files
+   in Home Assistant, TV & Movies and House chores included. When a release needs a restart, **Hold to restart** appears
+   too: Home Assistant restarts when you hold it, not before. To look right away: ⚙ Settings → **Updates** →
+   **Check now**. Under it, **Installer line** has one command for the Terminal & SSH add-on with a **Copy** button. It
+   covers every installed part and says when a run is needed; otherwise run it only when the release notes say so. It
+   pins the commit of the release you are running. Manual installs (no update sensor) don't show it.
 
 [DEPLOY.md](DEPLOY.md) has the details: what the installer does, manual install, publishing and signing
 releases, and setting up a Windows wall tablet.
@@ -66,7 +68,9 @@ Also built in:
   listed by name only whose names give the same key (`Kai B.` and `Kai-B`) share one PIN. A person listed by name who
   is later listed by their `person` entity needs a new kid PIN.
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
-  signed with the maintainer's passphrase.
+  signed with the maintainer's passphrase. **Hold to update** installs every file and checks Home Assistant's
+  configuration when a file it reads at start changed; a problem puts the old files back. Home Assistant restarts only on
+  **Hold to restart**.
 - **Swipes:** swipe left or right to move through the sections in rail order (it stops at the ends). Swipes on a
   light dim it instead; inside a sheet nothing moves. Touch and pen only.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
@@ -81,7 +85,7 @@ Also built in:
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
   people's order and colours, names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
   self-signed switch, the kids' limits, the Quality table, Folders, Tags on Add); **PINs** (who has which kind of
-  PIN, Set now, kid PINs, setup and reset); **Updates** (what runs, Check now, the installer line). On the kid-safe tablet, a grown-up whose PIN is
+  PIN, Set now, kid PINs, setup and reset); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
   **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
@@ -106,7 +110,7 @@ Also built in:
 - **Warmth:** tap a room on Now for its thermostat: temperature, heating or not, humidity, mode, and the
   target (a Heat to / Cool to range on auto thermostats). Locked in kid-safe mode, like the Climate page.
 - **Stays current:** every screen checks the installed version every 10 minutes and reloads itself, when
-  nobody is touching it, to pick up a new release.
+  nobody is touching it, to pick up the installed release (also an older one, after an update was taken back).
 - **Version:** the running version sits in light grey at the bottom right.
 - **Short screens:** at about 617px tall (a 1080p tablet at 175% scaling) Now still fits without scrolling.
 - **Appliances:** washers, dryers, dishwashers, fridges, freezers, ovens, cooktops and hoods, whatever the brand
@@ -127,7 +131,7 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
 - **The library:** posters say what's missing, downloading, not out yet or not watching; **Find all missing**; ↻ **Refresh**.
   **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Watching** and
   **Missing only** sit beside them. **Watching** starts on and shows only the titles Sonarr or Radarr watches (monitors);
-  turn it off to see only the ones they don't. It never shows both at once. **Missing only** shows what's missing, and follows **Watching**: with Watching off it lists the unwatched titles that have something out which isn't here (a season whose episodes are turned off and have not aired yet counts too).
+  turn it off to see only the ones they don't. It never shows both at once. **Missing only** shows what's missing, and follows **Watching**: with Watching off it lists the unwatched titles that have something out which isn't here. For a show that means an episode that has aired and has no file (specials don't count). With a package from before v0.34, or more than 2000 such episodes, the dashboard estimates from the season counts, and then a season that is turned off and has not aired yet counts too.
   Each tab (TV, Movies) remembers its own **Watching**, **Missing only** and order (**To do first** or **A–Z**; a letter tap counts as A–Z) on this screen (the browser keeps them, so another tablet or phone starts with Watching on), and both switches combine with Find. **Nothing found:** when no title on the tab matches your words, **Search for it** opens Add with your words already searched; **Clear** empties Find. If the title is in the library but **Watching** or **Missing only** hides it, only **Clear** shows, with a line such as "2 more with Watching off" that names the switch to change. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
 - **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
   episodes (or when, for a movie), SD | HD | 4K and tags. The sheet remembers your picks until it closes.
@@ -154,14 +158,14 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
   who may (and the grown-ups); otherwise it says **Grown-up**. Unrated titles and Find missing follow the house settings.
   On the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
   other than the default, Watching, Delete, the Marked for delete list and its Undo, Replace, and Find missing (if turned off) ask for a grown-up's PIN.
-- When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
+- **Updating:** **Hold to update** brings the package's new calls; **Hold to restart** appears when they need a restart.
 
 ## House chores
 
 Optional: Rooms gets a chore list when the **House chores** integration is installed (a small Home Assistant add-on of
 our own; it keeps the chores in `/config/house_chores.db`, which HA's backups include). Without it, Rooms looks as it did.
 - **Set up** in 2 steps (DEPLOY §3c): run the installer line with `--chores`, then add **House chores** in Settings →
-  Devices & services.
+  Devices & services. Later releases update it with **Hold to update**.
 - **Room cards:** each shows its most urgent chore with a round tick to mark it done, a badge (overdue, today, soon)
   and **+N more**. Tap the name to open the room's sheet. A room with nothing due says when the next chore is.
 - **A room's sheet** has a **Controls · Chores** switch. Chores lists everything for that room, by category: **Done**,
@@ -219,7 +223,12 @@ show your own private snapshot, so screenshots aren't committed.
 A request header, `x-dash-fixtures: sample` or `house`, picks the set for that request. It wins over `DASH_FIXTURES`
 (an empty header counts as none, any other value gets a 400, and `house` without `fixtures/` gets a 404). `npm run shots`
 sends it on every page: it shows the made-up house by default, and `-- --house` shows your own snapshot, so save those
-PNGs only in your private repo. `test:ui` sends no header.
+PNGs only in your private repo. `npm run test:ui -- --house` or `-- --sample` sends it on every page too, so one dev
+server can run both sets at once; with neither, test:ui takes what the server serves.
+
+Your own `house.config.json` shows in the harness only with a snapshot in `fixtures/`: the dev server hands it out as
+`/fixtures/house.config.json` with the house set only, and refuses it (and `deploy/family_dash.yaml`) at any other path.
+Without a snapshot the harness uses `house.example.json`.
 
 `npm run test:ui` runs every numbered block even when one crashes, then prints the FAIL lines and one summary
 line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). A line before it says
@@ -232,14 +241,15 @@ The checks live one per file in `scripts/ui/blocks/`, run in name order, and sha
 a check, read the helpers and its block file only (`scripts/ui/blocks/03-….mjs` runs with `-- --only 3`).
 Options: `-- --only 44` (one block by number) or `-- --only preview` (blocks whose title has the word),
 `-- --list` (print the block titles, no browser), `-- --verbose` (print the PASS lines too),
-`-- --workers N` (blocks at a time; `--workers 1` runs them one by one).
+`-- --workers N` (blocks at a time; `--workers 1` runs them one by one), `-- --house` or `-- --sample` (which fixtures).
 
 Every pull request into `main` and every push to `main` runs the PR check (`.github/workflows/checks.yml`, job **test, build, test:ui**): `npm ci`,
 `npm test`, `npm run build`, then `npm run test:ui` on `fixtures.sample/`. Read its result on the pull request instead of
 running test:ui by hand.
 
 Before each release, follow the [release checklist](DEPLOY.md#release-checklist): it includes updating this README
-and DEPLOY.md for every user-visible change. `npm test` checks the version and the `--arr` note.
+and DEPLOY.md for every user-visible change. `npm test` checks the version, the restart note in the CHANGELOG, the restart
+files' marker and the commit the installer lines pin.
 
 Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?house=sample`
 (made-up house settings, no `house.config.json`), `?sample=1` (two made-up calendars, Family and Chores, with sample events),
@@ -253,12 +263,20 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 `?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?nologin=1` (the last person has no login), `?pinsfail=1` (the PIN record can't be read),
 `?user=tablet` (a tablet user linked to the kid-safe person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 
+Updates and restarts (I-063): `?update_ok=1` (Hold to update succeeds; without it the signature check fails), `&update_ha=1` (and Home Assistant's files then wait for a restart),
+`?update_ok=lost` (the connection drops during the install),
+`?hafiles=old|restart|other` (an updater from before v0.34.0; installed files waiting for a restart; files that don't match and that a restart wouldn't change),
+`&checkcfg=fail|fail2|lost` (the configuration check says no until the update is undone; always; the connection drops during it),
+`&restartha=refuse|same|lost|never|drop` (Home Assistant refuses the restart; restarts with the same files; drops the connection before it answers; goes down and stays down; the
+connection drops, nothing restarts and the call returns as if it had worked),
+`&undo=fail` (the updater can't undo). `window.dash.socket(false|true)` drops the connection; `window.dash.haRestart()` restarts Home Assistant from elsewhere.
+
 House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=0` (no integration installed). Without the flag the harness has no integration.
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
-`&arrold=1|019|021|023|029|031` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, v0.29 without the Replace calls, or v0.31 without Undo),
-`&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail|undofail` (Delete: a show and a movie are already tagged "delete"; `fail`: both Delete calls answer 500; `undofail`: as `1`, and both Undo calls answer 500), `&arrtwins=0` (no `_insecure` twins),
+`&arrold=1|019|021|023|029|031` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, v0.29 without the Replace calls, or v0.31 without Undo), `&arrold=032` (a v0.32 package, without the unwatched-missing call),
+`&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), `&arrunaired=1` (with `&arrunwatched=1`: one more unwatched show whose missing episodes have not aired), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail|undofail` (Delete: a show and a movie are already tagged "delete"; `fail`: both Delete calls answer 500; `undofail`: as `1`, and both Undo calls answer 500), `&arrtwins=0` (no `_insecure` twins),
 `&arrdown=1|html|sonarr|radarr` (an outage, a proxy's sign-in page, or one app down from the start), `&arrreplace=fail` (both Replace calls answer 500), `&arrfast=1` (shorter waits),
 `&preview=slow|error|offline|real` (a movie's Preview: a local stub, `src/dev/preview-stub.html`, that never answers, reports an error, a browser that is offline, or the real YouTube).
 Under `?arr=1` the Sonarr queue carries a two-episode season pack (two rows, one download); Replace removes a queue item and, a second later, a Waiting copy appears. `window.__ARR__.down = 'sonarr'|'radarr'|'1'` takes one app or both down; `window.__ARR__.queue` holds the two queue lists.
@@ -274,13 +292,15 @@ Watching, Missing only and the order are kept per tab in localStorage under `fam
   house's settings. They reach the panel through `panel_custom`'s `config:`, so `dash.js` carries no house data
   (files under `/local/` are public).
 - `src/arr.ts`: TV & Movies (Sonarr and Radarr through fixed rest_commands): the calls, the library, search and A–Z,
-  adding. `scripts/arr-package.mjs` writes `deploy/family_dash_arr.yaml` (and `deploy/arr.hash`).
+  adding. `scripts/arr-package.mjs` writes `deploy/family_dash_arr.yaml`.
 - `src/fit.ts`: how many rows of scenes and lights Now keeps on the wall tablet (pure: panel.ts measures and calls it).
 - `src/preview.ts`, `src/show-preview.ts`: a movie's Preview (the trailer's URL, the button's state, the PIN rule, the player's messages; and the window).
 - `src/settings.ts`: the settings saved from the ⚙ sheet (house and tablet layers), checked field by field.
 - `src/dev/`: the dev harness (`harness.ts`, a mock Home Assistant) and `arr-mock.ts` (a made-up Sonarr and Radarr).
 - `install.sh`, `deploy/update.py`, `deploy/family_dash_updater.yaml`: the installer and signed updates.
-  `scripts/sign.mjs` signs releases; `scripts/release.mjs` runs a release (`npm run release`).
+  `src/updater.ts` decides what Hold to update and Hold to restart do (pure). `scripts/ha-files.mjs` collects what a
+  release puts in Home Assistant (`ha-files.json`) and writes the restart files' marker (`deploy/ha.hash`).
+  `scripts/sign.mjs` checks and signs releases; `scripts/release.mjs` runs a release (`npm run release`).
 - `DEPLOY.md`: installing on Home Assistant, publishing releases, the wall tablet.
 - `house.example.json`: example settings. Copy it to `house.config.json`, which git ignores, so your house's
   details never reach the repo.

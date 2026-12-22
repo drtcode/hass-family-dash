@@ -20,6 +20,11 @@ export let browser = null;
 const store = new AsyncLocalStorage();
 const current = () => { const s = store.getStore(); if (!s) throw new Error('test:ui: check() or track() ran outside a block'); return s; };
 export const check = (name, ok, extra = '') => { current().results.push([ok ? 'PASS' : 'FAIL', name, extra]); };
+/** The fixture set every page asks for (`--house` / `--sample`); '' takes the dev server's default. */
+let fixtureSet = '';
+export const useFixtures = (set) => { fixtureSet = set; };
+/** The route that asks for one fixture set. Only fixture requests get the header. */
+const askFor = (page, set, how = 'continue') => page.route(`${base}fixtures/**`, (r) => r[how]({ headers: { ...r.request().headers(), 'x-dash-fixtures': set } }));
 /** The console lines of this block's pages. Take it once at the top of the block (or in the helper that opens the page) and let listeners close over it. */
 export const blockLogs = () => current().logs;
 
@@ -29,15 +34,18 @@ export const DAY = '2026-12-11T14:00:00Z';
  * Registers a page the running block opened, and makes it behave the same everywhere in the suite:
  * a missing element fails in 4 s (not Playwright's 30 s), the house is the sample house, and the clock starts at DAY.
  * `page.goto` is wrapped, so pages made with browser.newPage() directly get this too.
+ * With `--house` or `--sample` a page on the dev server asks for that set. Its route hands on with fallback(), so a page's own
+ * `fixtures` route (older, so asked after it) still wins. Other pages get no route: Playwright turns a routed page's HTTP cache off.
  * A block that needs real timers opens its page with { clock: false }.
  */
 export function track(page) {
   current().opened.add(page);
   page.setDefaultTimeout(4000);
   const goto = page.goto.bind(page);
-  let clocked = false;
+  let clocked = false, routed = !fixtureSet;
   page.goto = async (url, o) => {
     if (typeof url === 'string' && url.startsWith(base)) {
+      if (!routed) { routed = true; await askFor(page, fixtureSet, 'fallback'); }
       if (!/[?&]house=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'house=sample';
       if (!clocked && page.__clock !== false && !/[?&]now=/.test(url)) { clocked = true; page.__clocked = true; await page.clock.install({ time: DAY }); }
     }
@@ -96,7 +104,7 @@ export async function settled(page) {
 export async function open(qs, viewport = { width: 1280, height: 800 }, { clock = true, fixtures } = {}) {
   const page = await browser.newPage({ viewport });
   page.__clock = clock;
-  if (fixtures) await page.route(`${base}fixtures/**`, (r) => r.continue({ headers: { ...r.request().headers(), 'x-dash-fixtures': fixtures } }));
+  if (fixtures) await askFor(page, fixtures);
   const calls = [];
   page.on('console', (m) => { if (m.text().startsWith('[mock] callService')) calls.push(m.text()); });
   await page.goto(base + qs, { waitUntil: 'networkidle' });

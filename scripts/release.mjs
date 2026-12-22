@@ -1,5 +1,6 @@
 // One-command release, on the maintainer's own computer (Windows, macOS or Linux):
 //   npm run release -- v0.13.0            check, tag (unless already tagged), wait for the build, sign
+//   npm run release -- v0.34.0 --skip-dash-check   sign without building dash.js here (scripts/sign.mjs)
 //   npm run release -- v0.13.0 --dry-run  check only: no fetch-merge, tag, push, or signing
 //   npm run release -- v0.13.0 --yes      skip the y/N question (needed when not in a terminal)
 // Needs git and the `gh` CLI logged in. The passphrase is typed into sign.mjs's hidden prompt, nowhere else.
@@ -9,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { cmp, HA_FILES_FROM, signTag } from './sign.mjs';
 
 export const VERSION_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
 const POLL_MS = 10_000;
@@ -34,10 +36,19 @@ export function checkFiles(version, pkgText, changelogText) {
   return out;
 }
 
-/** The CHANGELOG's positive "re-run --arr" line (never "No need to run"). */
-export const ARR_AGAIN = /Run the `?--arr`? installer line again|Run `install\.sh --arr` again/i;
-/** A release whose arr package changed must tell people to re-run the installer line; an unchanged one may say anything. */
-export const arrNoteOk = (section, changed) => !changed || ARR_AGAIN.test(section ?? '');
+/** How a CHANGELOG section says that this release restarts Home Assistant. */
+export const RESTARTS = /Hold to restart after this update|Run (?:the )?installer line/i;
+const NO = /\b(no|not|never|without)\b|n't\b|n’t\b/i;
+/** A release whose restart files changed must say so; an unchanged one may say anything. A sentence that says no
+ *  ("No need to run the installer line") doesn't count. */
+export function restartNoteOk(section, changed) {
+  if (!changed) return true;
+  const sentences = (section ?? '')
+    .replace(/[*`]/g, '')
+    .split(/\n(?=\s*(?:[-#]|$))/) // one bullet or heading at a time, its wrapped lines joined
+    .flatMap((part) => part.replace(/\s+/g, ' ').split(/(?<=[.!?:;])\s/));
+  return sentences.some((s) => { const hit = RESTARTS.exec(s); return !!hit && !NO.test(s.slice(0, hit.index)); });
+}
 
 /** The soft docs prompt: code or deploy files changed since the last release, but neither README.md nor DEPLOY.md. */
 export function docsWarning(files, prev = 'the last release') {
@@ -45,8 +56,6 @@ export function docsWarning(files, prev = 'the last release') {
   const docs = files.some((f) => f === 'README.md' || f === 'DEPLOY.md');
   return code && !docs ? `README.md and DEPLOY.md unchanged since ${prev}.` : null;
 }
-
-const cmp = (a, b) => { const x = VERSION_RE.exec(a), y = VERSION_RE.exec(b); for (let i = 1; i <= 3; i++) { const d = Number(x[i]) - Number(y[i]); if (d) return d; } return 0; };
 
 /** The newest tag below `version`, for "what's in this release". */
 export function previousTag(tags, version) {
@@ -60,7 +69,9 @@ export function runState(runs) {
   return r.conclusion === 'success' ? { state: 'ok' } : { state: 'failed', url: r.url, conclusion: r.conclusion };
 }
 
-export const hasAssets = (assets) => ['dash.js', 'dash.js.sha256'].every((n) => assets.some((a) => a.name === n));
+/** Is the build done? From v0.34.0 on it also attaches ha-files.json; an older tag can still be signed without it. */
+export const hasAssets = (assets, version) => ['dash.js', 'dash.js.sha256', ...(cmp(version, HA_FILES_FROM) >= 0 ? ['ha-files.json'] : [])]
+  .every((n) => assets.some((a) => a.name === n));
 
 /** Runs a program, no shell. Returns trimmed stdout; throws with stderr on failure. */
 function execRun(cwd) {
@@ -149,13 +160,13 @@ export async function release(o) {
     log(`Tagged and pushed ${version}.`);
   }
 
-  // 5. Wait for GitHub Actions to build and attach dash.js + its fingerprint.
+  // 5. Wait for GitHub Actions to build and attach dash.js, its fingerprint and ha-files.json.
   const until = now() + TIMEOUT_MS;
   log('Waiting for GitHub to build the release (about 2 minutes)…');
   for (;;) {
     let assets = [];
     try { assets = JSON.parse(run('gh', ['release', 'view', version, '--repo', repo, '--json', 'assets'])).assets ?? []; } catch { /* not created yet */ }
-    if (hasAssets(assets)) break;
+    if (hasAssets(assets, version)) break;
     let runs = [];
     try { runs = JSON.parse(run('gh', ['run', 'list', '--workflow', 'release.yml', '--branch', version, '--repo', repo, '--limit', '1', '--json', 'status,conclusion,url'])); } catch { /* not started yet */ }
     const st = runState(runs);
@@ -173,7 +184,6 @@ export async function release(o) {
 async function cli(args) {
   const version = args.find((a) => !a.startsWith('--'));
   const cfg = JSON.parse(readFileSync('deploy/updater.json', 'utf8'));
-  const { signTag } = await import('./sign.mjs');
   await release({
     version,
     dryRun: args.includes('--dry-run'),
@@ -181,7 +191,7 @@ async function cli(args) {
     repo: cfg.repo,
     run: execRun(process.cwd()),
     confirm: process.stdin.isTTY ? askYes : undefined,
-    sign: (v) => signTag(v),
+    sign: (v) => signTag(v, args.filter((a) => a === '--skip-dash-check')),
   });
 }
 

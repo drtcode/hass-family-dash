@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { parseWorkers, pickBlocks, report, runPool, until } from '../scripts/ui-pool.mjs';
+import { parseSet, parseWorkers, pickBlocks, report, runPool, until } from '../scripts/ui-pool.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const json = (p: string) => JSON.parse(read(p));
@@ -61,7 +61,7 @@ test('fixtures.sample: each cal_<id>.json matches a calendar in states.json, and
   for (const f of files) assert.ok(cals.includes(f.slice('cal_'.length, -'.json'.length)), `${f} belongs to a calendar`);
 });
 
-test('fixtures.sample: it has what the 51 blocks look for', () => {
+test('fixtures.sample: it has what the blocks look for', () => {
   const dom = (d: string) => states.filter((s) => s.entity_id.startsWith(`${d}.`));
   assert.ok(dom('person').filter((p) => p.attributes.user_id).length >= 3, 'two adults and the kid-safe person, each with a login');
   assert.ok(dom('person').some((p) => String(p.attributes.friendly_name).toLowerCase() === 'kiosk'), 'the kid-safe person the harness looks for');
@@ -102,8 +102,8 @@ const blockInfo = blockFiles.map((file) => {
   return { file, text, title: m ? m[1].replace(/\\(.)/g, '$1') : null };
 });
 
-test('blocks: 53 files, each named NN-slug.mjs, and nothing else in the folder', () => {
-  assert.equal(blockFiles.length, 53);
+test('blocks: 54 files, each named NN-slug.mjs, and nothing else in the folder', () => {
+  assert.equal(blockFiles.length, 54);
   for (const f of blockFiles) assert.match(f, /^\d{2}[a-z]?-[a-z0-9-]+\.mjs$/, f);
 });
 
@@ -129,8 +129,8 @@ test('blocks: --only picks by the number in the title, not the padded file name'
   const preview = files('preview');
   assert.equal(preview.length, 1);
   assert.match(preview[0], /^44-/);
-  assert.deepEqual(files(null), blockFiles, 'no value keeps all 53, in name order');
-  assert.equal(files('').length, 53, 'an empty value is no value');
+  assert.deepEqual(files(null), blockFiles, 'no value keeps all 54, in name order');
+  assert.equal(files('').length, 54, 'an empty value is no value');
   assert.equal(files('99').length, 0);
   const order = files(null);
   assert.ok(order.indexOf(order.find((f) => f.startsWith('12-'))!) < order.indexOf(order.find((f) => f.startsWith('12b-'))!), '12 comes before 12b');
@@ -209,6 +209,13 @@ test('ui-pool: --workers parses (default 4, --workers 1, a bad value is an error
   assert.equal(parseWorkers(['--workers', '1']), 1);
   assert.equal(parseWorkers(['--verbose', '--workers', '8']), 8);
   for (const bad of [['--workers'], ['--workers', 'x'], ['--workers', '0'], ['--workers', '-2'], ['--workers', '2.5']]) assert.throws(() => parseWorkers(bad), /--workers needs a whole number/, bad.join(' '));
+});
+
+test('ui-pool: --house and --sample pick the fixture set; neither leaves it to the server; both are an error', () => {
+  assert.equal(parseSet([]), '');
+  assert.equal(parseSet(['--only', '9', '--house']), 'house');
+  assert.equal(parseSet(['--sample', '--verbose']), 'sample');
+  assert.throws(() => parseSet(['--house', '--sample']), /pick one/);
 });
 
 test('ui-pool: until returns true as soon as the condition holds, and false at the timeout without throwing', async () => {

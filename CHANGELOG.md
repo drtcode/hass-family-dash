@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.34.0
+- **Hold to update installs everything:** the dashboard and its files inside Home Assistant, TV & Movies and House chores included. A new release no longer needs the Terminal.
+- **Hold to restart:** Home Assistant restarts only when you hold it, and it shows only when a release needs a restart. It stays until then. If Home Assistant finds a problem in its configuration after an update, the old files come back and you are told.
+- **This once:** hold **Hold to update**, then **run the installer line one more time** (⚙ Settings → **Updates**). It restarts Home Assistant. After that, Hold to update does it all. The one line covers TV & Movies and House chores too.
+- **Fixed:** with **Watching** off, **Missing only** lists a show only when an episode has aired and isn't here. Hold to restart (or the installer line) brings this.
+- **Fixed:** a screen also reloads when an update is taken back, not only when a newer one arrives.
+- **Changed:** Settings shows one installer line instead of three.
+- **Changed:** on the wall tablet, the hold buttons on Now and in Notices are taller, so they are easier to hold.
+- Docs, tests and build tools.
+
 ## v0.33.0
 - **PIN for older kids:** pick them in ⚙ Settings → **PINs**, and each chooses their own PIN on the tablet. Signed in, a kid can add and preview up to their own rating limit and tick chores done (with Undo). Everything else stays grown-up only.
 - **A limit for each kid:** ⚙ Settings → Movies & TV → **Folders** has **Add or preview up to**.

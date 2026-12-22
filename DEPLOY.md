@@ -13,7 +13,10 @@ An install is these files under `/config`:
 | `packages/family_dash.yaml` | The panel and your house settings |
 | `packages/family_dash_arr.yaml` (optional) | TV & Movies: fixed calls to Sonarr and Radarr, and their address helpers (§3b) |
 | `custom_components/house_chores/` (optional) | House chores: the chore list in Rooms, stored in HA (§3c) |
-| `packages/family_dash_updater.yaml` + `family_dash/update.py` | Signed updates: a sensor that watches GitHub, and the action that installs a release after checking its signature |
+| `packages/family_dash_updater.yaml` + `family_dash/update.py` | Signed updates: a sensor that watches GitHub, the action that installs a release after checking its signatures, and a sensor that says which files Home Assistant loaded |
+
+**Hold to update** (§3) keeps all of these current, except your `family_dash.yaml` and `configuration.yaml`, which it
+never touches. It updates TV & Movies and House chores only when they are installed.
 
 ## 1. Install from GitHub (one command)
 
@@ -31,7 +34,7 @@ An install is these files under `/config`:
 
 **Then, in the add-on's terminal:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/6388b4978a1c75c2bef711e197eb2e1f3623d3d3/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 6388b4978a1c75c2bef711e197eb2e1f3623d3d3
+curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/0ea183db4a3a01972609daec0e537c5e249dd2f0/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 0ea183db4a3a01972609daec0e537c5e249dd2f0
 ```
 
 The three arguments:
@@ -41,20 +44,29 @@ The three arguments:
   a later change to the repo can't change what this command runs. To use a newer installer, swap in a newer
   commit in both places.
 
-**What it does**
-1. Finds the newest signed release. If the newest release isn't signed yet, it stops and changes nothing.
-2. Puts `update.py` (with the public key), `family_dash_updater.yaml` and `loader.js` in place.
-3. Adds `family_dash.yaml` with no house settings (pure discovery), unless you already have one. It never
-   overwrites yours.
-4. Runs `ha core check`, then `ha core restart`.
-5. Installs the release. HA checks the signature itself. Most add-ons aren't allowed to call HA's API, so the
+**What it does.** One run covers every part.
+1. Stops, and changes nothing, when the line's commit is older than what is installed ("Copy the line again from
+   Settings → Updates.").
+2. Finds the newest signed release. On a house without `dash.js`, a newest release that isn't signed yet stops the run.
+   With `dash.js` installed, only step 6 is skipped, and it says so.
+3. Downloads and checks every file. It backs up each file it will write.
+4. Puts `update.py` (with the public key), `family_dash_updater.yaml` and `loader.js` in place, plus TV & Movies and
+   House chores when they are installed. Add either for the first time with `--arr` or `--chores` (§3b, §3c); the flags
+   go before the repo, in any order. It adds `family_dash.yaml` with no house settings (pure discovery), unless you
+   already have one. It never overwrites yours.
+5. Runs `ha core check` once (a problem puts every file back), then `ha core restart` once.
+6. Installs the release. HA checks the signature itself. Most add-ons aren't allowed to call HA's API, so the
    installer usually prints this last step for you to run in **Developer tools → Actions** (YAML mode):
    ```yaml
    action: shell_command.family_dash_update
    data:
      version: v0.2.0
    ```
-   The response should say `Installed v0.2.0`. **Home** then appears in the sidebar, at `/family`.
+   The response should say `Installed v0.2.0`. **Home** then appears in the sidebar, at `/family`. If the response says
+   `restart`, open Home as an admin and hold **Hold to restart**.
+
+   When the release is newer than the line and brings newer packages or House chores, the installer checks the
+   configuration again and restarts once more. If that check fails, it takes the release back and stops with 6.
 
 Running it again is safe: it never downgrades and never touches your house settings.
 
@@ -81,23 +93,36 @@ To update a manual install, copy a new `dash.js` over the old one. Screens pick 
 
 **Caching (v0.10.0):** `loader.js` checks the first 256 bytes of `dash.js` on each load and imports
 `dash.js?v=<version>`, so the browser keeps the full file until a new release is installed. If that check fails or takes
-over 2 seconds, it falls back to the old 10-minute stamp. The signed updater replaces only `dash.js`, so installs
-from before v0.10.0 need the new `loader.js` once: re-run the installer, or copy `loader.js` from the release to
-`/config/www/family-dash/`. Until then admins see a reminder on the dashboard (tap it to hide).
+over 2 seconds, it falls back to the old 10-minute stamp. Installs from before v0.10.0 need the new `loader.js` once:
+run the installer line, or copy `loader.js` from the release to `/config/www/family-dash/`. Until then admins see a
+reminder on the dashboard (tap it to hide). From v0.34.0 **Hold to update** replaces `loader.js` too.
 
 ## 3. Updating
 
 - **New releases:** within 6 hours of a release being signed, admins see **Update vX.Y.Z ready** on the
-  dashboard. Hold the button to install. HA checks the signature and the screen you're on reloads. Every other screen
-  (the tablet too) notices the new version within 10 minutes and reloads itself after a minute without a
+  dashboard. **Hold to update** installs it. HA checks both signatures and puts every file in place (`dash.js`,
+  `loader.js`, the updater, and TV & Movies and House chores when installed), and the screen you're on reloads. Every
+  other screen (the tablet too) notices the new version within 10 minutes and reloads itself after a minute without a
   touch. The tablet and other non-admin users never see the button.
+- **Hold to restart:** when a release changes a file Home Assistant reads only at start (a package or House chores),
+  the dashboard checks the configuration right away. If the check fails, every old file comes back and the screen says
+  so. If it passes, nothing restarts: **Restart Home Assistant to finish the update** stays on Now and in Settings →
+  **Updates** until an admin holds **Hold to restart**. That checks the configuration again, then restarts
+  (automations stop for about a minute). Any other restart (a power cut, a Home Assistant update) loads the new files
+  too. Until a restart, the new dashboard runs with the old files, and what needs the new ones stays hidden. A newer
+  release installed meanwhile needs the same one restart.
+- **An update that stops half way** (the connection drops, or the browser closes before the check): the same notice
+  shows later, and **Hold to restart** checks first and takes the update back if Home Assistant says no. If Home
+  Assistant restarts before that with a bad configuration, it starts in recovery mode: run the installer line.
 - **Check sooner:** HA looks for releases every 6 hours. To look now: ⚙ Settings → **Updates** → **Check now**
   (admins). A newer release shows **Hold to update** right there. Fallback: Developer tools → Actions →
   `homeassistant.update_entity` with `sensor.family_dash_latest`.
-- **Run an installer line again** when the release notes say so: ⚙ Settings → **Updates** → **Installer line** → pick
-  the one, **Copy**, paste it into the Terminal & SSH add-on. (On plain http some browsers can't copy: press and hold
-  the line instead.) The line pins the commit of the release you are running, so install an update first. It is there
-  only when signed updates are set up.
+- **Run the installer line** when the release notes or Settings say so: ⚙ Settings → **Updates** → **Installer line**,
+  **Copy**, paste it into the Terminal & SSH add-on. (On plain http some browsers can't copy: press and hold the line
+  instead.) The line pins the commit of the release you are running, so install an update first. Settings says why to run
+  it: the updater is older than v0.34.0 (run it once), the dashboard and its files don't match, some files are out of
+  date, or only when the release notes say so. It is there only when signed updates are set up, and not while a restart
+  waits.
 - **New devices** need nothing. The panel discovers lights, switches, thermostats, cameras, media, locks, leak
   sensors, calendars and people from Home Assistant's own areas and floors. Give a device a room in HA and it
   shows up in Rooms.
@@ -125,7 +150,8 @@ key field, and the browser never sees them.
    curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- --arr OWNER/REPO PUBKEY COMMIT
    ```
    It backs up `configuration.yaml` and `secrets.yaml`, adds the package and its line under `packages:`, adds
-   placeholder keys, runs `ha core check` (and puts everything back if that fails), then restarts HA.
+   placeholder keys, runs `ha core check` (and puts everything back if that fails), then restarts HA. Later releases
+   update the package with **Hold to update**.
 2. **Keys.** In Sonarr (and Radarr): Settings → General → **API Key**. Paste them into `/config/secrets.yaml`
    yourself, over the placeholders, never in a chat or the repo:
    ```yaml
@@ -141,10 +167,10 @@ key field, and the browser never sees them.
 address in Settings → Movies & TV (Test says **Certificate not trusted** until you do). HA then uses a twin of each call
 with `verify_ssl: false` for that app only. The traffic is still encrypted, but HA no longer checks who answers, so
 someone on your home network could pretend to be Sonarr and read the key. If the app also serves plain `http://` at
-home, that's equally fine. No switch shown? Your package predates v0.18.1: run the `--arr` line again.
+home, that's equally fine. No switch shown? Your package predates v0.18.1: run the installer line (⚙ Settings → Updates).
 
-The package isn't delivered by the dashboard's signed updates. If a future release changes it, the changelog says so:
-run the same `--arr` line again with the new version.
+**Hold to update** keeps the package current (from v0.34.0), and **Hold to restart** appears when Home Assistant has to
+restart to load it. An older updater needs the installer line once.
 
 **If something's off**
 - **"Key wrong (401)"** or **"Sonarr key is wrong (see DEPLOY)":** the key in `secrets.yaml` doesn't match the app. Copy it again and restart HA.
@@ -154,8 +180,8 @@ run the same `--arr` line again with the new version.
 - **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.
 - **Movie previews (v0.23.0+).** A movie's **Preview** button plays its trailer from `www.youtube-nocookie.com`, so the tablet must reach that host (and YouTube's video hosts). A network that blocks them shows *The preview didn't load*, or the browser's own error page inside the window. Settings → Movies & TV → **Movie previews** turns it off. No new `--arr` line is needed: Radarr already sends the trailer id.
 
-**Adding shows and movies (v0.19.0+).** Run the `--arr` line again once to get the new calls (search, add, quality,
-library folders); Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
+**Adding shows and movies (v0.19.0+).** A package from before them lacks the calls (search, add, quality,
+library folders): run the installer line once; Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
 - **What kids can do:** *Kids can add or preview up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
   *Kids can find missing* (on) and *Kids can add or preview unrated* (off). Anything above asks for a grown-up's PIN.
   The limit here applies when no PIN kid is signed in.
@@ -200,8 +226,13 @@ missing episodes**. Each season has a **Watching / Not watching** switch, and a 
 - On the kid-safe tablet the switches ask for a grown-up's PIN both ways.
 - New calls: `family_dash_sonarr_set_season` (`POST /api/v3/seasonpass`), `family_dash_sonarr_set_episodes`
   (`PUT /api/v3/episode/monitor`) and `family_dash_radarr_set_monitored` (`PUT /api/v3/movie/editor`), each with its
-  `_insecure` twin. **Run the `--arr` installer line again (v0.22)** to get them; until then the page says so and has
+  `_insecure` twin. A package from before v0.22 lacks them: run the installer line. Until then the page says so and has
   no switches.
+
+**Missing only with Watching off (v0.34).** A read call, `family_dash_sonarr_missing_off`
+(`GET /api/v3/wanted/missing?monitored=false`, with its `_insecure` twin), says which unwatched shows have an aired
+episode without a file. With an older package, no answer yet, or more than 2000 such episodes, the dashboard estimates
+from the season counts, as before.
 
 **Outages.** If Sonarr or Radarr stops answering (two misses in a row), Media says so, keeps what it last had, and Now
 shows a notice until it's back. Away from Media, the dashboard checks each app's status every 5 minutes (2 while one is down).
@@ -227,6 +258,8 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
 
 Replace removes one download from the download client; nothing in the library is deleted.
 
+With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. Only an admin can restart.
+
 ## 3c. House chores. Optional
 
 Rooms gets a chore list when the **House chores** integration is installed: each room card shows its most urgent
@@ -237,12 +270,13 @@ integration Rooms looks as it did, and nothing else in the dashboard changes.
 done in one SQLite file, `/config/house_chores.db`. Home Assistant's backups include `/config`, so the chores and their
 history are in them. The dashboard talks to the integration through Home Assistant's own connection, so only people
 signed in to HA can read or change chores. Nothing leaves the house, and the integration needs no extra Python
-packages. It is not part of the signed release: the installer line pins one commit and checks every file against the
-list in `deploy/chores.files` (`npm test` keeps that list current).
+packages. From v0.34.0 it is part of the signed release, so **Hold to update** keeps it current. The first install is the
+installer line, which pins one commit and checks every file against the list in `deploy/chores.files` (`npm test` keeps
+that list current).
 
 1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--chores` first, with your repo, public key
-   and the full commit id of the release (a tag can be moved, a commit can't; the same values as the `--arr` line;
-   Settings → Updates → **Installer line** → **House chores** shows it once the integration is loaded):
+   and the full commit id of the release (a tag can be moved, a commit can't; the same values as the line in Settings →
+   Updates → **Installer line**):
    ```bash
    curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- --chores OWNER/REPO PUBKEY COMMIT
    ```
@@ -254,8 +288,8 @@ list in `deploy/chores.files` (`npm test` keeps that list current).
 3. **Daily summary (optional).** Switch it on in the dashboard (Manage chores). Then, on the integration's page,
    choose **Configure** and pick **Send to** (one or more `notify` services, such as a phone's) and **Send at** (the
    time). It sends one message a day with what is overdue and due today, and stays quiet when there is nothing to say.
-4. **Updating.** When the changelog says **Run the `--chores` installer line again**, do; otherwise the integration
-   stays as it is. Your chores are not touched, and the database upgrades itself.
+4. **Updating.** **Hold to update** brings the new version and **Hold to restart** loads it. Your chores are not touched,
+   and the database upgrades itself.
 
 **Sensors.** The integration adds **Overdue** and **Due today** counts (`sensor.house_chores_overdue`,
 `sensor.house_chores_due_today`) for automations and cards, and the services `house_chores.complete`, `skip`, `snooze`,
@@ -265,38 +299,48 @@ list in `deploy/chores.files` (`npm test` keeps that list current).
 can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN allows Done and Undo), but the PIN keeps
 small hands out; it is not a boundary.
 Every change is logged with the HA user who made it.
+With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. Only an admin can restart.
 
 **Removing it.** Settings → Devices & services → House chores → ⋮ → **Delete**, then delete
 `/config/custom_components/house_chores/` and restart HA. To forget the chores too, delete `/config/house_chores.db`;
-keep it if you may add the integration again. The `--chores` line changes nothing else, so there is nothing more to undo.
+keep it if you may add the integration again. The `--chores` flag adds nothing else, so there is nothing more to undo.
 
 ## 4. Publishing a release (maintainer)
 
 ### Release checklist
 
 1. Bump `version` in `package.json`.
-2. A `CHANGELOG.md` section for it: **Changed** for behaviour that's different; **"Run the `--arr` installer line
-   again"** when `deploy/family_dash_arr.yaml` changed (run `node scripts/arr-package.mjs` after the bump: it
-   records the new package in `deploy/arr.hash`), or else **"No need to run `--arr` again"**.
-3. README.md and DEPLOY.md updated for every user-visible change, setting, harness flag and new gated action
+2. After the bump, run these three in this order (the marker covers the other two):
+   `node scripts/arr-package.mjs`, `node scripts/chores-package.mjs`, `node scripts/ha-files.mjs`.
+3. A `CHANGELOG.md` section for it: **Changed** for behaviour that's different. When a package or House chores changed
+   (`deploy/ha.hash` got a new line), it says **Hold to restart after this update**, or **Run the installer line** when a
+   run of it is what's needed.
+4. README.md and DEPLOY.md updated for every user-visible change, setting, harness flag and new gated action
    (the "Know the limit" lists).
-4. `npm run build` (512 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it runs
+5. Check that the release works with the restart files of the one before it: an install runs the new `dash.js` with
+   them until someone restarts. Hide what needs a newer package or integration, as `&arrold=` and `?chores=old` test.
+6. When `install.sh`, `deploy/` or `custom_components/` changed, pin the installer lines in README.md and DEPLOY.md
+   again: commit the code first, then put that commit's full id in both lines in a later docs commit. Release pull
+   requests are merged, not squashed, so the commit reaches main.
+7. `npm run build` (512 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it runs
    `npm test`, the build and `npm run test:ui` on `fixtures.sample/`), `npm run shots` (look at them).
-5. Then `npm run release -- vX.Y.Z`.
+8. Then `npm run release -- vX.Y.Z`.
 
 `npm test` fails on `build/vX.Y.Z` until `package.json` and `CHANGELOG.md` say vX.Y.Z.
 
-`npm test` (which the release build also runs) fails when `package.json` and the top CHANGELOG section disagree, or
-when the arr package changed without the "Run the `--arr` installer line again" line. `npm run release` asks before
+`npm test` (which the release build also runs) fails when `package.json` and the top CHANGELOG section disagree, when
+restart files changed without a line that says so, when the marker, `deploy/ha.hash` or `deploy/chores.files` is out of
+date, or when the installer lines pin different commits or an old `install.sh`, `deploy/` or `custom_components/`. `npm run release` asks before
 going on when `src/` or `deploy/` changed since the last release but neither README.md nor DEPLOY.md did (`--yes`
 only warns).
 
 Releases are signed with a key that comes from **a passphrase only the maintainer knows**. The same passphrase
 always gives the same key, so nothing needs storing or backing up. Installs hold only the public half, which
-can check a signature but never make one. The signature (`dash.js.sig`) and the public key are public. Only
-the passphrase is secret.
+can check a signature but never make one. The signatures (`dash.js.sig`, `ha-files.json.sig`) and the public key are
+public. Only the passphrase is secret. A signed release runs code inside Home Assistant, which can read
+`secrets.yaml` and control every device, so guard it.
 
-**Each release, on your own computer** (Node 22+, git, and the `gh` CLI logged in): one command.
+**Each release, on your own computer** (Node 22.13+, git, and the `gh` CLI logged in): one command.
 ```
 npm run release -- v0.13.0
 ```
@@ -307,9 +351,17 @@ It:
 4. Tags main and pushes the tag. If the tag already exists (usually the Release workflow tagged it when the
    release PR merged), it checks that the tagged commit has the right version and is on main, and skips tagging.
 5. Waits for GitHub Actions to build the release (about 2 minutes). It stops early if the build fails.
-6. Asks for the passphrase (hidden), signs, and uploads `dash.js.sig`.
+6. Builds the HA files (`ha-files.json`) and `dash.js` again from the tag, on your computer (`npm ci --ignore-scripts` and a build in a
+   temporary folder, about a minute), and stops when GitHub's differ. Nothing is signed then.
+7. Lists the HA files that changed since the newest **signed** release. Read the list: it is your check before signing.
+   A release counts as signed only when its signatures check out with your public key; one that has a `dash.js.sig`
+   that doesn't is named in a warning and passed over.
+8. Asks for the passphrase once (hidden), signs both files, and uploads `ha-files.json.sig` first and `dash.js.sig` last,
+   so a half-signed release is never offered.
 
-`--dry-run` runs the checks only. `--yes` skips the y/N question (it's needed outside a terminal). The
+`--skip-dash-check` leaves out the `dash.js` build in step 6 and prints a warning, for a computer that builds it
+differently (`npm run release -- vX.Y.Z --skip-dash-check`, or the same flag on `npm run sign`). The HA files are always
+checked. `--dry-run` runs the checks only. `--yes` skips the y/N question (it's needed outside a terminal). The
 passphrase is only ever typed into the hidden prompt: never in arguments, environment variables or files.
 
 **Who does what:** when a PR that bumps `package.json`'s version merges to main, the Release workflow builds and
@@ -325,20 +377,30 @@ which refuses anything unmerged). `--dry-run` only lists; `--yes` skips the ques
 **By hand, if you prefer:**
 1. `git pull`, then `git tag v0.3.0 && git push origin v0.3.0`.
 2. Wait about 2 minutes. GitHub Actions (`.github/workflows/release.yml`) builds and tests the release, then
-   publishes `dash.js`, `loader.js` and `dash.js.sha256`.
-3. `npm run sign -- v0.3.0`, then type the passphrase. This downloads that exact `dash.js`, checks that the
-   passphrase matches the public key in `deploy/updater.json`, signs, and uploads `dash.js.sig` to the
-   release.
+   publishes `dash.js`, `loader.js`, `dash.js.sha256` and `ha-files.json`.
+3. `git fetch --tags`, then `npm run sign -- v0.3.0`, and type the passphrase. This downloads the exact files GitHub
+   built, checks them against the tag (as above), checks that the passphrase matches the public key in
+   `deploy/updater.json`, signs, and uploads the signatures to the release.
 
-Sign after the release is built, because the signature covers the exact file GitHub built.
+Sign after the release is built, because the signatures cover the exact files GitHub built.
 
 **What `update.py` checks before installing**
-- The version format is `vX.Y.Z`.
-- The release is newer than what's installed (no downgrades).
-- The signature covers this exact version and file, and was made with the passphrase behind the public key.
+- The version format is `vX.Y.Z`, and the release is newer than what's installed (no downgrades).
+- Both signatures (`dash.js`, `ha-files.json`) cover this exact version and file, and were made with the passphrase
+  behind the public key. The two are different kinds, so neither can stand in for the other.
+- `ha-files.json` is for the version asked for, and writes only `update.py`, the two packages, `loader.js` and files
+  inside `custom_components/house_chores/`. Never `configuration.yaml`, `secrets.yaml` or `family_dash.yaml`.
+- Every `.py` file compiles. The new `update.py` and updater package get this install's own repo and public key, so a
+  release can't change by accident which key is trusted.
+- TV & Movies and House chores are updated only when they are installed.
 
-If any check fails, nothing changes and the dashboard shows why. Any HA user could trigger the action through
-the API, but all it can ever install is a newer release the maintainer signed.
+It downloads within 40 seconds, runs one install at a time, and puts the old files back when a swap fails half way. It
+never restarts Home Assistant. `undo` puts back the files Home Assistant still runs, only until its restart. If any check
+fails, nothing changes and the dashboard shows why. Exit codes: 2 usage, 3 not newer, 4 download, 5 too large,
+6 signature, 7 bad content, 8 install failed, 9 another run, 10 nothing to take back.
+
+Any HA user could trigger the action through the API, but all it can ever do is install a newer release the maintainer
+signed, or take back one that waits for its restart. Only an admin can restart.
 
 **Keys**
 - **Show the public key:** `npm run sign -- --pubkey`. The same passphrase always prints the same key.
@@ -347,6 +409,9 @@ the API, but all it can ever install is a newer release the maintainer signed.
 - **Your own fork:** choose your own passphrase and put your repo and public key in `deploy/updater.json`.
   Then install with your repo and key in the command above. The repo must be public, or the sensor and
   downloads need a GitHub token.
+- **The rebuild at signing runs npm packages:** vite and its plugins run on your computer just before you type the
+  passphrase, so a bad package could run code there; install scripts don't run, and the build gets neither
+  `FAMILY_DASH_PASSPHRASE` nor `GH_TOKEN` or `GITHUB_TOKEN`.
 
 ## 5. The wall tablet (Windows)
 

@@ -3,7 +3,7 @@ import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
 import {
   mdiFire, mdiLightbulbOutline, mdiMenu, mdiUpdate, mdiPalette, mdiChevronRight, mdiWaterOutline, mdiWeatherWindy,
-  mdiBatteryOutline, mdiWater, mdiCheck, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiTelevisionOff,
+  mdiBatteryOutline, mdiWater, mdiCheck, mdiBellOutline, mdiChevronDown, mdiCogOutline, mdiTelevisionOff, mdiInformationOutline,
 } from '@mdi/js';
 import { house } from '../discover';
 import type { ApplianceVM } from '../appliances';
@@ -20,7 +20,8 @@ import { tapPerson } from './kidsafe';
 import { pinKids } from '../kids';
 import { personKey } from '../arr';
 import { renderToggle } from './rooms';
-import { LOADER_HINT_KEY, applyUpdate, atTime, availableUpdate, icon, kidUser } from './shared';
+import { LOADER_HINT_KEY, RESTART_DETAIL, RESTART_TITLE, applyUpdate, atTime, availableUpdate, icon, kidUser, restartHa } from './shared';
+import { socketUp } from '../chores-api';
 
 export function renderHeader(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
@@ -69,10 +70,14 @@ export function stripItems(host: FamilyDashPanel): AlertVM[] {
   // The appliances card on Now shows running and done; the strip keeps only appliance alerts.
   const appl = house(h).appliances.length ? [] : applianceChips(h, host.now).filter((c) => !urgent.some((u) => u.id === c.id));
   const up = availableUpdate(host);
+  // A newer release shows alone while a restart waits, so one restart covers both.
   const update: AlertVM[] = host.updating ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: host.updating }]
-    : up ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: `Update ${up} ready`, detail: `You have ${__DASH_VERSION__}. Signed by you.`, action: { label: 'Hold to update', hold: true, domain: '', service: '', entity: up } }] : [];
+    : up ? [{ id: 'update', level: 'info', icon: mdiUpdate, title: `Update ${up} ready`, detail: `You have ${__DASH_VERSION__}. Signed by you.`, action: { label: 'Hold to update', hold: true, domain: '', service: '', entity: up } }]
+    : host.files === 'restart' ? [{ id: 'restart', level: 'info', icon: mdiUpdate, title: RESTART_TITLE, detail: RESTART_DETAIL, action: { label: 'Hold to restart', hold: true, domain: '', service: '', entity: '' } }] : [];
+  // What the last update or restart came to (I-063): shown until tapped.
+  const said: AlertVM[] = host.filesMsg ? [{ id: 'files-msg', level: 'info', icon: mdiInformationOutline, title: host.filesMsg }] : [];
   // Installs from before v0.10.0 have the old loader, which re-downloads dash.js every 10 minutes.
-  const loader: AlertVM[] = h.user?.is_admin && (window as any).__FD_LOADER__ !== 2 && !host.loaderHintSeen
+  const loader: AlertVM[] = h.user?.is_admin && (window as any).__FD_LOADER__ !== 2 && !host.loaderHintSeen && host.files !== 'restart'
     ? [{ id: 'loader', level: 'info', icon: mdiUpdate, title: 'Re-run the installer to turn on caching', detail: 'Or copy loader.js from the release to www/family-dash. Reloads then skip the full download. Tap to hide.' }] : [];
   const tz = h.config.time_zone;
   const arrDown: AlertVM[] = (['sonarr', 'radarr'] as ArrApp[]).filter((a) => isDown(host.arrHealth[a]) && arrSetup(h)[a] === 'ready').map((a) => ({
@@ -80,13 +85,16 @@ export function stripItems(host: FamilyDashPanel): AlertVM[] {
     detail: `${a === 'sonarr' ? 'TV' : 'Movies'} may be out of date · since ${atTime(host.arrHealth[a]!.since, tz)}`,
   }));
   const err: AlertVM[] = host.error ? [{ id: 'err', level: 'alert', icon: mdiLightbulbOutline, title: host.error, detail: 'Try again in a moment' }] : [];
-  return [...err, ...urgent, ...appl, ...update, ...arrDown, ...base.filter((a) => a.level !== 'alert'), ...loader];
+  return [...err, ...urgent, ...said, ...appl, ...update, ...arrDown, ...base.filter((a) => a.level !== 'alert'), ...loader];
 }
 
 export function renderChip(host: FamilyDashPanel, a: AlertVM): TemplateResult {
   if (a.id === 'loader') {
     return html`<button class="chip ${a.level}" @click=${() => { host.loaderHintSeen = true; try { localStorage.setItem(LOADER_HINT_KEY, '1'); } catch { /* ignore */ } }}>
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span></button>`;
+  }
+  if (a.id === 'files-msg') { // a whole sentence: it wraps, and a tap hides it
+    return html`<button class="chip ${a.level} wide" @click=${() => { host.filesMsg = ''; }}>${icon(a.icon)}<b>${a.title}</b></button>`;
   }
   if (a.id === 'batteries') {
     return html`<button class="chip ${a.level} more" @click=${(e: Event) => host.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
@@ -100,9 +108,9 @@ export function renderChip(host: FamilyDashPanel, a: AlertVM): TemplateResult {
     return html`<button class="chip ${a.level} more" @click=${(e: Event) => host.openSheet({ kind: 'appliance', id: a.appliance! }, e)}>
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
   }
-  return html`<div class="chip ${a.level}">
+  return html`<div class="chip ${a.level}${a.id === 'restart' || (a.id === 'update' && !a.action) ? ' wide' : ''}">
       ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
-      ${a.action ? html`<hold-button label=${a.action.label} @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
+      ${a.action ? html`<hold-button label=${a.action.label} ?disabled=${a.id === 'restart' && !socketUp(host.hass!)} @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : a.id === 'restart' ? restartHa(host) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
     </div>`;
 }
 

@@ -1,8 +1,9 @@
 name: Release
 
-# Builds dash.js and attaches it, with loader.js and a SHA-256 fingerprint (dash.js.sha256), to a GitHub
-# release named for the version tag (vX.Y.Z). HA installs it only after the owner signs it (npm run release,
-# or npm run sign -- vX.Y.Z, on their own computer, which uploads dash.js.sig). Actions are pinned to commits, not tags.
+# Builds dash.js and attaches it, with loader.js, a SHA-256 fingerprint (dash.js.sha256) and ha-files.json (the
+# packages, House chores, loader.js and update.py), to a GitHub release named for the version tag (vX.Y.Z). HA installs
+# it only after the owner signs it (npm run release, or npm run sign -- vX.Y.Z, on their own computer, which uploads
+# dash.js.sig and ha-files.json.sig). Actions are pinned to commits, not tags.
 #
 # Three ways in:
 # - A push to main whose package.json version has no tag yet (a release PR merged): this run builds and
@@ -71,6 +72,12 @@ jobs:
           DASH_COMMIT: ${{ steps.pick.outputs.commit }}
       - if: steps.pick.outputs.go == 'true'
         run: npm test
+      - name: HA files
+        # What Home Assistant gets beside dash.js, in one file the owner signs too (scripts/ha-files.mjs).
+        if: steps.pick.outputs.go == 'true'
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: node scripts/ha-files.mjs --bundle dist/ha-files.json "$TAG"
       - name: Fingerprint
         if: steps.pick.outputs.go == 'true'
         run: cd dist && sha256sum dash.js > dash.js.sha256 && cat dash.js.sha256
@@ -90,6 +97,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.pick.outputs.tag }}
         run: >-
-          gh release create "$TAG" dist/dash.js dist/loader.js dist/dash.js.sha256
+          gh release create "$TAG" dist/dash.js dist/loader.js dist/dash.js.sha256 dist/ha-files.json
           --title "$TAG"
           --notes "Fingerprint (SHA-256) of dash.js: $(cut -d' ' -f1 dist/dash.js.sha256)"

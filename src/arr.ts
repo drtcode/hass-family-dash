@@ -15,6 +15,7 @@ export const ARR = {
   episodes: 'family_dash_sonarr_episodes',
   sQueue: 'family_dash_sonarr_queue',
   sMissing: 'family_dash_sonarr_missing',
+  sMissingOff: 'family_dash_sonarr_missing_off', // v0.34: aired episodes without a file that aren't watched
   sProfiles: 'family_dash_sonarr_profiles',
   sSearchMissing: 'family_dash_sonarr_search_missing',
   seriesSearch: 'family_dash_sonarr_series_search',
@@ -105,7 +106,7 @@ export function arrSetup(h: Hass): Record<ArrApp, ArrSetup> {
 /** An installed app whose package lacks calls this dashboard makes: Settings (and its installer lines) ask for a new run. */
 export function arrOld(h: Hass): boolean {
   const setup = arrSetup(h);
-  return (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a)));
+  return (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a) || (a === 'sonarr' && !arrCanMissOff(h))));
 }
 
 /** Which tabs this house has: ready, or (admins) installed with no address yet, to say where to set it. */
@@ -320,7 +321,28 @@ export function unwatchedGap(s: Series): boolean {
   });
 }
 
-export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem[], tz: string): ShowVM[] {
+/** What the unwatched-missing call says (v0.34): the shows with an aired episode without its file. `all`: the page held every record. */
+export interface OffGaps { ids: Set<number>; all: boolean }
+
+/** Season 0 (specials) never counts, as in unwatchedGap: the call lists them too. null: not a paged or plain list. */
+export function offGaps(answer: unknown): OffGaps | null {
+  const list = listOf<Missing>(answer);
+  if (!list) return null;
+  const total = (answer as { totalRecords?: unknown }).totalRecords;
+  const ids = new Set(list.filter((m) => (m?.seasonNumber ?? 0) >= 1 && Number.isInteger(m.seriesId)).map((m) => m.seriesId));
+  return { ids, all: typeof total === 'number' && list.length >= total };
+}
+
+/** The package has the unwatched-missing call (it came from v0.34). */
+export function arrCanMissOff(h: Hass): boolean {
+  return ARR.sMissingOff in (h.services?.rest_command ?? {});
+}
+
+/**
+ * `off`: the exact answer for unwatched shows (offGaps). A show in it has a gap; one that isn't, in a full answer, has none;
+ * with no answer yet, an older package or more records than one page, unwatchedGap guesses from the counts, as before v0.34.
+ */
+export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem[], tz: string, off?: OffGaps): ShowVM[] {
   const miss = new Map<number, number>();
   for (const m of missing) miss.set(m.seriesId, (miss.get(m.seriesId) ?? 0) + 1);
   const dl = new Set(queue.map((q) => q.seriesId).filter(Boolean));
@@ -328,10 +350,12 @@ export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem
     const seasons = s.statistics?.seasonCount ?? 0;
     const ended = s.status === 'ended';
     const sub = [seasons ? `Season ${seasons}` : '', ended ? 'ended' : s.nextAiring ? shortDay(s.nextAiring, tz) : s.network ?? ''].filter(Boolean).join(' · ');
-    const gap = s.monitored === false && s.status !== 'upcoming' && unwatchedGap(s);
+    const unwatched = s.monitored === false && s.status !== 'upcoming';
+    const counted = unwatched && unwatchedGap(s); // from the counts: it also says which titles aren't "Not out yet"
+    const gap = unwatched && (off?.ids.has(s.id) ? true : off?.all ? false : counted);
     return {
       kind: 'tv' as const, id: s.id, title: s.title, sub, poster: posterOf(s.images), mono: mono(s.title), ...vmText(s.title, s.sortTitle),
-      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended && !gap), unwatched: notWatchedGap(s), monitored: s.monitored !== false, gap,
+      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended && !counted && !gap), unwatched: notWatchedGap(s), monitored: s.monitored !== false, gap,
     };
   });
 }
@@ -785,7 +809,7 @@ export function undoOffNote(health: ArrHealth | undefined, online: boolean, at: 
   return `${why}. Showing what was here at ${at}. Undo is off until it’s back.`;
 }
 
-export interface ArrLib { series?: Series[]; missing?: Missing[]; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string }
+export interface ArrLib { series?: Series[]; missing?: Missing[]; off?: OffGaps; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string }
 /** A copy of the library without the hidden shows and movies, and without their missing episodes and queue items. Applying it again changes nothing. */
 export function hideDeleted(arr: ArrLib, hidden: { tv: number[]; mv: number[] }): ArrLib {
   const tv = new Set(hidden.tv), mv = new Set(hidden.mv);

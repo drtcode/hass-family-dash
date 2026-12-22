@@ -1,11 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error plain JS module
 import { changelogSection, checkFiles, previousTag, release, runState, hasAssets } from '../scripts/release.mjs';
+// @ts-ignore plain JS module
+import { buildDash, newestSigned, signTag } from '../scripts/sign.mjs';
+// @ts-ignore plain JS module
+import { bundle } from '../scripts/ha-files.mjs';
+// @ts-ignore plain JS module
+import { DASH, HA_FILES, signRelease, verifyRelease } from '../scripts/signkey.mjs';
+import { CHORES, fakeRepo, keys, put, sha, walk } from './ha-helpers.ts';
 
 test('release checks: CHANGELOG section, package version, previous tag, run state', () => {
   const log = '# Changelog\n\n## v0.13.0\n- a\n\n## v0.12.2\n- b\n';
@@ -21,8 +28,11 @@ test('release checks: CHANGELOG section, package version, previous tag, run stat
   assert.deepEqual(runState([{ status: 'in_progress' }]), { state: 'wait' });
   assert.deepEqual(runState([{ status: 'completed', conclusion: 'success' }]), { state: 'ok' });
   assert.equal(runState([{ status: 'completed', conclusion: 'failure', url: 'u' }]).state, 'failed');
-  assert.ok(hasAssets([{ name: 'dash.js' }, { name: 'dash.js.sha256' }, { name: 'loader.js' }]));
-  assert.ok(!hasAssets([{ name: 'dash.js' }]));
+  const assets = [{ name: 'dash.js' }, { name: 'dash.js.sha256' }, { name: 'loader.js' }];
+  assert.ok(hasAssets(assets, 'v0.33.0')); // an older tag can still be signed
+  assert.ok(!hasAssets(assets, 'v0.34.0'));
+  assert.ok(hasAssets([...assets, { name: 'ha-files.json' }], 'v0.34.0'));
+  assert.ok(!hasAssets([{ name: 'dash.js' }], 'v0.33.0'));
 });
 
 // A real git repo with a bare "origin"; gh is faked.
@@ -131,4 +141,175 @@ test('release: the soft docs prompt when code changed but neither README nor DEP
   assert.equal(docsWarning(['src/arr.ts', 'README.md']), null);
   assert.equal(docsWarning(['CHANGELOG.md', 'package.json', 'test/arr.test.ts']), null);
   assert.equal(docsWarning([]), null);
+});
+
+/** A git repo with three tagged releases: v0.34.0 (signed), v0.35.0 (tagged, never signed) and v0.36.0. */
+function releases() {
+  const dir = fakeRepo('v0.34.0').dir;
+  const git = (args: string[]) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+  git(['init', '-q', '-b', 'main']);
+  for (const [k, v] of [['user.email', 't@example.invalid'], ['user.name', 't'], ['commit.gpgsign', 'false'], ['tag.gpgsign', 'false'], ['core.autocrlf', 'false']]) git(['config', k, v]);
+  const made = (v: string) => bundle(v, (p: string) => readFileSync(join(dir, p), 'utf8'), () => walk(dir).filter((f) => f.startsWith(`${CHORES}/`))) as string;
+  const at: Record<string, string> = {};
+  const tag = (v: string, path?: string) => {
+    if (path) put(join(dir, path), `${existsSync(join(dir, path)) ? readFileSync(join(dir, path), 'utf8') : ''}# ${v}\n`);
+    git(['add', '-A']); git(['commit', '-q', '-m', v]); git(['tag', '-a', v, '-m', v]);
+    at[v] = made(v); // the ha-files.json this release carries
+  };
+  tag('v0.34.0');
+  tag('v0.35.0', `${CHORES}/const.py`);
+  tag('v0.36.0', 'deploy/family_dash_arr.yaml');
+  return { dir, git, made, at };
+}
+
+const DASHJS = Buffer.from('dash v0.36.0\n');
+const released = [
+  { tag_name: 'v0.36.0', assets: [{ name: 'dash.js' }] },
+  { tag_name: 'v0.35.0', assets: [{ name: 'dash.js' }, { name: 'ha-files.json' }] },
+  { tag_name: 'v0.34.0', assets: [{ name: 'dash.js' }, { name: 'dash.js.sig' }] },
+];
+
+/**
+ * The release page's files. An older release is signed with the owner's key, over `dash <tag>` and the tag's HA files;
+ * `junk` names the releases whose dash.js.sig is just a file of that name.
+ */
+function assets(r: ReturnType<typeof releases>, junk: string[] = []) {
+  return async (_repo: string, tag: string, name: string) => {
+    const file = name.replace(/\.sig$/, '');
+    const data = file === 'dash.js' ? `dash ${tag}\n` : r.at[tag] ?? r.made(tag);
+    if (file === name) return Buffer.from(data);
+    if (junk.includes(tag)) return Buffer.from('not a signature\n');
+    return Buffer.from(`${signRelease(keys.privateKey, tag, sha(data), file === 'dash.js' ? DASH : HA_FILES)}\n`);
+  };
+}
+
+function signing(o: { files?: string; dash?: Buffer; built?: string; junk?: string[] } = {}) {
+  const r = releases();
+  const out = mkdtempSync(join(tmpdir(), 'fd-sig-'));
+  const log: string[] = [];
+  const uploads: string[] = [];
+  let asked = 0, built = 0;
+  const deps = {
+    cfg: { repo: 'o/r', pubkey: keys.publicKey }, git: r.git, log: (l: string) => log.push(l),
+    download: async (repo: string, v: string, name: string) => (v !== 'v0.36.0' && v !== 'v0.33.0' ? assets(r, o.junk)(repo, v, name)
+      : name === 'dash.js' ? o.dash ?? DASHJS : Buffer.from(o.files ?? r.made('v0.36.0'))),
+    build: () => { built++; return o.built ?? sha(DASHJS); },
+    releases: () => released,
+    ask: async () => { asked++; return 'correct horse battery staple orange lamp'; },
+    upload: (file: string) => uploads.push(file.slice(out.length + 1)),
+  };
+  const sign = (args: string[] = [], version = 'v0.36.0') => signTag(version, ['--out', join(out, 'dash.js.sig'), ...args], deps);
+  return { r, out, log, uploads, sign, deps, asked: () => asked, built: () => built };
+}
+
+test('sign: checks both files against the tag, lists what changed since the newest signed release, signs both', async () => {
+  const s = signing();
+  await s.sign();
+  assert.deepEqual(s.uploads, ['ha-files.json.sig', 'dash.js.sig'], 'dash.js.sig last: never a half-signed release');
+  assert.equal(s.asked(), 1, 'one passphrase for both');
+  const sig = (f: string) => readFileSync(join(s.out, f), 'utf8').trim();
+  assert.ok(verifyRelease(keys.publicKey, 'v0.36.0', sha(DASHJS), sig('dash.js.sig')));
+  assert.ok(verifyRelease(keys.publicKey, 'v0.36.0', sha(s.r.made('v0.36.0')), sig('ha-files.json.sig'), 'family-dash-ha'));
+  const said = s.log.join('\n');
+  assert.match(said, /changed since v0\.34\.0, the newest signed release/);
+  assert.match(said, /changed  custom_components\/house_chores\/const\.py/, 'what the skipped v0.35.0 brought');
+  assert.match(said, /changed  packages\/family_dash_arr\.yaml/);
+  assert.doesNotMatch(said, /loader\.js/);
+});
+
+test('sign: stops when GitHub\'s bundle or dash.js is not what the tag builds; no passphrase, nothing uploaded', async () => {
+  const whole = releases().made('v0.36.0');
+  for (const [o, message] of [
+    [{ files: whole.replace('# v0.36.0', '# tampered') }, /HA files are not what this tag builds\. Nothing signed\./],
+    [{ built: sha('something else') }, /dash\.js is not what this tag builds\. Nothing signed\./],
+  ] as const) {
+    const s = signing(o);
+    await assert.rejects(s.sign(), message);
+    assert.equal(s.asked(), 0);
+    assert.deepEqual(s.uploads, []);
+    assert.equal(existsSync(join(s.out, 'dash.js.sig')), false);
+  }
+  // A computer that builds dash.js differently can leave that one check out, and says so.
+  const s = signing({ built: sha('something else') });
+  await s.sign(['--skip-dash-check']);
+  assert.equal(s.built(), 0);
+  assert.match(s.log.join('\n'), /Warning: dash\.js was not checked/);
+  assert.equal(s.uploads.length, 2);
+});
+
+test('sign: without the tag here; an older tag has dash.js only; no signed release lists every file', async () => {
+  const s = signing();
+  await assert.rejects(s.sign([], 'v0.37.0'), /Run git fetch --tags first/);
+  s.r.git(['tag', 'v0.33.0', 'v0.34.0']);
+  await s.sign([], 'v0.33.0');
+  assert.deepEqual(s.uploads, ['dash.js.sig']);
+  s.log.length = 0;
+  s.deps.releases = () => [];
+  await s.sign();
+  assert.match(s.log.join('\n'), /Every file v0\.36\.0 puts in Home Assistant \(no earlier signed release to compare with\)[\s\S]*family_dash\/update\.py/);
+  // A signed release from before ha-files.json is read from its tag: when that tag is missing here, that is what it says.
+  s.log.length = 0;
+  s.r.git(['tag', '-d', 'v0.33.0']);
+  s.deps.releases = () => [{ tag_name: 'v0.33.0', assets: [{ name: 'dash.js' }, { name: 'dash.js.sig' }] }];
+  s.deps.download = async (repo: string, v: string, name: string) => (v === 'v0.33.0' ? assets(s.r)(repo, v, name)
+    : name === 'dash.js' ? DASHJS : Buffer.from(s.r.made('v0.36.0')));
+  await s.sign();
+  assert.match(s.log.join('\n'), /Every file v0\.36\.0 puts in Home Assistant \(v0\.33\.0's tag isn't here: run git fetch --tags\)[\s\S]*family_dash\/update\.py/);
+});
+
+const junked = [
+  ...released,
+  { tag_name: 'v0.35.0', assets: [{ name: 'dash.js' }, { name: 'dash.js.sig' }] },
+];
+
+test('sign: a file named dash.js.sig that doesn\'t check out is named and passed over', async () => {
+  const s = signing({ junk: ['v0.35.0'] });
+  s.deps.releases = () => junked;
+  await s.sign();
+  const said = s.log.join('\n');
+  assert.match(said, /Warning: v0\.35\.0 has a dash\.js\.sig, but it doesn't check out/);
+  assert.match(said, /changed since v0\.34\.0, the newest signed release/);
+  assert.match(said, /changed  custom_components\/house_chores\/const\.py/, 'what v0.35.0 brought still shows');
+
+  const quiet = { repo: 'o/r', pubkey: keys.publicKey, download: assets(s.r, ['v0.34.0', 'v0.35.0']), log: () => {} };
+  assert.equal(await newestSigned(junked, 'v0.36.0', quiet), null, 'none of them is signed');
+  assert.equal((await newestSigned(released, 'v0.36.0', { ...quiet, download: assets(s.r) }))?.tag, 'v0.34.0');
+  assert.equal(await newestSigned([{ tag_name: 'v0.35.0', draft: true, assets: [{ name: 'dash.js.sig' }] }], 'v0.36.0', quiet), null);
+  // A good dash.js.sig isn't enough from v0.34.0 on: the HA files' signature has to check out too.
+  const noHa = async (repo: string, tag: string, name: string) => (name === 'ha-files.json.sig' ? assets(s.r)(repo, tag, 'dash.js.sig') : assets(s.r)(repo, tag, name));
+  assert.equal(await newestSigned(released, 'v0.36.0', { ...quiet, download: noHa }), null);
+});
+
+test('sign: the list is against the signed HA files, so a tag moved since hides nothing', async () => {
+  const s = signing();
+  s.r.git(['tag', '-f', '-a', 'v0.34.0', '-m', 'moved', 'v0.36.0']);
+  await s.sign();
+  assert.match(s.log.join('\n'), /changed  custom_components\/house_chores\/const\.py/);
+});
+
+test('sign: the rebuild runs no install scripts and gets neither the passphrase nor a GitHub token', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fd-build-'));
+  const record = join(dir, 'record');
+  // Stand-ins for npm and vite that write down what they were given.
+  const note = `require('fs').appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args: process.argv.slice(2), env: Object.keys(process.env) }) + '\\n');`;
+  put(join(dir, 'npm.js'), note);
+  const git = (args: string[]) => {
+    const i = args.indexOf('add');
+    if (args.includes('worktree') && i >= 0) {
+      const tree = args[i + 2];
+      put(join(tree, 'node_modules/vite/bin/vite.js'), `${note} require('fs').mkdirSync('dist'); require('fs').writeFileSync('dist/dash.js', 'x');`);
+    }
+    return Buffer.from('0123456789abcdef0123456789abcdef01234567\n');
+  };
+  const names = ['npm_execpath', 'FAMILY_DASH_PASSPHRASE', 'GH_TOKEN', 'GITHUB_TOKEN'];
+  const kept = names.map((n) => process.env[n]);
+  try {
+    Object.assign(process.env, { npm_execpath: join(dir, 'npm.js'), FAMILY_DASH_PASSPHRASE: 'p', GH_TOKEN: 't', GITHUB_TOKEN: 't' });
+    assert.equal(buildDash('v0.36.0', git), sha('x'));
+  } finally {
+    names.forEach((n, i) => { if (kept[i] === undefined) delete process.env[n]; else process.env[n] = kept[i]; });
+  }
+  const runs = readFileSync(record, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { args: string[]; env: string[] });
+  assert.deepEqual(runs.map((r) => r.args), [['ci', '--ignore-scripts'], ['build']]);
+  for (const r of runs) assert.deepEqual(r.env.filter((n) => names.slice(1).includes(n)), []);
 });
