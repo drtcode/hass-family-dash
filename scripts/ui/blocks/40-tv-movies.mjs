@@ -174,7 +174,8 @@ export default async function () {
       t = await titles();
       check('Watching (Movies): on lists the watched movies and neither unwatched one', t.length === 7 && !t.includes('Sea of Lanterns') && !t.includes('Quiet Harvest'), t.join('|'));
       await watching.click(); await p.locator('button.missonly').click(); await settled(page);
-      check('Watching: with Missing only on too, "Nothing missing" wins the words', /^Nothing missing$/.test((await p.locator('.posters .empty b').textContent()).trim()), await p.locator('.posters .empty').textContent());
+      t = await titles();
+      check('Watching: off with Missing only lists the unwatched movie that is out without its file (v0.32)', t.join('|') === 'Sea of Lanterns', t.join('|'));
       await p.locator('button.missonly').click(); await settled(page);
       await p.locator('input.libq').fill('clockwork'); await settled(page);
       check('Watching: off with Find matching only a watched title → "Nothing unwatched matches", Clear only (the title is in the library)', /Nothing unwatched matches “clockwork”/.test(await p.locator('.posters .empty').textContent())
@@ -202,7 +203,7 @@ export default async function () {
       await tab('Movies');
       check('Library memory: Movies shows its own: Watching on, Missing only on', await pressed('watching') === 'true' && await pressed('missonly') === 'true');
       const stored = await page.evaluate(() => localStorage.getItem('family-dash-library'));
-      check('Library memory: the key holds both tabs', stored === JSON.stringify({ tv: { watching: false, missOnly: false }, mv: { watching: true, missOnly: true } }), String(stored));
+      check('Library memory: the key holds both tabs', stored === JSON.stringify({ tv: { watching: false, missOnly: false, sort: 'todo' }, mv: { watching: true, missOnly: true, sort: 'todo' } }), String(stored));
       await page.reload({ waitUntil: 'networkidle' }); await settled(page);
       await page.evaluate(() => window.dash.el.go('media')); await settled(page);
       await tab('TV');
