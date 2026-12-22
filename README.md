@@ -87,7 +87,7 @@ Also built in:
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
   people's order and colours, names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
-  self-signed switch, the kids' limits, the Quality table, Folders, Tags on Add); **PINs** (who has which kind of
+  self-signed switch, the Quality table, Folders with the kids' limits, Tags on Add); **PINs** (who has which kind of
   PIN, Set now, kid PINs, setup and reset); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
@@ -167,8 +167,11 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
   answering, there is no Preview button at all. Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
   dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
-- **Kids' limits:** each PIN kid can have their own **Add or preview up to** (Settings → Movies & TV → **Folders**),
-  higher or lower than the house limit; unset, it is the house's. The house limit applies when no kid is signed in, so a
+- **Kids' limits:** on an admin login they are in Settings → Movies & TV → **Folders**. The **Family** row's **Add or
+  preview up to** is the house limit, and **Kids can find missing** and **Kids can add or preview unrated** are under the
+  table. One **Save**, at the end of Movies & TV, saves them with the folders and tags. On the kid-safe tablet (and with a
+  package too old for Add) they are under **What kids can do**, with their own Save. Each PIN kid can have their own
+  **Add or preview up to**, higher or lower than the house limit; unset, it is the house's. The house limit applies when no kid is signed in, so a
   kid with a lower limit gets the house limit by not signing in: set the house limit to the lowest one you want. When a
   title is above the house limit but within some PIN kid's, its button says **PIN**, and the pad offers only the kids
   who may (and the grown-ups); otherwise it says **Grown-up**. Unrated titles and Find missing follow the house settings.

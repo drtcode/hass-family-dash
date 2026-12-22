@@ -32,6 +32,15 @@ export const ART_DEFAULTS: ArtCfg = { enabled: false, idleMinutes: 10, rate: 'da
 /** TV & Movies for kids (kid-safe, no grown-up): what they may add, and whether they may start searches. */
 export interface KidsCfg { limit: number; find: boolean; unrated: boolean }
 export const KIDS_DEFAULTS: KidsCfg = { limit: 2, find: true, unrated: false };
+/**
+ * What a Save in Movies & TV writes for `kids` (I-071). null when the draft still holds what it started with (`from`): nothing
+ * is written. Else what is in force now with only the changed fields on top, so another admin's change under an open sheet survives.
+ */
+export function kidsToSave(from: KidsCfg, draft: KidsCfg, now: KidsCfg): KidsCfg | null {
+  const changed = (Object.keys(draft) as Array<keyof KidsCfg>).filter((k) => draft[k] !== from[k]);
+  if (!changed.length) return null;
+  return { ...now, ...Object.fromEntries(changed.map((k) => [k, draft[k]])) };
+}
 /** How a named tag behaves on Add: a chip that starts off, a chip that starts on, or always sent (no chip). */
 export type TagMode = 'optional' | 'preselect' | 'always';
 export const TAG_MODES: TagMode[] = ['optional', 'preselect', 'always'];

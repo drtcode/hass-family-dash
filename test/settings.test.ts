@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editMode, effective, mergeSection, validate, ART_DEFAULTS, ARR_DEFAULTS } from '../src/settings.ts';
+import { editMode, effective, mergeSection, validate, kidsToSave, ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS } from '../src/settings.ts';
 
 test('validate keeps known keys in range and drops the rest', () => {
   const v = validate({
@@ -171,4 +171,16 @@ test('effective: hidePeople is the house’s hide list (YAML, then house); a tab
   assert.deepEqual(effective(undefined, {}, {}).hidePeople, []);
   assert.deepEqual(effective({ hidePeople: ['person.z'] }, {}, {}).hidePeople, [], 'a YAML hidePeople is ignored');
   for (const layer of ['house', 'tablet'] as const) assert.equal('hidePeople' in validate({ hidePeople: ['person.z'] }, layer), false, layer);
+});
+
+test('kidsToSave: nothing to write unless this sheet changed a kid control', () => {
+  const from = { ...KIDS_DEFAULTS };
+  assert.equal(kidsToSave(from, { ...from }, { ...from }), null);
+  assert.equal(kidsToSave(from, { ...from }, { ...from, limit: 1 }), null, 'another admin tightened the limit: a folder Save leaves it');
+});
+
+test('kidsToSave: only the changed fields go on top of what is in force now', () => {
+  const from = { ...KIDS_DEFAULTS };
+  assert.deepEqual(kidsToSave(from, { ...from, find: false }, { ...from, limit: 1 }), { limit: 1, find: false, unrated: false });
+  assert.deepEqual(kidsToSave(from, { ...from, limit: 3 }, { ...from }), { ...from, limit: 3 });
 });

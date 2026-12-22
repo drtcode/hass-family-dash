@@ -159,8 +159,8 @@ export default async function () {
       const p = panel(page);
       await page.evaluate(() => window.dash.el.go('now')); await settled(page);
       await p.locator('button.gear').click(); await p.locator('dash-modal .setsheet').waitFor(); await settled(page);
-      const set = await p.locator('dash-modal .setgrid:has(.kidlimit)').textContent();
-      check('Settings: the kids’ labels read "add or preview"', /Kids can add or preview up to/.test(set) && /Kids can add or preview unrated/.test(set), set);
+      const set = await p.locator('dash-modal .setgrid:has(.kidunrated)').textContent();
+      check('Settings: the kids’ labels read "add or preview"', await p.locator('dash-modal select.kidlimit').getAttribute('aria-label') === 'Family: add or preview up to' && /Kids can add or preview unrated/.test(set), set);
       check('Settings: Movie previews is on by default', await p.locator('dash-modal input.arrpreview').isChecked());
       await p.locator('dash-modal input.arrpreview').uncheck();
       await p.locator('dash-modal button.save-arr').click(); await settled(page);

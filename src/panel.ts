@@ -28,7 +28,7 @@ import { anyPause, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, typ
 import { adults, alerts, eventShown, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
 import { normalizeStyle } from './art-styles';
-import { type ArtSource, editMode, effective, SETTINGS_KEY, validate, type EditMode, type Stored } from './settings';
+import { type ArtSource, editMode, effective, KIDS_DEFAULTS, SETTINGS_KEY, validate, type EditMode, type KidsCfg, type Stored } from './settings';
 import { LiveStream } from './camera-stream';
 import {
   type ArrHealth, personKey, type Tag, type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
@@ -128,6 +128,8 @@ export class FamilyDashPanel extends LitElement {
   /** False when this Home Assistant has no system data store (older versions): YAML only. */
   @state() sysOk = true;
   @state() setDraft: Stored | null = null;
+  /** The `kids` the draft started with: a Save writes only what this sheet changed (I-071). */
+  kidsFrom: KidsCfg = KIDS_DEFAULTS;
   @state() setMsg = '';
   @state() setFind = '';
   /** Settings → Updates: what the last Copy said, under which box. */

@@ -182,16 +182,16 @@ restart to load it. An older updater needs the installer line once.
 
 **Adding shows and movies (v0.19.0+).** A package from before them lacks the calls (search, add, quality,
 library folders): run the installer line once; Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
-- **What kids can do:** *Kids can add or preview up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
-  *Kids can find missing* (on) and *Kids can add or preview unrated* (off). Anything above asks for a grown-up's PIN.
-  The limit here applies when no PIN kid is signed in.
 - **Quality** (admins, SD v0.20+): a table of **4K · HD · SD** × Sonarr profile · Radarr profile. HD unset = the first
   profile (so HD is always offered); SD and 4K unset = *Not offered*. **Make default / ✓ Default** picks what new ones get;
   an app that doesn't offer that tier uses the nearest (HD, then SD, then 4K).
 - **Folders** (admins): a folder per app for **Family** (the shared folder) and for each person, picked from the app's own root folders,
   plus the default (✓ Default: who is preselected on Add; a signed-in kid's Add starts on the kid). A person without one uses Family's; unset, the app's first root folder.
-  The column **Add or preview up to** gives each PIN kid their own limit (**Same as the house** leaves them on the house's);
-  give a kid a PIN first (Settings → PINs).
+  The kids' rules are here too. In the column **Add or preview up to**, the **Family** row is the house limit (Nothing · G/TV-Y, TV-G ·
+  PG/TV-PG (default) · PG-13/TV-14 · Anything), which applies when no PIN kid is signed in; each PIN kid can have their own
+  (**Same as the house** leaves them on the house's); give a kid a PIN first (Settings → People). Under the table: *Kids can find
+  missing* (on) and *Kids can add or preview unrated* (off). Anything above the limit asks for a grown-up's PIN. The **Save** at
+  the end of Movies & TV saves all of it. On the kid-safe tablet the same three settings are under **What kids can do**.
 - **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags stay hidden. Each named tag is
   **Optional** (a chip, starts off), **Pre-selected** (a chip, starts on) or **Always** (no chip, always sent) (v0.20+). These apply
   to kids' adds too; kids can untick a pre-selected tag. A tag Sonarr/Radarr no longer has is never sent.

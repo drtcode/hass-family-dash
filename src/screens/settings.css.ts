@@ -13,6 +13,7 @@ export const settingsStyles = css`
   .setsheet .fld input[type='text'] { min-height: 48px; font-size: 16px; }
   .setsheet .chk, .setrow .chk { flex-direction: row; align-items: center; gap: 10px; min-height: 48px; color: var(--ink); font-weight: 500; }
   .setsheet input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--lamp-icon); }
+  .setsheet .foldtab select { min-height: 48px; }
   .setlist { display: flex; flex-direction: column; gap: 8px; }
   .setrow { display: flex; align-items: center; gap: 10px; }
   .updrow { flex-wrap: wrap; min-height: 56px; }
