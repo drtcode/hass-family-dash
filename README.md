@@ -136,6 +136,8 @@ Also built in:
   someone). An open fridge door, a warm freezer, an oven left on or another problem also shows on Now's strip
   (three chips at most; **+N more** opens the rest).
 
+If a screen looks stale, tap the version number (bottom right). It fetches the dashboard again, past the browser's cache.
+
 ## TV & Movies
 
 Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach Sonarr and/or Radarr through a small

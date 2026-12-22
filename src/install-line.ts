@@ -37,7 +37,8 @@ export function installLine(f: InstallFacts): InstallLine {
   const [why, needed] = f.updateReady ? ['Install the update first. This line can change with it.', false] as const
     : f.files === 'old' ? ['Run this one more time. After that, Hold to update does everything.', true] as const
       : f.files === 'other' ? ['The dashboard and its files in Home Assistant don’t match. Run this one.', true] as const
-        : f.loader !== 2 || f.arr === 'old' || f.chores === 'old' ? ['Run this one: some files in Home Assistant are out of date.', true] as const
+        : f.arr === 'old' || f.chores === 'old' ? ['Run this one: some files in Home Assistant are out of date.', true] as const
+          : f.loader !== 2 ? ['This screen has an old copy of a file. Tap the version number, bottom right. Still here? Run this one.', true] as const
           : ['Only run this when the release notes say so.', false] as const;
   return { cmd: installCmd(f), why, needed };
 }

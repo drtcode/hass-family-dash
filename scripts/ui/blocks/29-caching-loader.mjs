@@ -54,17 +54,17 @@ export default async function () {
   {
     const { page } = await open('?sun=up&oldloader=1');
     // On a busy day the hint may sit behind "+N more": open that first (the date isn't frozen here).
-    const chip = panel(page).locator('.chip:not(.smore)', { hasText: 'Re-run the installer' });
+    const chip = panel(page).locator('.chip:not(.smore)', { hasText: 'old copy cached' });
     if (!(await chip.count()) && await panel(page).locator('.strip .smore').count()) { await panel(page).locator('.strip .smore').click(); await settled(page); }
-    check('Old loader: admins see the reinstall hint', await chip.count() === 1);
+    check('Old loader: admins see the old-copy hint', await chip.count() === 1);
     await chip.click(); await settled(page);
     check('Old loader: tap hides it', await chip.count() === 0);
     await page.keyboard.press('Escape'); await settled(page);
     await page.reload({ waitUntil: 'networkidle' }); await settled(page);
-    check('Old loader: stays hidden after a reload', await page.evaluate(() => window.dash.el.stripItems().every((a) => !/Re-run the installer/.test(a.title + (a.detail ?? '')))));
+    check('Old loader: stays hidden after a reload', await page.evaluate(() => window.dash.el.stripItems().every((a) => !/old copy cached/.test(a.title + (a.detail ?? '')))));
     await page.close();
     const k = await open('?sun=up&oldloader=1&user=kiosk');
-    check('Old loader: no hint for non-admins', await panel(k.page).locator('.chip', { hasText: 'Re-run the installer' }).count() === 0);
+    check('Old loader: no hint for non-admins', await panel(k.page).locator('.chip', { hasText: 'old copy cached' }).count() === 0);
     await k.page.close();
   }
 }
