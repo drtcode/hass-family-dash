@@ -155,6 +155,26 @@ export default async function () {
     check('lost restart: no undo', order(calls, 'check_config, restart'), calls.join(', '));
   }
 
+  { // The connection drops and nothing restarts: Home Assistant's frontend answers as if the restart had worked
+    const { page } = await open1('?sun=up&hafiles=restart&restartha=drop');
+    await until(async () => await restartChip(page).count() === 1);
+    await mark(page);
+    await holdChip(page, TITLE);
+    await says(page, 'Restarting Home Assistant.');
+    await page.evaluate(() => window.dash.socket(true));
+    check('dropped, not restarted: reloads when the connection is back', await reloaded(page));
+    check('dropped, not restarted: Hold to restart is still there', await until(async () => await restartChip(page).locator('hold-button').count() === 1), await stripText(page));
+  }
+
+  { // The connection drops during the install: the updater goes on, so nothing says it didn't
+    const { page } = await open1('?sun=up&update=v9.9.9&update_ok=lost');
+    await mark(page);
+    await holdChip(page, 'Update v9.9.9 ready');
+    check('lost install: "Lost the connection. The update isn’t finished."', await says(page, 'Lost the connection. The update isn’t finished.'), await stripText(page));
+    check('lost install: never "Update not installed"', !(await panel(page).textContent()).includes('Update not installed'));
+    check('lost install: the page reloads when the connection is back', await reloaded(page));
+  }
+
   { // It doesn't come back
     const { page } = await open1('?sun=up&hafiles=restart&restartha=never');
     await until(async () => await restartChip(page).count() === 1);
@@ -203,6 +223,24 @@ export default async function () {
     check('disconnected: the notice stays and both holds are off', await s.locator('.restartrow hold-button button').isDisabled() && await restartChip(page).locator('hold-button button').isDisabled());
     await page.evaluate(() => window.dash.socket(true)); await settled(page);
     check('connected again: the hold is back', await until(async () => await s.locator('.restartrow hold-button button').isEnabled()));
+  }
+
+  { // The strip's holds are 56 px high on the wall tablet, in Now and in Notices, and 44 px on a phone (D18)
+    for (const [size, want] of [[{ width: 1097, height: 617 }, 56], [{ width: 390, height: 844 }, 44]]) {
+      const { page } = await open1('?sun=up&hafiles=restart', size);
+      /** Each hold's height; 0 when it sticks out of its chip. */
+      const high = async (chips) => Promise.all((await chips.locator('hold-button button').all()).map((b) => b.evaluate((el) => {
+        const inner = el.getBoundingClientRect(), chip = el.getRootNode().host.closest('.chip').getBoundingClientRect();
+        return inner.top >= chip.top && inner.bottom <= chip.bottom ? Math.round(inner.height) : 0;
+      })));
+      await until(async () => await panel(page).locator('.chip hold-button').count() > 0);
+      const now = await high(panel(page).locator('.strip:not(.col) .chip'));
+      const more = panel(page).locator('.strip .chip.smore');
+      if (await more.count()) { await more.click(); await settled(page); }
+      const sheetHolds = await high(panel(page).locator('dash-modal .strip.col .chip'));
+      const all = [...now, ...sheetHolds];
+      check(`${size.width} wide: every hold in the strip and in Notices is at least ${want} px high`, all.length > 0 && all.every((h) => h >= want) && (want === 56 || all.every((h) => h < 56)), `Now ${now.join(' ')}; Notices ${sheetHolds.join(' ')}`);
+    }
   }
 
   { // Nothing for the kid-safe login

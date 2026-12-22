@@ -117,18 +117,28 @@ test('arguments: flags in any order; an unknown flag or anything after COMMIT is
   assert.match(sh, /^\s*--chores\) /m);
 });
 
-/** A Supervisor whose Home Assistant runs the house's update.py, with the marker loaded at the last restart. */
-async function supervisor(cfg: string) {
+/**
+ * A Supervisor whose Home Assistant runs the house's update.py, with the marker loaded at the last restart. `early`: what the sensor
+ * shows the first times it is asked, while Home Assistant is still starting (null: no such entity yet).
+ */
+async function supervisor(cfg: string, early: Array<string | null> = []) {
   const calls: string[] = [];
+  const waiting = [...early];
   const gh = await server({}, async (req, res, body) => {
-    const json = (o: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+    const json = (o: unknown, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     const loaded = () => { try { return readFileSync(join(cfg, 'loaded'), 'utf8').trim(); } catch { return 'unknown'; } };
+    // The sensor as it stands: what the shell command's template would be given.
+    const shows = () => (waiting.length ? waiting[0] : loaded());
     if (req.url === '/core/api/') return json({ message: 'API running.' });
-    if (req.url === '/core/api/states/sensor.family_dash_files') return json({ state: loaded() });
+    if (req.url === '/core/api/states/sensor.family_dash_files') {
+      const state = shows();
+      waiting.shift();
+      return state === null ? json({ message: 'Entity not found.' }, 404) : json({ state });
+    }
     if (req.url?.startsWith('/core/api/services/shell_command/family_dash_update')) {
       const { version } = JSON.parse(body);
       calls.push(version);
-      const r = await exec('python3', [join(cfg, 'family_dash/update.py'), loaded(), version], { FAMILY_DASH_CONFIG: cfg, FAMILY_DASH_BASE: gh.url });
+      const r = await exec('python3', [join(cfg, 'family_dash/update.py'), shows() ?? 'unknown', version], { FAMILY_DASH_CONFIG: cfg, FAMILY_DASH_BASE: gh.url });
       return json({ changed_states: [], service_response: { stdout: r.out.trim(), stderr: '', returncode: r.code } });
     }
     res.writeHead(404); res.end();
@@ -173,7 +183,8 @@ test('a line older than the newest signed release: a second check and restart', 
 
 test('a line older than the newest release whose files fail the second check: the release is taken back', async () => {
   const cfg = house(CY, DASH);
-  const { gh, calls } = await supervisor(cfg);
+  // While it starts, the sensor is missing, then shows the state it had before the restart: the run waits for its own marker.
+  const { gh, calls } = await supervisor(cfg, [null, 'unknown', '0000000000aa']);
   try {
     publish(gh.files, 'v1.1.0', release(newer()));
     const r = await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg, latest: { tag: 'v1.1.0' }, supervisor: gh.url, checks: [0, 1] });

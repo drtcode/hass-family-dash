@@ -25,11 +25,13 @@
 //                     snapshot; 0 or no flag: the integration is missing); more at the top of src/dev/chores-mock.ts
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?update_ok=1       Hold to update succeeds (else the signature check fails); &update_ha=1: and Home Assistant's files then wait for a restart
+//                     ?update_ok=lost: the connection drops during the install
 //   ?hafiles=old|restart|other   the marker sensor: missing (an updater from before v0.34.0); installed files waiting for a restart;
 //                     files that don't match and that a restart wouldn't change. Without it: the marker this build expects.
 //   &checkcfg=fail|fail2|lost   the configuration check says no until the update is undone; always; or the connection drops during it
-//   &restartha=refuse|same|lost|never   Home Assistant refuses the restart; restarts and loads the same files; drops the connection before
-//                     it answers; or goes down and stays down. &undo=fail: the updater can't undo.
+//   &restartha=refuse|same|lost|never|drop   Home Assistant refuses the restart; restarts and loads the same files; drops the connection
+//                     before it answers; goes down and stays down; or the connection drops, nothing restarts and the call returns as if it
+//                     had worked, as Home Assistant's frontend does. &undo=fail: the updater can't undo.
 //                     window.dash.socket(false|true) drops the connection; window.dash.haRestart() restarts from elsewhere.
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
@@ -526,7 +528,11 @@ async function boot() {
         set({ [id]: { state: q.get('checkto') ?? states[id]?.state ?? 'unknown', attributes: states[id]?.attributes ?? {} } });
         return [];
       }
-      if (domain === 'shell_command') return { response: updater(String(data.version)) };
+      if (domain === 'shell_command') {
+        // Home Assistant's frontend rejects a lost call with the whole result message, not with `{ code, message }`.
+        if (q.get('update_ok') === 'lost' && data.version !== 'status') { drop(1500); throw { type: 'result', success: false, error: { code: 3, message: 'Connection lost' } }; }
+        return { response: updater(String(data.version)) };
+      }
       if (domain === 'homeassistant' && service === 'check_config') {
         const how = q.get('checkcfg');
         if (how === 'lost') { drop(1500); throw new Error('Connection lost'); }
@@ -538,6 +544,7 @@ async function boot() {
         if (how === 'refuse') throw { code: 'home_assistant_error', message: 'The database is being upgraded' };
         if (how === 'never') { window.setTimeout(() => socket(false), 300); return { context: { id: 'mock' } }; }
         if (how === 'lost') { haRestart(); throw new Error('Connection lost'); }
+        if (how === 'drop') { socket(false); return { context: { id: '' } }; }
         window.setTimeout(haRestart, 300);
         return { context: { id: 'mock' } };
       }

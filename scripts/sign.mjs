@@ -118,7 +118,10 @@ export function changeList(version, since, now, git = gitRun) {
   if (since) {
     try { git(['rev-parse', '--verify', '--quiet', `${since}^{commit}`]); before = haFilesAt(since, git); } catch { /* that tag isn't here: list everything */ }
   }
-  if (!before) return [`Every file ${version} puts in Home Assistant (no earlier signed release to compare with):`, ...Object.keys(now).map((p) => `  ${p}`)];
+  if (!before) {
+    const why = since ? `${since}'s tag isn't here: run git fetch --tags` : 'no earlier signed release to compare with';
+    return [`Every file ${version} puts in Home Assistant (${why}):`, ...Object.keys(now).map((p) => `  ${p}`)];
+  }
   const lines = [...new Set([...Object.keys(before), ...Object.keys(now)])].sort().flatMap((p) => {
     if (before[p] === now[p]) return [];
     return [`  ${before[p] === undefined ? 'added  ' : now[p] === undefined ? 'removed' : 'changed'}  ${p}`];

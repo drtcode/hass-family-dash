@@ -8,7 +8,7 @@ import { clock } from '../time';
 import type { CalEvent, Hass } from '../types';
 import { socketUp } from '../chores-api';
 import {
-  FILES_SENSOR, NOT_BACK, RESTARTING, RESTART_WAIT_MS, filesState, needsStatus, nextStep, parseStatus, restartKey, wantsRestart,
+  FILES_SENSOR, LOST, NOT_BACK, RESTARTING, RESTART_WAIT_MS, filesState, lost, needsStatus, nextStep, parseStatus, restartKey, restartTaken, wantsRestart,
   type Call, type FilesFacts, type Flow, type Next,
 } from '../updater';
 
@@ -132,12 +132,12 @@ export function watchFiles(host: FamilyDashPanel) {
   host.files = filesState(f);
 }
 
-/** Runs `then` the next time the socket is back. Returns how to stop waiting. */
-function onceBack(host: FamilyDashPanel, then: () => void): () => void {
+/** Runs `then` the next time the connection says `event`. Returns how to stop waiting. */
+function once(host: FamilyDashPanel, event: 'ready' | 'disconnected', then: () => void): () => void {
   const c = host.hass!.connection;
-  const off = () => c.removeEventListener?.('ready', back);
-  const back = () => { off(); then(); };
-  c.addEventListener?.('ready', back);
+  const off = () => c.removeEventListener?.(event, run);
+  const run = () => { off(); then(); };
+  c.addEventListener?.(event, run);
   return off;
 }
 
@@ -160,18 +160,21 @@ async function flowCall(host: FamilyDashPanel, call: Call) {
 async function runFlow(host: FamilyDashPanel, flow: Flow, version = '') {
   let call: Call = 'check';
   for (;;) {
-    let off: (() => void) | null = null;
+    let off: (() => void) | null = null, unwatch: (() => void) | null = null, dropped = false, key = '';
     if (call === 'restart') {
       host.updating = RESTARTING;
       const f = filesFacts(host);
-      if (f.loaded && f.status) remember(TRIED_KEY, restartKey(f.loaded, f.status.disk));
-      off = onceBack(host, () => reloadIn(0)); // before the call: the socket may drop before it answers
+      if (f.loaded && f.status) key = restartKey(f.loaded, f.status.disk);
+      off = once(host, 'ready', () => reloadIn(0)); // before the call: the socket may drop before it answers
+      unwatch = once(host, 'disconnected', () => { dropped = true; });
     }
     let error: unknown;
     try { await flowCall(host, call); } catch (e) { error = e ?? new Error('lost'); }
+    unwatch?.();
+    if (key && restartTaken(error, dropped, socketUp(host.hass!))) remember(TRIED_KEY, key);
     const next: Next = nextStep(flow, call, error, socketUp(host.hass!), version);
     if ('call' in next) { call = next.call; continue; }
-    if (off && next.end !== 'restarting') { off(); remember(TRIED_KEY, ''); }
+    if (off && next.end !== 'restarting') off();
     if (next.end === 'reload') {
       if (next.keep) remember(MSG_KEY, next.msg);
       host.updating = next.msg;
@@ -179,7 +182,7 @@ async function runFlow(host: FamilyDashPanel, flow: Flow, version = '') {
     } else if (next.end === 'stay') {
       host.updating = '';
       host.filesMsg = next.msg;
-      if (next.onReady) onceBack(host, () => reloadIn(0));
+      if (next.onReady) once(host, 'ready', () => reloadIn(0));
     } else {
       host.updating = next.msg;
       window.setTimeout(() => {
@@ -210,9 +213,13 @@ export async function applyUpdate(host: FamilyDashPanel, version: string) {
       host.updating = '';
       host.error = `Update not installed: ${String(res.stdout ?? 'no answer').trim().slice(0, 120)}`;
     }
-  } catch {
+  } catch (e) {
     host.updating = '';
-    host.error = 'Update not installed: Home Assistant refused the request';
+    // The updater runs inside Home Assistant and goes on without this screen: only Home Assistant's own error says it didn't run.
+    if (lost(e, socketUp(host.hass!))) {
+      host.filesMsg = LOST;
+      once(host, 'ready', () => reloadIn(0));
+    } else host.error = 'Update not installed: Home Assistant refused the request';
   }
 }
 

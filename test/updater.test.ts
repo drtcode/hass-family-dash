@@ -2,7 +2,7 @@
 // restart, and the installer line's reason.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filesState, lost, needsStatus, nextStep, parseStatus, restartKey, wantsRestart, type Call, type FilesFacts, type Flow } from '../src/updater.ts';
+import { filesState, lost, needsStatus, nextStep, parseStatus, restartKey, restartTaken, wantsRestart, type Call, type FilesFacts, type Flow } from '../src/updater.ts';
 import { installLine, type InstallFacts } from '../src/install-line.ts';
 
 const NEW = '222222222222', OLD = '111111111111';
@@ -99,4 +99,12 @@ test('the installer line says why, and a waiting restart never asks for a run', 
   assert.match(line('other'), /don’t match/);
   assert.match(line('restart'), /release notes/);
   assert.match(line('ok'), /release notes/);
+});
+
+test('restartTaken: only a call that returned with the connection up all along', () => {
+  assert.equal(restartTaken(undefined, false, true), true);
+  assert.equal(restartTaken(undefined, true, true), false, 'the frontend answers a lost restart as if it worked');
+  assert.equal(restartTaken(undefined, false, false), false, 'the socket is down');
+  assert.equal(restartTaken(new Error('lost'), false, true), false);
+  assert.equal(restartTaken({ code: 'home_assistant_error', message: 'no' }, false, true), false);
 });

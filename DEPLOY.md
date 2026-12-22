@@ -330,7 +330,7 @@ keep it if you may add the integration again. The `--chores` flag adds nothing e
 
 `npm test` (which the release build also runs) fails when `package.json` and the top CHANGELOG section disagree, when
 restart files changed without a line that says so, when the marker, `deploy/ha.hash` or `deploy/chores.files` is out of
-date, or when the installer lines pin different commits or an old `install.sh`. `npm run release` asks before
+date, or when the installer lines pin different commits or an old `install.sh`, `deploy/` or `custom_components/`. `npm run release` asks before
 going on when `src/` or `deploy/` changed since the last release but neither README.md nor DEPLOY.md did (`--yes`
 only warns).
 

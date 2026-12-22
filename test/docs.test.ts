@@ -5,7 +5,7 @@
 //   and when it changed since the previous CHANGELOG version, the top section says "Hold to restart after this update"
 //   or "Run the installer line";
 // - the House chores manifest.json says the version in which the integration last changed (deploy/chores.hash);
-// - README and DEPLOY pin one commit in their installer lines, and its install.sh is the current one.
+// - README and DEPLOY pin one commit in their installer lines, and its install.sh, deploy/ and custom_components/ are the current ones.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -112,12 +112,13 @@ function pinned(text: string): string[] {
   return [...text.matchAll(/raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/([0-9a-f]{40})\/install\.sh/g)].map((m) => m[1]);
 }
 
-test('docs: README and DEPLOY pin one commit, and its install.sh is the current one', (t) => {
+test('docs: README and DEPLOY pin one commit, and what an install takes from it is current', (t) => {
   const commits = [...pinned(read('README.md')), ...pinned(read('DEPLOY.md'))];
   assert.ok(pinned(read('README.md')).length && pinned(read('DEPLOY.md')).length, 'both name an installer line with a commit');
   assert.equal(new Set(commits).size, 1, `README and DEPLOY pin different commits: ${[...new Set(commits)].join(', ')}`);
-  let there: string;
-  try { there = execFileSync('git', ['show', `${commits[0]}:install.sh`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return t.skip('this clone does not have the pinned commit'); }
-  assert.equal(there.replaceAll('\r\n', '\n'), read('install.sh').replaceAll('\r\n', '\n'),
-    'README and DEPLOY pin an older install.sh: pin the last code commit (DEPLOY.md > Release checklist)');
+  let changed: string;
+  // Against the working tree, so a change not committed yet counts too.
+  try { changed = execFileSync('git', ['diff', '--name-only', commits[0], '--', 'install.sh', 'deploy', 'custom_components'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
+  catch { return t.skip('this clone does not have the pinned commit'); }
+  assert.equal(changed, '', 'README and DEPLOY pin an older commit than these files: pin the last code commit (DEPLOY.md > Release checklist)');
 });

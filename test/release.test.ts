@@ -229,7 +229,13 @@ test('sign: without the tag here; an older tag has dash.js only; no signed relea
   s.log.length = 0;
   s.deps.releases = () => [];
   await s.sign();
-  assert.match(s.log.join('\n'), /Every file v0\.36\.0 puts in Home Assistant[\s\S]*family_dash\/update\.py/);
+  assert.match(s.log.join('\n'), /Every file v0\.36\.0 puts in Home Assistant \(no earlier signed release to compare with\)[\s\S]*family_dash\/update\.py/);
+  // A signed release is there and only its tag is missing here: that is what it says.
+  s.log.length = 0;
+  s.r.git(['tag', '-d', 'v0.34.0']);
+  s.deps.releases = () => released;
+  await s.sign();
+  assert.match(s.log.join('\n'), /Every file v0\.36\.0 puts in Home Assistant \(v0\.34\.0's tag isn't here: run git fetch --tags\)[\s\S]*family_dash\/update\.py/);
   assert.equal(newestSigned(released, 'v0.36.0'), 'v0.34.0');
   assert.equal(newestSigned([{ tag_name: 'v0.35.0', draft: true, assets: [{ name: 'dash.js.sig' }] }], 'v0.36.0'), null);
 });

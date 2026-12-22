@@ -282,10 +282,12 @@ for _ in $(seq 1 24); do  # Home Assistant can take a little while to accept cal
 done
 res=""; out=""
 if [ "$code" = 200 ]; then
-  # The updater needs the marker Home Assistant loaded, which shows once it has fully started.
+  # The updater needs the marker Home Assistant loaded. It is this run's own once Home Assistant has fully started: until then
+  # the sensor is missing, unknown or still shows the one from before.
+  mark="$(sed -n 's/^ *state: "\([0-9a-f]*\)".*/\1/p' "$tmp/new/updater.yaml")"
   for _ in $(seq 1 24); do
     state="$(api "$SUP/core/api/states/sensor.family_dash_files" 2>/dev/null || true)"
-    case "$state" in *'"state":"unknown"'* | *'"state": "unknown"'* | *'"state":"unavailable"'* | *'"state": "unavailable"'*) sleep "$PAUSE" ;; *) break ;; esac
+    case "$state" in *"\"state\":\"$mark\""* | *"\"state\": \"$mark\""*) break ;; *) sleep "$PAUSE" ;; esac
   done
   updater "$TAG"
 fi

@@ -25,11 +25,12 @@ export function dashCommit(v: string | undefined): string {
 }
 
 /** The files whose HTML templates the template minifier leaves as written (see `plugins` below). */
-const AS_WRITTEN = /\/src\/(panel\.ts$|screens\/(?!.*\.css\.ts$))/;
+export const AS_WRITTEN = /\/src\/(panel\.ts$|screens\/(?!.*\.css\.ts$))/;
 
 // Their source indentation would ship in dash.js (about 5 KB). A line break alone renders the same: no element of theirs keeps the
-// spaces of a template's own text (the installer line's <pre> holds one value and nothing else).
-function trimIndent(): Plugin {
+// spaces of a template's own text (the installer line's <pre> holds one value and nothing else). test/vite-config.test.ts fails
+// on a line break that would change: in a string or a template that isn't html``, or in a <pre> or <textarea>.
+export function trimIndent(): Plugin {
   return {
     name: 'family-dash-indent',
     enforce: 'pre',

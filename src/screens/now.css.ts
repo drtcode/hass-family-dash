@@ -32,6 +32,8 @@ export const stripStyles = css`
   }
   .chip.alert { background: var(--alert-bg); box-shadow: none; flex-grow: 1.5; }
   .chip.alert svg.i { color: var(--alert); }
+  /* A hold on the tablet is 56 px high (44 on a phone); it reaches into the chip's own padding, so the strip grows 4 px */
+  @container (min-width: 761px) { .chip hold-button { --hold-h: 56px; margin-block: -4px; } }
   .chip svg.i { color: var(--muted); width: 22px; height: 22px; }
   .chip b { font-weight: 600; white-space: nowrap; }
   button.chip { text-align: left; transition: transform .15s ease; }
@@ -43,7 +45,7 @@ export const stripStyles = css`
   /* A sentence (an update running, a restart waiting, what it came to): it wraps, and the detail takes its own line */
   .chip.wide { flex-grow: 3; flex-wrap: wrap; row-gap: 0; }
   .chip.wide b { white-space: normal; flex: 1; }
-  .strip.col .chip.wide { flex: none; } /* the Notices sheet: as tall as its lines */
+  .strip.col .chip { flex: none; } /* the Notices sheet: as tall as its lines and its hold, not pinned at min-height */
   @container (min-width: 761px) { .chip.wide .d { order: 1; flex-basis: 100%; padding-left: 34px; margin-top: -6px; } }
   .allclear { display: flex; align-items: center; gap: var(--s2); color: var(--muted); min-height: 24px; font-size: 15px; }
   .allclear i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .6; }

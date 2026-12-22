@@ -74,9 +74,16 @@ export type Next =
 
 export const RESTARTING = 'Restarting Home Assistant. Back in about a minute.';
 export const NOT_BACK = 'Home Assistant isn’t back yet. Check it before you try again.';
+export const LOST = 'Lost the connection. The update isn’t finished.';
 
 /** A dropped socket, or an error that isn't Home Assistant's `{ code, message }`. */
 export const lost = (error: unknown, up: boolean): boolean => !up || !(typeof error === 'object' && error !== null && 'code' in error && 'message' in error);
+
+/**
+ * Did Home Assistant take the restart, so one that changes nothing isn't offered again? Not when the connection dropped during the
+ * call: Home Assistant's frontend answers a `homeassistant.restart` that was lost as if it had worked.
+ */
+export const restartTaken = (error: unknown, dropped: boolean, up: boolean): boolean => error === undefined && !dropped && up;
 
 /**
  * What follows one call. `error`: undefined when it worked, else what it threw. `up`: is the socket up now? `version`: the release
@@ -88,7 +95,7 @@ export function nextStep(flow: Flow, call: Call, error: unknown, up: boolean, ve
     if (ok || lost(error, up)) return { end: 'restarting', msg: RESTARTING };
     return { end: 'stay', msg: 'Home Assistant can’t restart right now. Try again in a few minutes.' }; // the configuration is fine
   }
-  if (!ok && lost(error, up)) return { end: 'stay', msg: 'Lost the connection. The update isn’t finished.', onReady: true };
+  if (!ok && lost(error, up)) return { end: 'stay', msg: LOST, onReady: true };
   if (call === 'check') {
     if (!ok) return { call: 'undo' };
     return flow === 'update' ? { end: 'reload', msg: `Installed ${version}. Reloading…` } : { call: 'restart' };

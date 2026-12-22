@@ -264,9 +264,11 @@ older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; 
 `?user=tablet` (a tablet user linked to the kid-safe person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 
 Updates and restarts (I-063): `?update_ok=1` (Hold to update succeeds; without it the signature check fails), `&update_ha=1` (and Home Assistant's files then wait for a restart),
+`?update_ok=lost` (the connection drops during the install),
 `?hafiles=old|restart|other` (an updater from before v0.34.0; installed files waiting for a restart; files that don't match and that a restart wouldn't change),
 `&checkcfg=fail|fail2|lost` (the configuration check says no until the update is undone; always; the connection drops during it),
-`&restartha=refuse|same|lost|never` (Home Assistant refuses the restart; restarts with the same files; drops the connection before it answers; goes down and stays down),
+`&restartha=refuse|same|lost|never|drop` (Home Assistant refuses the restart; restarts with the same files; drops the connection before it answers; goes down and stays down; the
+connection drops, nothing restarts and the call returns as if it had worked),
 `&undo=fail` (the updater can't undo). `window.dash.socket(false|true)` drops the connection; `window.dash.haRestart()` restarts Home Assistant from elsewhere.
 
 House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=0` (no integration installed). Without the flag the harness has no integration.
