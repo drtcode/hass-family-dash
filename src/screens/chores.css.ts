@@ -153,11 +153,20 @@ export const choresStyles = css`
   .ch-x { width: 44px; display: grid; place-items: center; }
   .ch-x svg.i { width: 20px; height: 20px; }
 
+  /* People (v0.36.0): the name on a card, the empty place of a tick, "Who did it?" */
+  .ch-sum { max-width: 100%; }
+  .ch-pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+  .ch-notick { width: 56px; height: 56px; flex: none; }
+  .ch-whodid { display: flex; flex-direction: column; align-items: center; gap: var(--s4); text-align: center; }
+  .ch-wholist { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s3); }
+  .ch-av { width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-weight: 700; flex: none; }
+
   /* A phone: 44 px taps, the icon buttons under the text, the table and the filters wrap */
   @container (max-width: 760px) {
     .ch-tick, .ch-row .ch-tick { width: 44px; height: 44px; }
     .ch-tick svg.i { width: 22px; height: 22px; }
     .ch-line { margin-top: 12px; }
+    .ch-notick { width: 44px; height: 44px; }
     .ch-ibtn { width: 44px; height: 44px; }
     .ch-btn, .ch-btn.sq, .ch-in, .ch-sel select { min-height: 44px; }
     .ch-btn.sq { width: 44px; }
@@ -171,6 +180,7 @@ export const choresStyles = css`
     .ch-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .ch-catrow { flex-wrap: wrap; }
+    .ch-btn.ch-n48, .ch-in.ch-n48 { min-height: 48px; }
   }
   @media (prefers-reduced-motion: reduce) { .ch-row { transition: none; } }
 `;

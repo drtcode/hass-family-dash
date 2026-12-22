@@ -2,6 +2,7 @@
 // Archive's hold, All chores, the report, Manage chores, the Now chip, kid-safe (view only), the socket down, and the integration missing.
 // The harness flag ?chores=1 (src/dev/chores-mock.ts) gives about 20 made-up chores; ?chores=offline, empty and 0 are in the harness header.
 // v0.31.1 adds: the 30 s poll (quiet is not stale), First due on, several places at once, rows edited in place, export and import.
+// v0.36.0 adds (?chores=people, v35; &me=1): an assigned person, "Who did it?" and what a signed-in kid may tick.
 // Run alone: npm run test:ui -- --only 49
 import { readFileSync } from 'node:fs';
 import { check, settled, open, panel, advance, hold, grownUp, until } from '../helpers.mjs';
@@ -17,6 +18,10 @@ export default async function () {
   const press = async (page, loc) => { await loc.click(); await settled(page); };
   /** The panel's own geometry for a locator: width and height of its first match. */
   const size = (loc) => loc.first().evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+  /** Keeps every websocket message the page sends from now on; `sent(p, type)` reads those of one kind, oldest first. */
+  const spy = (p) => p.evaluate((el) => { const h = el.hass; const f = h.callWS.bind(h); window.__ws = []; h.callWS = (m) => { window.__ws.push(m); return f(m); }; });
+  const sent = (p, type) => p.evaluate((_el, t) => window.__ws.filter((m) => m.type === t), type);
+  const ROBIN = 'person.robin_example', SAM = 'person.sam_example';
 
   {
     // The second bar, the chore line, Done with Undo
@@ -386,7 +391,7 @@ export default async function () {
     const m = p.locator('dash-modal');
     await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
     const nm = m.locator('input[aria-label="Name of Gutters"]');
-    check('Manage: the name, room, category, every, show early and Next due cells are fields (no Snooze column), and nothing offers Save yet', (await nm.count()) === 1 && (await m.locator('tr:has(input[aria-label="Name of Gutters"]) select, tr:has(input[aria-label="Name of Gutters"]) input[type=number]').count()) === 4 && (await m.locator('input[aria-label="Next due, Gutters"]').count()) === 1 && (await m.locator('th', { hasText: 'Snooze' }).count()) === 0 && (await m.locator('button[aria-label^="Save "]').count()) === 0);
+    check('Manage: the name, room, category, who, every, show early and Next due cells are fields (no Snooze column), and nothing offers Save yet', (await nm.count()) === 1 && (await m.locator('tr:has(input[aria-label="Name of Gutters"]) select, tr:has(input[aria-label="Name of Gutters"]) input[type=number]').count()) === 5 && (await m.locator('input[aria-label="Next due, Gutters"]').count()) === 1 && (await m.locator('th', { hasText: 'Snooze' }).count()) === 0 && (await m.locator('button[aria-label^="Save "]').count()) === 0);
     const [, ih] = await size(nm);
     check('Manage (1097): the fields are 56 px tall (D18)', ih === 56, `${ih}`);
     await nm.fill('Gutters and downspouts'); await settled(page);
@@ -453,6 +458,166 @@ export default async function () {
       && (await m.locator('input[aria-label="Name of Pet bowl"]').count()) === 1 && /Sample pets/.test(await m.locator('select[aria-label="Category of Pet bowl"]').textContent()));
     check('Import: a name with markup stays text', (await m.locator('tbody b, tbody img').count()) === 0 && (await m.locator('input[aria-label="Name of <b>Bold</b> test"]').inputValue()) === '<b>Bold</b> test');
     check('Import: running it again finds everything already there', await (async () => { await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Close' })); await send(JSON.stringify(file)); return /^6 chores: 0 new, 4 already there/.test(await m.locator('.ch-imp p').first().textContent()); })());
+    await page.close();
+  }
+  {
+    // v0.36.0: an assigned person: names on the card and the rows, Who in the form and in Manage chores
+    const { page } = await rooms('people', T, '&kids=1');
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    const lounge = p.locator('section.room', { has: page.locator('h2:text-is("Lounge")') });
+    check('People: a card\u2019s chore line names the person after the badge', (await lounge.locator('.ch-pn').textContent()) === 'Kai');
+    const heights = await p.locator('section.room').evaluateAll((els) => els.filter((e) => e.querySelector('.ch-line')).map((e) => Math.round(e.getBoundingClientRect().height)));
+    check('People: cards with a name keep one height', new Set(heights).size === 1, heights.join(','));
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    const rowOf = (name) => p.locator('.ch-row', { has: page.locator(`.ch-t b:text-is("${name}")`) });
+    check('People: a row starts its second line with the name; a chore for anyone shows nothing extra', /^Robin · /.test((await rowOf('Fridge clean-out').locator('.ch-meta').textContent()).trim())
+      && /^Cleaning|^Maintenance|^Yard/.test((await rowOf('Test smoke alarms').locator('.ch-meta').textContent()).trim()));
+    await spy(p);
+    await press(page, p.getByRole('button', { name: 'Manage chores' }));
+    await press(page, m.getByRole('button', { name: 'Add chore' }));
+    const who = m.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).locator('select');
+    check('People: the Add form has Who: Anyone, then the people', (await who.locator('option').allTextContents()).join('|') === 'Anyone|Robin|Sam|Kai|Noor' && (await who.inputValue()) === '');
+    await m.locator('input[type=text]').fill('Sample shoes');
+    await who.selectOption({ label: 'Noor' });
+    await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
+    await until(async () => (await sent(p, 'house_chores/chore/save')).length === 1);
+    check('People: the new chore is saved with its person', (await sent(p, 'house_chores/chore/save'))[0].person === 'name:noor');
+    await until(async () => (await m.locator('thead').count()) === 1);
+    const heads = (await m.locator('thead th').allTextContents()).map((t) => t.trim());
+    check('People: Manage chores has a Who column after Category', heads.indexOf('Who') === heads.indexOf('Category') + 1, JSON.stringify(heads));
+    const cell = m.locator('select[aria-label="Who does Gutters"]');
+    await cell.selectOption({ label: 'Sam' }); await settled(page);
+    await press(page, m.getByRole('button', { name: 'Save Gutters' }));
+    await until(async () => (await sent(p, 'house_chores/chore/save')).length === 2);
+    check('People: the Who cell is saved in place', (await sent(p, 'house_chores/chore/save'))[1].person === SAM && (await cell.inputValue()) === SAM);
+    await press(page, m.getByRole('button', { name: 'Edit Gutters' }));
+    check('People: Edit shows the stored person', (await who.inputValue()) === SAM);
+    await who.selectOption({ label: 'Anyone' });
+    await press(page, m.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await sent(p, 'house_chores/chore/save')).length === 3);
+    check('People: Anyone clears it', (await sent(p, 'house_chores/chore/save'))[2].person === null);
+    await page.close();
+  }
+  {
+    // v0.36.0: "Who did it?" for someone else's chore; the report names the person
+    const { page } = await rooms('people', T, '&kids=1');
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await spy(p);
+    const ask = (name) => press(page, p.getByRole('button', { name: `Mark ${name} done` }));
+    await ask('Fridge clean-out');
+    check('Who did it: a tick on someone\u2019s chore asks, the assigned person first, Someone else last', (await head(m)) === 'Who did it?'
+      && (await m.locator('.ch-wholist button').allTextContents()).map((t) => t.trim().replace(/^[A-Z](?=[A-Z])/, '')).join('|') === 'Robin|Sam|Kai|Noor|Someone else');
+    check('Who did it: the buttons are 56 px on the tablet, and there is no tick in the sheet', (await size(m.locator('.ch-wholist button')))[1] === 56);
+    await page.keyboard.press('Escape'); await settled(page);
+    check('Who did it: closing it sends nothing', (await sent(p, 'house_chores/act')).length === 0 && (await p.locator('dash-modal').count()) === 0);
+    await ask('Fridge clean-out');
+    await press(page, m.locator('.ch-wholist button', { hasText: 'Sam' }));
+    await until(async () => /Fridge clean-out done/.test(await toastText(p)));
+    const first = (await sent(p, 'house_chores/act'))[0];
+    check('Who did it: the picked person is credited and named', first.person === SAM && first.by === 'Sam', JSON.stringify(first));
+    await ask('Dishwasher filter');
+    check('Who did it: it asks every time', (await head(m)) === 'Who did it?');
+    await press(page, m.getByRole('button', { name: 'Someone else' }));
+    await until(async () => /Dishwasher filter done/.test(await toastText(p)));
+    const second = (await sent(p, 'house_chores/act'))[1];
+    check('Who did it: Someone else credits nobody', second.by === 'Someone else' && !('person' in second), JSON.stringify(second));
+    await ask('Wipe the doormat');
+    const up = (connected) => p.evaluate((el, c) => { el.__h ??= el.hass; el.hass = { ...el.__h, connected: c }; }, connected);
+    await up(false); await settled(page);
+    check('Who did it: the buttons are off while the list is stale', await m.locator('.ch-wholist button').evaluateAll((els) => els.length === 5 && els.every((e) => e.disabled)));
+    await up(true); await settled(page);
+    await page.keyboard.press('Escape'); await settled(page);
+    await press(page, p.getByRole('tab', { name: /Chore report/ }));
+    await until(async () => (await p.locator('.ch-tile').count()) === 6);
+    check('People: Overdue now names the person after the room', /Robin/.test(await p.locator('section[aria-label="Overdue now"] .ch-li', { hasText: 'Toilet' }).textContent()));
+    await page.close();
+  }
+  {
+    // v0.36.0: ?me=1, my own chore does not ask; a hidden person's chore keeps them
+    const { page } = await rooms('people', T, '&me=1');
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await spy(p);
+    await press(page, p.getByRole('button', { name: 'Mark Fridge clean-out done' }));
+    await until(async () => /Fridge clean-out done/.test(await toastText(p)));
+    await press(page, p.getByRole('button', { name: 'Mark Test smoke alarms done' }));
+    await until(async () => /smoke alarms done/.test(await toastText(p)));
+    const acts = await sent(p, 'house_chores/act');
+    check('Me: my own chore and one for anyone are credited to me without a question', acts.length === 2 && acts.every((a) => a.person === ROBIN && a.by === 'Robin') && (await p.locator('dash-modal').count()) === 0, JSON.stringify(acts));
+    await page.evaluate(() => window.dash.sysSet('family-dash-settings', { hide: ['person.sam_example'] })); await settled(page);
+    const meta = p.locator('.ch-row', { has: page.locator('.ch-t b:text-is("Range hood filter")') });
+    await press(page, p.getByRole('button', { name: 'Next 30 days' }));
+    await until(async () => /Someone not on the dashboard/.test(await meta.locator('.ch-meta').textContent()));
+    check('People: someone hidden leaves their chore saying so, never a key', /^Someone not on the dashboard · /.test((await meta.locator('.ch-meta').textContent()).trim()) && !/person\./.test(await p.textContent()));
+    await press(page, meta.getByRole('button', { name: 'Edit Range hood filter' }));
+    const who = m.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).locator('select');
+    check('People: the form keeps them in that one select', (await who.inputValue()) === SAM && /Someone not on the dashboard/.test(await who.textContent()));
+    await m.locator('textarea').fill('Soak it'); await settled(page);
+    await press(page, m.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await sent(p, 'house_chores/chore/save')).length === 1);
+    check('People: saving something else keeps the person', (await sent(p, 'house_chores/chore/save'))[0].person === SAM);
+    await page.close();
+  }
+  {
+    // v0.36.0: a signed-in PIN kid ticks their own chores and the ones for anyone
+    const { page } = await rooms('people', T, '&user=kiosk&kids=1&kid=1');
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await until(async () => (await p.locator('.adultbar').count()) === 1 && (await p.locator('.ch-pn').count()) > 0);
+    const card = (room) => p.locator('section.room', { has: page.locator(`h2:text-is("${room}")`) }).locator('.ch-line');
+    check('Kid: their own chore on a card has a tick, someone else\u2019s has an empty place', (await card('Lounge').locator('.ch-tick').count()) === 1
+      && (await card('Kitchen').locator('.ch-tick').count()) === 0 && (await card('Kitchen').locator('.ch-notick').count()) === 1);
+    await press(page, card('Kitchen').locator('.ch-open'));
+    check('Kid: the sheet ticks only what is theirs or anyone\u2019s', (await m.getByRole('button', { name: 'Mark Dishwasher filter done' }).count()) === 0 && (await m.getByRole('button', { name: 'Mark Fridge clean-out done' }).count()) === 0
+      && (await m.getByRole('button', { name: 'Mark Range hood filter done' }).count()) === 0 && (await m.locator('.ch-notick').count()) > 0);
+    await page.keyboard.press('Escape'); await settled(page);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    check('Kid: the words say which chores are theirs', /You can tick your own chores and the ones for anyone\. Changing them needs a grown-up’s PIN\./.test(await p.locator('.ch-stale').first().textContent()));
+    const lefts = await p.locator('.ch-row .ch-main').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().left)))]);
+    check('Kid: the words stay in line with or without a tick', lefts.length === 1 && (await p.locator('.ch-row .ch-notick').count()) > 0, lefts.join(','));
+    check('Kid: All chores ticks Kai\u2019s and anyone\u2019s, not Robin\u2019s or Sam\u2019s', (await p.getByRole('button', { name: 'Mark Wipe the doormat done' }).count()) === 1
+      && (await p.getByRole('button', { name: 'Mark Test smoke alarms done' }).count()) === 1 && (await p.getByRole('button', { name: /^Mark (Toilet|Dishwasher filter) done$/ }).count()) === 0);
+    await spy(p);
+    await press(page, p.getByRole('button', { name: 'Mark Vacuum done' }));
+    await until(async () => /Vacuum done/.test(await toastText(p)));
+    const done = (await sent(p, 'house_chores/act'))[0];
+    check('Kid: their Done credits them, with no question', done.person === 'name:kai' && done.by === 'Kai' && (await p.locator('dash-modal').count()) === 0 && (await p.locator('.ch-toast .ch-un').count()) === 1, JSON.stringify(done));
+    await press(page, p.locator('.adultbar .lock'));
+    await page.evaluate(() => window.dash.kid(1)); await settled(page);
+    check('Kid: after Lock another kid can\u2019t undo it', (await p.locator('.adultbar').count()) === 1 && /Vacuum done/.test(await toastText(p)) && (await p.locator('.ch-toast .ch-un').count()) === 0);
+    await press(page, p.locator('.adultbar .lock'));
+    await page.evaluate(() => window.dash.adult(1)); await settled(page); // Sam: Toilet is Robin's
+    await press(page, p.getByRole('button', { name: 'Mark Toilet done' }));
+    check('Kid-safe: a grown-up is asked too', (await head(m)) === 'Who did it?');
+    await p.evaluate((el) => el.lock()); await settled(page);
+    check('Kid-safe: Lock closes the question and sends nothing', (await p.locator('dash-modal').count()) === 0 && (await sent(p, 'house_chores/act')).length === 1);
+    await page.close();
+  }
+  {
+    // v0.36.0 dash on the integration from before it: nothing about people, and Done still works
+    const { page } = await rooms('v35', T, '&kids=1');
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await spy(p);
+    await press(page, p.getByRole('button', { name: 'Mark Fridge clean-out done' }));
+    await until(async () => /Fridge clean-out done/.test(await toastText(p)));
+    check('Old integration: Done works, asks nothing and sends no person', !('person' in (await sent(p, 'house_chores/act'))[0]) && (await p.locator('dash-modal').count()) === 0 && (await p.locator('.ch-pn').count()) === 0);
+    await press(page, p.getByRole('button', { name: 'Manage chores' }));
+    check('Old integration: no Who column', !(await m.locator('thead th').allTextContents()).includes('Who'));
+    await press(page, m.getByRole('button', { name: 'Add chore' }));
+    check('Old integration: no Who field', (await m.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).count()) === 0);
+    await m.locator('input[type=text]').fill('Sample wipe');
+    await press(page, m.getByRole('button', { name: 'Add chore', exact: true }));
+    await until(async () => /Added Sample wipe/.test(await toastText(p)));
+    check('Old integration: the save sends no person', !('person' in (await sent(p, 'house_chores/chore/save'))[0]));
     await page.close();
   }
 }

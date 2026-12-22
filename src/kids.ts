@@ -10,6 +10,7 @@ import { adults, people, type AdultVM } from './model.ts';
 import { addNeedsPin, personKey, type Kids, type Quality } from './arr.ts';
 import { previewNeedsPin } from './preview.ts';
 import { isPersonKey, personKeys, type ArrCfg } from './settings.ts';
+import type { ChorePerson } from './chores.ts';
 
 /** This person is the kid-safe tablet's own login (by name, person id, or the signed-in user on a kid-safe login): never a PIN kid. */
 export function isKidSafePerson(h: Hass, entity: string | undefined, name: string): boolean {
@@ -102,6 +103,40 @@ export function offDashboard(h: Hass): string[] {
     const name = String(e.attributes.friendly_name ?? e.entity_id.slice(7));
     return e.entity_id.startsWith('person.') && e.attributes.user_id && !listed.has(e.entity_id) && !isHidden(h, e.entity_id) && !isKidSafePerson(h, e.entity_id, name) ? [name] : [];
   });
+}
+
+/**
+ * Who a chore can be assigned to and who did one (v0.36): the people on Now with a usable key, then the grown-ups who are not on Now
+ * (as pinRows does). Never the kid-safe login's own person; hidden people are in neither list.
+ */
+export function chorePeople(h: Hass): ChorePerson[] {
+  const grown = adults(h);
+  const full = (name: string) => String(name).trim();
+  const make = (key: string, name: string, color: string): ChorePerson => {
+    const first = full(name).split(/\s+/)[0];
+    return { key, name: first, full: full(name), initial: first.charAt(0).toUpperCase(), color };
+  };
+  const out = people(h).flatMap((p) => {
+    const key = personKey(p);
+    return isPersonKey(key) && !isKidSafePerson(h, p.entity, p.name) ? [make(key, p.name, grown.find((a) => a.id === key)?.color ?? p.color)] : [];
+  });
+  for (const a of grown) {
+    if (out.some((p) => p.key === a.id) || !isPersonKey(a.id) || isKidSafePerson(h, a.id, a.name)) continue;
+    out.push(make(a.id, String(h.states[a.id]?.attributes.friendly_name ?? a.name), a.color));
+  }
+  return out;
+}
+
+/**
+ * The person at this screen ("me"), or null. On the kid-safe login: the grown-up who unlocked it, else the signed-in PIN kid (pass null
+ * once their time is over), never the login's own person. Elsewhere: the person linked to this Home Assistant user, when listed.
+ */
+export function meKey(h: Hass, o: { kidSafe: boolean; adult: string | null; kid: string | null }): string | null {
+  if (o.kidSafe) return o.adult ?? o.kid ?? null;
+  const uid = h.user?.id;
+  if (!uid) return null;
+  const mine = Object.values(h.states).filter((e) => e.entity_id.startsWith('person.') && e.attributes.user_id === uid).map((e) => e.entity_id);
+  return chorePeople(h).find((p) => mine.includes(p.key))?.key ?? null;
 }
 
 /** The kids' rules for one person: the house ones, with that person's own limit when they have one. `key` null: nobody signed in. */

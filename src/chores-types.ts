@@ -7,6 +7,8 @@ export interface Chore {
   id: string; category_id: string; where_kind: WhereKind; where_id: string | null;
   name: string; description: string; reset_days: number; show_before_days: number; snooze_days: number;
   fixed_schedule: boolean; active: boolean;
+  /** v0.36: the assigned person's key ('person.x' or 'name:kai'), null for anyone. Absent from an older integration. */
+  person?: string | null;
 }
 export interface Occurrence {
   id: string; chore_id: string; due: string; state: OccState; snoozed_until: string | null; snooze_count: number;
@@ -20,9 +22,10 @@ export interface ChoresSnapshot {
   settings: ChoresSettings;
   rev: number;                   // bumps on every change; starts again at 0 when the integration restarts
   boot?: string;                 // a new random id at every start of the integration (v0.31.1; absent on 0.31.0), so the dash knows `rev` restarted
+  streaks?: Record<string, number>; // v0.36: person key -> done on time in a row. Its presence says the integration knows people (chores.ts hasPeople).
 }
 export type ChoreInput = Pick<Chore, 'category_id' | 'where_kind' | 'where_id' | 'name' | 'description'
-  | 'reset_days' | 'show_before_days' | 'snooze_days' | 'fixed_schedule'>;
+  | 'reset_days' | 'show_before_days' | 'snooze_days' | 'fixed_schedule' | 'person'>;
 export interface HistoryItem {
   occurrence_id: string; chore_id: string; chore_name: string; category_id: string;
   where_kind: WhereKind; where_id: string | null; due: string; closed_on: string;

@@ -36,6 +36,11 @@
 //     pollKind(held, got)          what a polled answer does: 'apply' | 'touch'     isOlderAnswer(held, got)  a late answer of the same run     POLL_MS   the 30 s poll
 //     buildExport(snap, nameOf)    the export file       exportFileName(today)    parseImport(text, today)   untrusted JSON -> rows
 //     planImport(file, snap, places)  what an import would write      previewText(plan)   "12 chores: 9 new, 3 already there"
+//   People (v0.36.0)
+//     hasPeople(snap)              the integration knows people, so the dash shows and sends them
+//     mayTick(chore, who)          may this screen tick it      asksWho(chore, me)   must it ask "Who did it?"
+//     askPeople(people, assigned, me)   the question's buttons, in order      doneCredit(...)   the `person` and `by` of a Done
+//     personName(people, key)      a row's words for the assigned person
 //     band(ok, total)              'hi' | 'mid' | 'lo' | 'none'           completion(report)   done / (done + skipped + overdue in period)
 //     historyOutcome(item)         text and tone for a history row       historyCsv(items, names)   the Download CSV text
 
@@ -168,6 +173,47 @@ export function sortVMs(a: ChoreVM, b: ChoreVM): number {
 }
 /** Shown on cards and in the strip: not snoozed and not still hidden. */
 export const isVisible = (vm: ChoreVM): boolean => vm.bucket === 'overdue' || vm.bucket === 'today' || vm.bucket === 'soon';
+
+// ---------- people (v0.36.0) ----------
+
+/** Someone a chore can belong to (kids.ts chorePeople lists them). `name` is the first name, `full` the whole one. */
+export interface ChorePerson { key: string; name: string; full: string; initial: string; color: string }
+/** The `by` of a Done that a guest or someone not listed did: it credits nobody. */
+export const SOMEONE_ELSE = 'Someone else';
+export const NOT_LISTED = 'Someone not on the dashboard';
+
+/** An integration from before v0.36 has no streaks: then nothing about people shows and nothing new is sent (HA5). */
+export const hasPeople = (s: Pick<ChoresSnapshot, 'streaks'> | null | undefined): boolean => !!s?.streaks;
+
+/** A grown-up ticks anything; a signed-in PIN kid (`kid`, their key) only their own and the ones for anyone; nobody else ticks. */
+export const mayTick = (c: Pick<Chore, 'person'>, o: { canWrite: boolean; kid: string | null }): boolean =>
+  o.canWrite || (!!o.kid && (!c.person || c.person === o.kid));
+
+/** Someone else's chore (also when this screen's person is unknown): ask who did it, so the right streak moves. */
+export const asksWho = (c: Pick<Chore, 'person'>, me: string | null): boolean => !!c.person && c.person !== me;
+
+/** The question's buttons: the assigned person, then me, then the others. Someone not listed has no button. */
+export function askPeople(people: ChorePerson[], assigned: string | null | undefined, me: string | null): ChorePerson[] {
+  const rank = (p: ChorePerson) => (p.key === assigned ? 0 : p.key === me ? 1 : 2);
+  return [...people].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * What a Done says about who did it. `picked` is the question's answer (a person key, or null for Someone else); without one the credit
+ * is mine, unless the chore is someone else's. A credited person is named by their first name, so the report has one name each.
+ * Nobody credited: nothing here, and the caller sends `by` as before.
+ */
+export function doneCredit(s: Pick<ChoresSnapshot, 'streaks'>, c: Pick<Chore, 'person'>, people: ChorePerson[], me: string | null, picked?: string | null): { person?: string; by?: string } {
+  if (!hasPeople(s)) return {};
+  if (picked === null) return { by: SOMEONE_ELSE };
+  const key = picked ?? (asksWho(c, me) ? null : me);
+  const p = people.find((x) => x.key === key);
+  return p ? { person: p.key, by: p.name } : {};
+}
+
+/** The assigned person's first name; '' for a chore for anyone. A key is never shown (D22). */
+export const personName = (people: ChorePerson[], key: string | null | undefined): string =>
+  (key ? people.find((p) => p.key === key)?.name ?? NOT_LISTED : '');
 
 // ---------- places (decision 8) ----------
 
@@ -418,10 +464,10 @@ export function firstDueText(v: string, today: string): string {
 }
 
 /** What a Manage chores row can change in place; strings, as typed. `due` is the open occurrence's due day ('' when the chore has none). */
-export interface RowDraft { name: string; category_id: string; where: string; reset: string; show: string; snooze: string; due: string; error: string; busy: boolean }
-export const rowDraft = (c: Chore, due = ''): RowDraft => ({ name: c.name, category_id: c.category_id, where: whereValue(c), reset: String(c.reset_days), show: String(c.show_before_days), snooze: String(c.snooze_days), due, error: '', busy: false });
+export interface RowDraft { name: string; category_id: string; person: string; where: string; reset: string; show: string; snooze: string; due: string; error: string; busy: boolean }
+export const rowDraft = (c: Chore, due = ''): RowDraft => ({ name: c.name, category_id: c.category_id, person: c.person ?? '', where: whereValue(c), reset: String(c.reset_days), show: String(c.show_before_days), snooze: String(c.snooze_days), due, error: '', busy: false });
 /** True when the draft differs from the chore and its open due day (then the row shows Save and Cancel). The snooze default has no cell in the table, so it never differs. */
-export const rowChanged = (c: Chore, d: RowDraft, openDue = ''): boolean => (['name', 'category_id', 'where', 'reset', 'show', 'snooze', 'due'] as const).some((k) => d[k] !== rowDraft(c, openDue)[k]);
+export const rowChanged = (c: Chore, d: RowDraft, openDue = ''): boolean => (['name', 'category_id', 'person', 'where', 'reset', 'show', 'snooze', 'due'] as const).some((k) => d[k] !== rowDraft(c, openDue)[k]);
 /** The new due day a row asks for: the date when it moved, else undefined (nothing to send). */
 export const rowNextDue = (d: RowDraft, openDue = ''): string | undefined => (openDue && d.due && d.due !== openDue ? d.due : undefined);
 /** The check on a row's Next due cell, in plain words (null when fine or when the chore has no open day). Past days are fine: it shows overdue. */
@@ -431,6 +477,7 @@ export const rowDueError = (d: RowDraft, today: string, openDue = ''): string | 
 export const rowInput = (c: Chore, d: RowDraft): Partial<ChoreInput> => ({
   name: d.name.trim(), description: c.description, category_id: d.category_id, ...whereFromValue(d.where), reset_days: Number(d.reset),
   show_before_days: Number(d.show || 0), snooze_days: Number(d.snooze || 0), fixed_schedule: c.fixed_schedule,
+  ...(c.person === undefined ? {} : { person: d.person || null }), // an older integration has no people: send nothing new
 });
 
 // ---------- v0.31.1: export and import (client side; the file is untrusted) ----------
