@@ -21,7 +21,7 @@ except ImportError:
 
 from custom_components.house_chores.const import DOMAIN, EVENT_UPDATED
 
-TZ = "America/Vancouver"
+TZ = "America/Chicago"
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ async def setup(hass: HomeAssistant, tmp_path, freezer):
     """Set up the integration at Mon 2026-01-05 10:00 local time, with a made-up kitchen and floor."""
     hass.config.config_dir = str(tmp_path)
     await hass.config.async_set_time_zone(TZ)
-    freezer.move_to("2026-01-05 18:00:00+00:00")  # 10:00 in Vancouver
+    freezer.move_to("2026-01-05 16:00:00+00:00")  # 10:00 in Chicago
     areas = ar.async_get(hass)
     kitchen = areas.async_create("Kitchen Example")
     floor = fr.async_get(hass).async_create("Main Example")
@@ -418,8 +418,8 @@ async def test_sensors_count_visible_chores_and_roll_over_at_midnight(hass, setu
     assert overdue.attributes["state_class"] == "measurement" and overdue.attributes["icon"] == "mdi:broom"
     assert overdue.attributes["chores"] == []
 
-    # midnight, Tue 2026-01-06 00:00:05 local = 08:00:05 UTC
-    freezer.move_to("2026-01-06 08:00:06+00:00")
+    # midnight, Tue 2026-01-06 00:00:05 local = 06:00:05 UTC
+    freezer.move_to("2026-01-06 06:00:06+00:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.data[DOMAIN].snapshot()["today"] == "2026-01-06"
@@ -427,7 +427,7 @@ async def test_sensors_count_visible_chores_and_roll_over_at_midnight(hass, setu
     assert hass.states.get("sensor.house_chores_due_today").attributes["chores"] == [
         {"id": hass.states.get("sensor.house_chores_due_today").attributes["chores"][0]["id"], "name": "Toilet", "due": "2026-01-06"}]
 
-    freezer.move_to("2026-01-07 08:00:06+00:00")
+    freezer.move_to("2026-01-07 06:00:06+00:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.house_chores_overdue").state == "1"
@@ -441,31 +441,31 @@ async def test_sensors_count_visible_chores_and_roll_over_at_midnight(hass, setu
 
 
 async def test_today_follows_the_configured_time_zone_across_a_dst_change(hass, setup, freezer):
-    # Vancouver springs forward on Sun 2026-03-08 at 02:00. Midnight there is still the new day's start.
+    # Chicago springs forward on Sun 2026-03-08 at 02:00. Midnight there is still the new day's start.
     runtime = hass.data[DOMAIN]
-    freezer.move_to("2026-03-08 07:59:00+00:00")   # Sat 23:59 PST, 03-07
+    freezer.move_to("2026-03-08 05:59:00+00:00")   # Sat 23:59 CST, 03-07
     assert runtime.today().isoformat() == "2026-03-07"
     await hass.services.async_call(
         DOMAIN, "add_chore", {"category_id": "cleaning", "where_kind": "house", "name": "Spring", "reset_days": 1},
         blocking=True)
     assert runtime.snapshot()["today"] == "2026-03-07" and runtime.snapshot()["open"][0]["due"] == "2026-03-08"
-    freezer.move_to("2026-03-08 08:00:06+00:00")   # 00:00:06 PST on 03-08, before the clock change
+    freezer.move_to("2026-03-08 06:00:06+00:00")   # 00:00:06 CST on 03-08, before the clock change
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.data[DOMAIN].snapshot()["today"] == "2026-03-08"
-    # 24 hours later is already 01:00 PDT on 03-09 -- still just the next date, no skipped or doubled day
-    freezer.move_to("2026-03-09 07:00:06+00:00")   # 00:00:06 PDT on 03-09
+    # 24 hours later is already 01:00 CDT on 03-09 -- still just the next date, no skipped or doubled day
+    freezer.move_to("2026-03-09 05:00:06+00:00")   # 00:00:06 CDT on 03-09
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.data[DOMAIN].snapshot()["today"] == "2026-03-09"
     # the fall-back day: Sun 2026-11-01 has 25 hours; local dates still advance one at a time
-    freezer.move_to("2026-11-01 06:59:00+00:00")   # 23:59 PDT on 10-31
+    freezer.move_to("2026-11-01 04:59:00+00:00")   # 23:59 CDT on 10-31
     assert hass.data[DOMAIN].today().isoformat() == "2026-10-31"
-    freezer.move_to("2026-11-01 07:00:06+00:00")   # 00:00:06 PDT on 11-01
+    freezer.move_to("2026-11-01 05:00:06+00:00")   # 00:00:06 CDT on 11-01
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.data[DOMAIN].snapshot()["today"] == "2026-11-01"
-    freezer.move_to("2026-11-02 08:00:06+00:00")   # 00:00:06 PST on 11-02 (25 hours later)
+    freezer.move_to("2026-11-02 06:00:06+00:00")   # 00:00:06 CST on 11-02 (25 hours later)
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert hass.data[DOMAIN].snapshot()["today"] == "2026-11-02"
@@ -477,7 +477,7 @@ async def test_today_follows_the_configured_time_zone_across_a_dst_change(hass, 
 async def make_overdue(hass, setup, client, freezer):
     await add_chore(client, setup, name="Toilet", reset_days=1)
     await add_chore(client, setup, name="Oven", reset_days=2)
-    freezer.move_to("2026-01-08 15:00:00+00:00")   # Thu 07:00 local: both overdue
+    freezer.move_to("2026-01-08 13:00:00+00:00")   # Thu 07:00 local: both overdue
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
 
@@ -486,7 +486,7 @@ async def test_summary_is_off_by_default(hass, setup, hass_ws_client, freezer):
     calls = async_mock_service(hass, "notify", "mobile_app_example")
     client = await hass_ws_client(hass)
     await make_overdue(hass, setup, client, freezer)
-    freezer.move_to("2026-01-08 16:00:30+00:00")   # 08:00:30 local
+    freezer.move_to("2026-01-08 14:00:30+00:00")   # 08:00:30 local
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert calls == []
@@ -501,13 +501,13 @@ async def test_summary_sent_once_when_on(hass, setup, hass_ws_client, freezer):
     assert hass.data[DOMAIN].snapshot()["settings"]["summary_targets"] == ["mobile_app_example"]
     assert hass.data[DOMAIN].snapshot()["settings"]["summary_enabled"] is False
     await hass.data[DOMAIN].update_settings({"summary_enabled": True})
-    freezer.move_to("2026-01-08 16:00:00+00:00")   # 08:00:00 local
+    freezer.move_to("2026-01-08 14:00:00+00:00")   # 08:00:00 local
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert len(calls) == 1
     assert calls[0].data["title"] == "Chores"
     assert calls[0].data["message"] == "2 overdue: Toilet, Oven."
-    freezer.move_to("2026-01-08 16:00:20+00:00")
+    freezer.move_to("2026-01-08 14:00:20+00:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert len(calls) == 1
@@ -518,7 +518,7 @@ async def test_summary_skipped_when_nothing_is_urgent_or_no_targets(hass, setup,
     client = await hass_ws_client(hass)
     await make_overdue(hass, setup, client, freezer)
     await call(client, "settings/update", summary_enabled=True)   # on, but no targets yet
-    freezer.move_to("2026-01-08 16:00:00+00:00")
+    freezer.move_to("2026-01-08 14:00:00+00:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert calls == []
@@ -532,7 +532,7 @@ async def test_summary_survives_a_missing_notify_target(hass, setup, hass_ws_cli
         setup["entry"], options={"summary_targets": ["gone_target", "mobile_app_example"], "summary_time": "08:00"})
     await hass.async_block_till_done()
     await hass.data[DOMAIN].update_settings({"summary_enabled": True})
-    freezer.move_to("2026-01-08 16:00:00+00:00")
+    freezer.move_to("2026-01-08 14:00:00+00:00")
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert len(calls) == 1
