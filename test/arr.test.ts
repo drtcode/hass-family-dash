@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -834,4 +834,35 @@ test('downloadsOf: a season pack is one row with its count; other titles and the
   assert.deepEqual(downloadsOf(q, 'mv', 1).map((d) => [d.row.id, d.n]), [[9, 1]]);
   assert.deepEqual(downloadsOf(q, 'tv', 3), []);
   assert.deepEqual(downloadsOf(queueVMs([{ id: 1, status: 'downloading' }], []), 'tv', 0), [], 'a record with no title id belongs to no sheet');
+});
+
+// ---------- v0.34: the exact aired gaps of unwatched shows (I-061) ----------
+
+test('offGaps: the shows with an aired episode missing, specials aside; all only when the page held every record', () => {
+  const rec = (seriesId: number, seasonNumber: number) => ({ id: seriesId * 100 + seasonNumber, seriesId, seasonNumber });
+  const full = offGaps({ totalRecords: 3, records: [rec(1, 1), rec(2, 0), rec(3, 2)] })!;
+  assert.deepEqual([...full.ids].sort(), [1, 3], 'season 0 never counts');
+  assert.equal(full.all, true);
+  assert.equal(offGaps({ totalRecords: 2500, records: [rec(1, 1)] })!.all, false, 'more than one page');
+  assert.equal(offGaps({ records: [rec(1, 1)] })!.all, false, 'no total: not known to be all');
+  assert.deepEqual([...offGaps({ totalRecords: 0, records: [] })!.ids], []);
+  assert.equal(offGaps('<html>'), null);
+  assert.equal(offGaps(null), null);
+});
+
+test('gap with the exact answer: in it is a gap, outside a full one is none, else the counts guess', () => {
+  const show = { id: 1, title: 'Robin', monitored: false, status: 'continuing', statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6 },
+    seasons: [{ seasonNumber: 1, monitored: false, statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6 } }] } as Series;
+  const vm = (off?: { ids: Set<number>; all: boolean }, s: Series = show) => seriesVMs([s], [], [], 'Etc/GMT', off)[0];
+  assert.equal(vm().gap, true, 'no answer yet: the counts, as before');
+  // Its off season hasn't aired: the counts say gap, Sonarr says nothing has aired without a file
+  assert.equal(vm({ ids: new Set(), all: true }).gap, false);
+  assert.equal(chipOf(vm({ ids: new Set(), all: true }), false).label, 'Not watching', 'an exact answer of none never says "Not out yet"');
+  assert.equal(vm({ ids: new Set(), all: false }).gap, true, 'a full page: the counts decide');
+  // An ended show whose old gap the counts miss (files at least the episode count, a next date)
+  const ended = { id: 2, title: 'Kai', monitored: false, status: 'ended', seasons: [{ seasonNumber: 1, monitored: false, statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6, nextAiring: '2030-01-01T00:00:00Z' } }] } as Series;
+  assert.equal(vm(undefined, ended).gap, false);
+  assert.equal(vm({ ids: new Set([2]), all: true }, ended).gap, true);
+  assert.equal(vm({ ids: new Set([1]), all: true }, { ...show, monitored: true }).gap, false, 'a watched show ignores it');
+  assert.equal(vm({ ids: new Set([1]), all: true }, { ...show, status: 'upcoming' }).gap, false, 'upcoming stays upcoming');
 });

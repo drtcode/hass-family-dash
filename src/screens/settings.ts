@@ -16,12 +16,12 @@ import {
   TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
   type ArrApp,
 } from '../arr';
-import { choresAvailable } from '../chores-api';
-import { installCmd, installLines, type InstallFacts } from '../install-line';
+import { choresAvailable, socketUp } from '../chores-api';
+import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
 import { settingsPins } from './settings-pins';
 import { loadArrMeta, whoAv } from './media-arr';
-import { applyUpdate, availableUpdate, icon, kidUser } from './shared';
+import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, icon, kidUser, restartHa } from './shared';
 
 export const SOURCE_NAME: Record<ArtSource, string> = { auto: 'Auto (first that answers)', cma: 'Cleveland Museum of Art', aic: 'Art Institute of Chicago', met: 'The Met' };
 
@@ -32,7 +32,6 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   host.setMsg = '';
   host.artCustom = false;
   host.setFind = '';
-  host.instPick = '';
   host.copied = null;
   host.openSheet({ kind: 'settings' }, e);
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
@@ -100,6 +99,9 @@ export async function resetSettings(host: FamilyDashPanel) {
 
 // ---------- the ⚙ sheet ----------
 
+/** A line that says how something went. */
+const said = (text: unknown, cls = '') => html`<p class=${`setmsg ${cls}`} role="status">${text}</p>`;
+
 /** Admins only: which version runs, the newest signed one, and a check right now (the sensor polls every 6 hours). */
 export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
@@ -112,13 +114,22 @@ export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
   return html`<h3 class="sh">Updates</h3>
       <p class="muted small updinfo">You have <b>${__DASH_VERSION__}</b> · newest signed: <b>${latest}</b>${checked ? html` · ${checked}` : nothing}</p>
       <div class="setrow updrow">
-        ${host.updating ? html`<p class="setmsg" role="status">${host.updating}</p>`
-        : up ? html`<p class="setmsg upready" role="status">Update ${up} ready</p><hold-button label="Hold to update" @confirm=${() => applyUpdate(host, up)}></hold-button>`
-        : host.updCheck === 'done' ? html`<p class="setmsg" role="status">You’re up to date · checked just now</p>`
-        : host.updCheck === 'error' ? html`<p class="setmsg" role="status">Couldn’t check. Try again</p>` : nothing}
+        ${host.updating ? said(host.updating)
+        : up ? html`${said(`Update ${up} ready`, 'upready')}<hold-button label="Hold to update" @confirm=${() => applyUpdate(host, up)}></hold-button>`
+        : host.updCheck === 'done' ? said('You’re up to date · checked just now')
+        : host.updCheck === 'error' ? said('Couldn’t check. Try again') : nothing}
         ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking'} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
       </div>
-      ${installBlock(host, !!up)}`;
+      ${up && !host.updating ? html`<p class="muted small updnote">Home Assistant doesn’t restart until you say so.</p>` : nothing}
+      ${host.filesMsg ? said(host.filesMsg) : nothing}
+      ${restartWaits(host) ? restartRow(host) : installBlock(host)}`;
+}
+
+/** The files are installed and wait: the hold stays until Home Assistant has started with them. It replaces the installer line. */
+const restartWaits = (host: FamilyDashPanel) => host.files === 'restart' && !host.updating;
+function restartRow(host: FamilyDashPanel): TemplateResult {
+  return html`<div class="setrow updrow restartrow">${said(html`${RESTART_TITLE}<br><span class="small">${RESTART_DETAIL}</span>`)}
+    <hold-button label="Hold to restart" ?disabled=${!socketUp(host.hass!)} @confirm=${() => restartHa(host)}></hold-button></div>`;
 }
 
 /** What install-line.ts looks at. */
@@ -129,6 +140,7 @@ function installFacts(host: FamilyDashPanel): InstallFacts {
     repo: __DASH_REPO__, pubkey: __DASH_PUBKEY__, commit: __DASH_COMMIT__, version: __DASH_VERSION__, loader: (window as any).__FD_LOADER__,
     arr: setup.sonarr === 'missing' && setup.radarr === 'missing' ? 'absent' : arrOld(h) ? 'old' : 'ok',
     chores: !choresAvailable(h) ? 'absent' : !host.chores ? 'unknown' : host.chores.boot ? 'ok' : 'old',
+    updateReady: !!availableUpdate(host), files: host.files,
   };
 }
 
@@ -148,15 +160,12 @@ export function cmdBox(host: FamilyDashPanel, cmd: string, at: string): Template
     </div>`;
 }
 
-/** Admins, under the Updates row (I-021): the installer line for this release, the one that needs a run picked first. */
-function installBlock(host: FamilyDashPanel, updateReady: boolean): TemplateResult {
-  const lines = installLines(installFacts(host));
-  const line = lines.find((l) => l.id === host.instPick) ?? lines.find((l) => l.need) ?? lines[0];
+/** Admins, under the Updates row (I-021): the one installer line, and why to run it now. */
+function installBlock(host: FamilyDashPanel): TemplateResult {
+  const line = installLine(installFacts(host));
   return html`<div class="instline">
       <h4 class="sub">Installer line</h4>
-      ${lines.length > 1 ? html`<div class="seg" role="tablist" aria-label="Installer line">${lines.map((l) => html`<button role="tab" data-line=${l.id} aria-selected=${l.id === line.id ? 'true' : 'false'}
-          @click=${() => { host.instPick = l.id; }}>${l.label}</button>`)}</div>` : nothing}
-      <p class="instwhy" role="status">${updateReady ? 'Install the update first. This line can change with it.' : line.need || 'Only run this when the release notes say so.'}</p>
+      <p class="instwhy" role="status">${line.why}</p>
       ${cmdBox(host, line.cmd, 'updates')}
     </div>`;
 }
@@ -165,12 +174,13 @@ function installBlock(host: FamilyDashPanel, updateReady: boolean): TemplateResu
 export function settingsArr(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
   const setup = arrSetup(h);
-  const cmd = arrInstallCmd(host);
   if (setup.sonarr === 'missing' && setup.radarr === 'missing') {
     return html`<h3 class="sh">Movies &amp; TV</h3>
         <p class="muted small arrnone">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
-        ${cmdBox(host, cmd, 'arr-new')}`;
+        ${cmdBox(host, installCmd(installFacts(host), '--arr'), 'arr-new')}`;
   }
+  const cmd = installCmd(installFacts(host)); // an installed package: the one line updates it
+  const waits = restartWaits(host); // the restart brings the new calls: no installer line beside it
   const row = (app: ArrApp) => {
     if (setup[app] === 'missing') return nothing;
     const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
@@ -188,18 +198,14 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
         ${h.states[ARR_INSECURE[app]]
         ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
               @change=${(e: Event) => setArrInsecure(host, app, (e.target as HTMLInputElement).checked)}><span>Accept self-signed certificate</span></label>`
-        : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p>${cmdBox(host, cmd, `arr-${app}`)}` : nothing}
+        : /^https:/i.test(saved) && !waits ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p>${cmdBox(host, cmd, `arr-${app}`)}` : nothing}
       </div>`;
   };
   return html`<h3 class="sh">Movies &amp; TV</h3>
       ${row('sonarr')}${row('radarr')}
       <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>
-      ${arrOld(h) ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p>${cmdBox(host, cmd, 'arr-old')}` : nothing}`;
-}
-
-/** The one-time (and after-a-change) TV & Movies installer line, for this release. */
-export function arrInstallCmd(host: FamilyDashPanel): string {
-  return installCmd(installFacts(host), '--arr');
+      ${waits ? html`<p class="muted small arrwait">${RESTART_TITLE}.</p>`
+        : arrOld(h) ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p>${cmdBox(host, cmd, 'arr-old')}` : nothing}`;
 }
 
 /** Movies & TV for kids (house or this tablet), then HD / 4K and library folders (admins). */
@@ -376,7 +382,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
   const upd = (patch: Stored) => { host.setDraft = { ...d, ...patch }; host.setMsg = ''; };
   const num = (e: Event) => Number((e.target as HTMLInputElement).value);
   const save = (keys: Array<keyof Stored>, label = 'Save') => ro ? nothing
-    : html`<div class="setsave">${host.setMsg && host.setMsgAt === keys[0] ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}<button class=${`sbtn save-${keys[0]}`} @click=${() => saveSettings(host, keys)}>${label}</button></div>`;
+    : html`<div class="setsave">${host.setMsg && host.setMsgAt === keys[0] ? said(host.setMsg) : nothing}<button class=${`sbtn save-${keys[0]}`} @click=${() => saveSettings(host, keys)}>${label}</button></div>`;
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const hourSel = (v: number, set: (n: number) => void) => html`<select ?disabled=${ro} @change=${(e: Event) => set(num(e))}>
       ${hours.map((n) => html`<option value=${n} ?selected=${n === v}>${String(n).padStart(2, '0')}:00</option>`)}</select>`;
@@ -410,7 +416,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
 
   return html`<div class="setsheet ${ro ? 'ro' : ''}">
       ${note ? html`<p class="pinhint">${note}</p>` : nothing}
-      ${host.setMsg && !host.setMsgAt ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}
+      ${host.setMsg && !host.setMsgAt ? said(host.setMsg) : nothing}
       ${h.user?.is_admin ? settingsUpdates(host) : nothing}
 
       <h3 class="sh">Display</h3>

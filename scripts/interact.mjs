@@ -9,17 +9,18 @@
 //   npm run test:ui -- --list        print the block titles and exit (no browser; ignores --only)
 //   npm run test:ui -- --verbose     print the PASS lines too
 //   npm run test:ui -- --workers 1   run the blocks one at a time
+//   npm run test:ui -- --house       every page reads fixtures/ (--sample: fixtures.sample/); neither: what the dev server serves
 import { createRequire } from 'node:module';
 import { readdirSync } from 'node:fs';
-import { parseWorkers, runPool, report, pickBlocks } from './ui-pool.mjs';
-import { base, runBlock, useBrowser } from './ui/helpers.mjs';
+import { parseWorkers, parseSet, runPool, report, pickBlocks } from './ui-pool.mjs';
+import { base, runBlock, useBrowser, useFixtures } from './ui/helpers.mjs';
 
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const only = flag('--only') ? String(args[args.indexOf('--only') + 1] ?? '').toLowerCase() : null;
 const verbose = flag('--verbose');
-let workers;
-try { workers = parseWorkers(args); } catch (e) { console.error(`test:ui: ${e.message}`); process.exit(2); }
+let workers, set;
+try { workers = parseWorkers(args); set = parseSet(args); } catch (e) { console.error(`test:ui: ${e.message}`); process.exit(2); }
 
 // Load every block file. A file that lacks a title or a default function is a mistake in the suite, not a FAIL line, so it stops the run.
 const dir = new URL('./ui/blocks/', import.meta.url);
@@ -38,10 +39,19 @@ if (flag('--list')) {
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
   useBrowser(browser);
-  // Which fixtures the dev server answers from (vite.config.ts sets x-dash-fixtures on every answer). Read once.
-  let fixtures = 'unknown';
-  try { fixtures = (await fetch(base + 'fixtures/states.json')).headers.get('x-dash-fixtures') ?? 'unknown'; }
+  // Which fixtures the dev server answers from (vite.config.ts sets x-dash-fixtures on every answer). Read once, asking for the set
+  // that was picked, so a set that isn't there stops the run before the first block, as in shots.mjs.
+  let res;
+  try { res = await fetch(base + 'fixtures/states.json', set ? { headers: { 'x-dash-fixtures': set } } : undefined); }
   catch { console.error(`test:ui: no dev server at ${base}. Run npm run dev first.`); await browser.close(); process.exit(2); }
+  const fixtures = res.headers.get('x-dash-fixtures') ?? 'unknown';
+  if (set && (res.status !== 200 || fixtures !== set)) {
+    console.error(set === 'house' && fixtures === 'house'
+      ? 'test:ui: no house snapshot: copy fixtures/ in from hass-dash-ops (CLAUDE.md)'
+      : 'test:ui: restart npm run dev: it predates the fixtures header');
+    await browser.close(); process.exit(2);
+  }
+  useFixtures(set);
   const started = Date.now();
   const slots = await runPool(blocks, workers, runBlock);
   await browser.close();

@@ -56,24 +56,17 @@ export default async function () {
       const { page } = await settings('?sun=up&update=v0.0.1&arr=1&chores=1');
       const p = panel(page);
       check('Installer line: right under the Updates row', await page.evaluate(() => document.querySelector('family-dash-panel').shadowRoot.querySelector('.updrow').nextElementSibling?.classList.contains('instline')));
-      check('Installer line: a choice of the three installed lines', (await line(p).getByRole('tab').allTextContents()).join('|') === 'Dashboard|TV & Movies|House chores', (await line(p).getByRole('tab').allTextContents()).join('|'));
-      check('Installer line: nothing needed → Dashboard, "only when the release notes say so"', /bash -s -- [\w.-]+\//.test(await cmd(p)) && (await why(p)) === 'Only run this when the release notes say so.', await why(p));
-      await line(p).getByRole('tab', { name: 'TV & Movies' }).click(); await settled(page);
-      check('Installer line: the pick changes the line (--arr)', /bash -s -- --arr /.test(await cmd(p)), await cmd(p));
-      await line(p).getByRole('tab', { name: 'House chores' }).click(); await settled(page);
-      check('Installer line: the pick changes the line (--chores)', /bash -s -- --chores /.test(await cmd(p)));
+      check('Installer line: one line, no choice, with every part installed', await line(p).getByRole('tab').count() === 0 && await line(p).locator('.cmdbox').count() === 1);
+      check('Installer line: no flag; nothing needed → "only when the release notes say so"', /bash -s -- [\w.-]+\//.test(await cmd(p)) && (await why(p)) === 'Only run this when the release notes say so.', `${await cmd(p)} ${await why(p)}`);
       await page.close();
     }
-    {
-      const { page } = await settings('?sun=up&update=v0.0.1');
-      check('Installer line: only the dashboard installed → no choice', await line(panel(page)).getByRole('tab').count() === 0 && await line(panel(page)).locator('.cmdbox').count() === 1);
-      await page.close();
-    }
-    for (const [qs, pick, reason] of [['&arr=1&arrold=031', 'TV & Movies', /latest TV & Movies/], ['&oldloader=1', null, /turn on caching/], ['&chores=old', 'House chores', /update House chores/]]) {
+    const OUTDATED = 'Run this one: some files in Home Assistant are out of date.';
+    for (const [qs, reason] of [['&arr=1&arrold=031', OUTDATED], ['&oldloader=1', OUTDATED], ['&chores=old', OUTDATED],
+      ['&hafiles=old&oldloader=1', 'Run this one more time. After that, Hold to update does everything.'],
+      ['&hafiles=other&oldloader=1', 'The dashboard and its files in Home Assistant don’t match. Run this one.']]) {
       const { page } = await settings(`?sun=up&update=v0.0.1${qs}`);
       const p = panel(page);
-      const chosen = pick ? await line(p).locator('[role=tab][aria-selected=true]').textContent() : 'Dashboard';
-      check(`Installer line (${qs}): the needed line is picked, with its reason`, chosen === (pick ?? 'Dashboard') && reason.test(await why(p)), `${chosen}: ${await why(p)}`);
+      check(`Installer line (${qs}): why, and the same line`, await until(async () => (await why(p)) === reason) && !/--(arr|chores) /.test(await cmd(p)), await why(p));
       await page.close();
     }
     {

@@ -23,12 +23,16 @@
     "lit": "3.2.1"
   },
   "devDependencies": {
-    "esbuild": "0.24.2",
+    "esbuild": "0.25.12",
     "fontverter": "2.1.0",
     "playwright": "1.63.0",
     "rollup-plugin-minify-template-literals": "2.2.0",
     "subset-font": "2.10.0",
     "typescript": "5.6.3",
     "vite": "6.4.6"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "html-minifier-next": "9.1.4"
   }
 }

@@ -1,7 +1,8 @@
 // Keeps every screen on the installed release. dash.js starts with a
 // "/*! family-dash vX.Y.Z */" banner; the panel reads the first bytes of the
-// file on the server and, when they name a newer release than the one
-// running, reloads once nobody is using the screen.
+// file on the server and, when they name another release than the one
+// running (a newer one, or the old one after an update was taken back),
+// reloads once nobody is using the screen.
 
 const MARK = /family-dash (v\d+\.\d+\.\d+)\b/;
 
@@ -10,11 +11,11 @@ export function parseVersion(s: string): [number, number, number] | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
-/** True when `a` is a newer release than `b` (dev builds never count). */
-export function isNewer(a: string, b: string): boolean {
+/** True when `a` is another release than `b`, newer or older (dev builds never count). */
+export function isOther(a: string, b: string): boolean {
   const x = parseVersion(a), y = parseVersion(b);
-  if (!x || !y || /-dev$/.test(b)) return false;
-  return (x[0] - y[0] || x[1] - y[1] || x[2] - y[2]) > 0;
+  if (!x || !y || /-dev$/.test(a) || /-dev$/.test(b)) return false;
+  return x.some((n, i) => n !== y[i]);
 }
 
 /** The release named at the top of a dash.js. */

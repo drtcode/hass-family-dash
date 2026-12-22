@@ -40,6 +40,11 @@ export const stripStyles = css`
   .card.link { cursor: pointer; transition: transform .15s ease; }
   .card.link:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .chip .d { color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* A sentence (an update running, a restart waiting, what it came to): it wraps, and the detail takes its own line */
+  .chip.wide { flex-grow: 3; flex-wrap: wrap; row-gap: 0; }
+  .chip.wide b { white-space: normal; flex: 1; }
+  .strip.col .chip.wide { flex: none; } /* the Notices sheet: as tall as its lines */
+  @container (min-width: 761px) { .chip.wide .d { order: 1; flex-basis: 100%; padding-left: 34px; margin-top: -6px; } }
   .allclear { display: flex; align-items: center; gap: var(--s2); color: var(--muted); min-height: 24px; font-size: 15px; }
   .allclear i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .6; }
 

@@ -389,7 +389,7 @@ export default async function () {
       check('Older package: no Add button', await p.locator('button.arradd').count() === 0);
       await page.evaluate(() => window.dash.el.go('now')); await settled(page);
       await p.locator('button.gear').click(); await settled(page);
-      check('Older package: Settings says to run the installer line again', await p.locator('dash-modal .arrnew').count() === 1 && /--arr/.test(await p.locator('dash-modal .arrnew + .cmdwrap .cmdbox').textContent()) && await p.locator('dash-modal select.arruhd').count() === 0);
+      check('Older package: Settings says to run the installer line again', await p.locator('dash-modal .arrnew').count() === 1 && /bash -s -- [\w.-]+\/[\w.-]+ /.test(await p.locator('dash-modal .arrnew + .cmdwrap .cmdbox').textContent()) && await p.locator('dash-modal select.arruhd').count() === 0);
       await page.close();
     }
     {

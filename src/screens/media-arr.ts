@@ -11,7 +11,7 @@ import {
   addNeedsPin, appOf, arrCanAdd, foundVMs, kidsMayAdd, MONITORS, profileFor, WHENS, chipTags, defaultTier, QUALITY_LABEL,
   tagsToSend, tiersFor, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
   arrTabs, movieMissing, movieVMs, records, seriesVMs, DEL_CMDS, deleteTagId, deletedIds, hideDeleted, newDeleteTag,
-  visibleFound, addOff, addOffNote, REPLACE_CMD, replaceData, LIB_KEY, type LibView, type QueueVM, type ArrApp, type ArrTab, type Episode, type Movie,
+  visibleFound, addOff, addOffNote, arrCanMissOff, offGaps, REPLACE_CMD, replaceData, LIB_KEY, type LibView, type QueueVM, type ArrApp, type ArrTab, type Episode, type Movie,
   type Profile, type Series, type ShowVM, isDown,
 } from '../arr';
 import { openPad } from './kidsafe';
@@ -64,6 +64,19 @@ export async function arrRefresh(host: FamilyDashPanel) {
   try { await Promise.all([host.loadArr(true), new Promise((r) => setTimeout(r, 600))]); } finally { host.arrRefreshing = false; }
 }
 
+/**
+ * The exact aired gaps of unwatched shows (v0.34), read while TV's Watching is off and the package has the call. A failure keeps the
+ * last good answer and doesn't count as Sonarr being down.
+ */
+export async function loadOffGaps(host: FamilyDashPanel) {
+  const h = host.hass!;
+  if (!arrTabs(h).tv || host.libView.tv.watching || !arrCanMissOff(h)) return;
+  try {
+    const off = offGaps(await arrCall(h, ARR.sMissingOff));
+    if (off) host.arr = { ...host.arr, off };
+  } catch { /* the last good answer stays; until the first one, the counts decide */ }
+}
+
 export async function loadArr(host: FamilyDashPanel, lib: boolean) {
   const h = host.hass!;
   const t = arrTabs(h);
@@ -94,6 +107,7 @@ export async function loadArr(host: FamilyDashPanel, lib: boolean) {
     } catch { /* the last good tag list stays, and so do the hidden titles */ }
   };
   await Promise.all([
+    lib && loadOffGaps(host),
     ...(t.tv ? [lib && get('sonarr', ARR.series, 'series'), lib && get('sonarr', ARR.sMissing, 'missing'), get('sonarr', ARR.sQueue, 'sQueue'), getTags('sonarr')] : []),
     ...(t.mv ? [lib && get('radarr', ARR.movies, 'movies'), get('radarr', ARR.mQueue, 'mQueue'), getTags('radarr')] : []),
   ]);
@@ -109,6 +123,7 @@ export async function loadArr(host: FamilyDashPanel, lib: boolean) {
     tv: markedVMs(host.arrMarked.tv, fresh.series && seriesVMs(fresh.series, [], [], tz), hidden.tv),
     mv: markedVMs(host.arrMarked.mv, fresh.movies && movieVMs(fresh.movies, []), hidden.mv),
   };
+  if (host.arr.off) next.off = host.arr.off; // read on its own (loadOffGaps), maybe after this load began
   host.arr = hideDeleted(next, hidden);
   const now = Date.now();
   const health = { ...host.arrHealth };
@@ -119,7 +134,7 @@ export async function loadArr(host: FamilyDashPanel, lib: boolean) {
 
 export function arrVMs(host: FamilyDashPanel, tab: ArrTab): ShowVM[] {
   const a = host.arr;
-  return tab === 'tv' ? seriesVMs(a.series ?? [], a.missing ?? [], a.sQueue ?? [], host.hass!.config.time_zone) : movieVMs(a.movies ?? [], a.mQueue ?? []);
+  return tab === 'tv' ? seriesVMs(a.series ?? [], a.missing ?? [], a.sQueue ?? [], host.hass!.config.time_zone, a.off) : movieVMs(a.movies ?? [], a.mQueue ?? []);
 }
 
 export function arrMissing(host: FamilyDashPanel): { total: number; titles: number } {
@@ -148,6 +163,7 @@ export async function arrSearchAll(host: FamilyDashPanel) {
 export function setLibView(host: FamilyDashPanel, tab: ArrTab, patch: Partial<LibView>) {
   host.libView = { ...host.libView, [tab]: { ...host.libView[tab], ...patch } };
   try { localStorage.setItem(LIB_KEY, JSON.stringify(host.libView)); } catch { /* private mode */ }
+  if (tab === 'tv' && patch.watching === false) loadOffGaps(host);
 }
 
 /** Find found nothing: open Add for this tab with the words typed and look them up now (no PIN: Add opens as ever; adding a result keeps its own lock). */

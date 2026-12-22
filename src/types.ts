@@ -35,7 +35,9 @@ export interface Hass {
   kioskMode?: boolean;
   /** The actions HA offers, by domain (used to see whether optional rest_commands are installed). */
   services?: Record<string, Record<string, unknown>>;
-  config: { time_zone: string; unit_system: { temperature: string }; /** The integrations Home Assistant has loaded (the House chores check reads it). */ components?: string[] };
+  /** False while the socket to Home Assistant is down. */
+  connected?: boolean;
+  config: { time_zone: string; unit_system: { temperature: string }; /** 'RUNNING' once Home Assistant has started. */ state?: string; /** The integrations Home Assistant has loaded (the House chores check reads it). */ components?: string[] };
   callService(domain: string, service: string, data?: Record<string, unknown>, target?: unknown, notifyOnError?: boolean, returnResponse?: boolean): Promise<any>;
   callApi<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
   /** A WebSocket command (public on the frontend's hass object), e.g. calendar/event/delete. */
@@ -45,6 +47,9 @@ export interface Hass {
   auth?: { data?: { hassUrl?: string } };
   connection: {
     subscribeMessage<T>(cb: (msg: T) => void, msg: Record<string, unknown>): Promise<() => Promise<void>>;
+    /** 'ready': the socket is back (also at the first connect). */
+    addEventListener?(event: 'ready' | 'disconnected', cb: () => void): void;
+    removeEventListener?(event: 'ready' | 'disconnected', cb: () => void): void;
   };
 }
 
