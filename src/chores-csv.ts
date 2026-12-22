@@ -58,7 +58,7 @@ const NOWHERE: Where = { where_kind: 'area', where_id: '', where_name: '' };
 function placeOf(cell: string, places: CsvPlace[]): Where {
   if (!cell.trim() || norm(cell) === 'whole house') return { where_kind: 'house', where_id: null, where_name: 'Whole house' };
   const floor = /\(whole floor\)$/i.test(cell.trim());
-  const want = norm(floor ? cell.trim().replace(/\s*\(whole floor\)$/i, '') : cell);
+  const want = norm(floor ? cell.trim().replace(/\(whole floor\)$/i, '') : cell);
   const of = (kind: string) => places.filter((p) => p.value.startsWith(`${kind}:`) && norm(p.name) === want);
   const rooms = floor ? [] : of('area');
   if (rooms.length > 1) return NOWHERE;

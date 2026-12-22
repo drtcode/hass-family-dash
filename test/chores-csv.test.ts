@@ -137,6 +137,13 @@ test('a header full of brackets that never close is turned down at once, not aft
   assert.ok(performance.now() - t0 < 2000, `took ${Math.round(performance.now() - t0)} ms`);
 });
 
+test('a Where cell with a long run of spaces before "(whole floor)" is read at once', () => {
+  const t0 = performance.now();
+  const f = parsed(`Chore,Category,Every,Where\nA,Yard,7,x${' '.repeat(199 * 1024)}y (whole floor)\nB,Yard,7,basement   (Whole floor)`);
+  assert.ok(performance.now() - t0 < 2000, `took ${Math.round(performance.now() - t0)} ms`);
+  assert.deepEqual(f.rows.map((r) => r.where_id), ['', 'base']);
+});
+
 test('the template: the header line only, with a BOM and CRLF; it parses to no rows, and with one row filled in to one', () => {
   assert.equal(CSV_TEMPLATE_NAME, 'house-chores-template.csv');
   assert.equal(csvTemplate(), `\uFEFF${HEAD}\r\n`);
