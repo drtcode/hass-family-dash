@@ -32,7 +32,7 @@ export const mediaStyles = css`
   .tagchip { min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
   .tagchip[aria-pressed='true'] { background: var(--ink); color: var(--bg); font-weight: 600; }
   .tagchip svg.i { width: 18px; height: 18px; }
-  .tabwrap { overflow-x: auto; }
+  .tabwrap { overflow-x: auto; position: relative; } /* relative: the hidden labels in the cells scroll with the table, not the sheet */
   .foldtab { border-collapse: collapse; width: 100%; }
   .foldtab th, .foldtab td { padding: 6px 8px 6px 0; text-align: left; font-size: 14px; }
   .foldtab thead th { color: var(--muted); font-weight: 600; }
@@ -226,7 +226,7 @@ export const mediaStyles = css`
   .arrst { font-size: 14px; color: var(--muted); }
   .arrst.ok { color: var(--ink); font-weight: 600; }
   .arrst.bad { color: var(--alert); font-weight: 600; }
-  .cmdbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; -webkit-user-select: all; }
+  .cmdbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; -webkit-user-select: all; -webkit-touch-callout: default; }
   /* The show sheet (v0.22): a bare dialog; only the seasons scroll. */
   .showsheet { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
   .showhead { display: grid; grid-template-columns: 60px minmax(0, 1fr) 56px; gap: 16px; align-items: start; }

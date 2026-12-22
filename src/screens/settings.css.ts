@@ -18,6 +18,12 @@ export const settingsStyles = css`
   .updrow { flex-wrap: wrap; min-height: 56px; }
   .updrow .sbtn, .updrow hold-button { min-height: 56px; }
   .updrow .setmsg { flex: 1 1 auto; margin: 0; }
+  .instline, .cmdwrap { display: flex; flex-direction: column; gap: 8px; }
+  .instline .sub { margin: 4px 0 0; }
+  .instline .seg button { min-height: var(--tap); }
+  .instwhy { margin: 0; font-size: 16px; }
+  .copyrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+  .copyrow .sbtn { min-height: var(--tap); }
   .setrow input[type='text'] { flex: 1; min-width: 0; }
   .setrow input[type='color'] { width: 48px; height: 48px; border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
   .setrow .pname { flex: 1; font-weight: 600; }

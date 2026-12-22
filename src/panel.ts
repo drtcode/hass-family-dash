@@ -51,6 +51,7 @@ import {
   type ChoresUi,
 } from './screens/chores';
 import { choresAvailable } from './chores-api';
+import type { InstallId } from './install-line';
 import type { ChoresSnapshot } from './chores-types';
 import { renderSecurity, sheetCamera } from './screens/security';
 
@@ -119,6 +120,9 @@ export class FamilyDashPanel extends LitElement {
   @state() setDraft: Stored | null = null;
   @state() setMsg = '';
   @state() setFind = '';
+  /** Settings → Updates: the installer line picked ('' = the first that is needed), and what the last Copy said, under which box. */
+  @state() instPick: InstallId | '' = '';
+  @state() copied: { at: string; cmd: string; msg: string } | null = null;
   /** The painting on screen in art mode (kept per screen, so a reload keeps it). */
   @state() private artPick: Pick | null = null;
   private artBusy = false;
@@ -254,7 +258,7 @@ export class FamilyDashPanel extends LitElement {
     // Long-press on a touch screen opens the browser menu over the dashboard: never, except in text fields.
     this.addEventListener('contextmenu', (e) => {
       const t = e.composedPath()[0] as HTMLElement | undefined;
-      if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) e.preventDefault();
+      if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t?.classList?.contains('cmdbox'))) e.preventDefault(); // the installer line is copied by hand when Copy can't
     }, { capture: true });
     this.addEventListener('click', (e) => { if (this.swallowClick) { this.swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, { capture: true });
     const t = (window as any).__DASH_NOW__ as string | undefined; // frozen clock for screenshots

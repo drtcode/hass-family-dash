@@ -11,9 +11,12 @@ import {
   type KidsCfg, type ArtCfg, type ArtSource, effective, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
-  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, arrCanWatch, arrCanDelete, arrCanUndo, isDeleteTag,
+  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
   type ArrApp,
 } from '../arr';
+import { choresAvailable } from '../chores-api';
+import { installCmd, installLines, type InstallFacts } from '../install-line';
+import { copyText } from '../copy';
 import { pinAdminWrite } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
 import { applyUpdate, availableUpdate, icon, kidUser } from './shared';
@@ -27,6 +30,8 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   host.setMsg = '';
   host.artCustom = false;
   host.setFind = '';
+  host.instPick = '';
+  host.copied = null;
   host.openSheet({ kind: 'settings' }, e);
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
 }
@@ -122,7 +127,48 @@ export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
         : host.updCheck === 'done' ? html`<p class="setmsg" role="status">You’re up to date · checked just now</p>`
         : host.updCheck === 'error' ? html`<p class="setmsg" role="status">Couldn’t check. Try again</p>` : nothing}
         ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking'} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
-      </div>`;
+      </div>
+      ${installBlock(host, !!up)}`;
+}
+
+/** What install-line.ts looks at. */
+function installFacts(host: FamilyDashPanel): InstallFacts {
+  const h = host.hass!;
+  const setup = arrSetup(h);
+  return {
+    repo: __DASH_REPO__, pubkey: __DASH_PUBKEY__, commit: __DASH_COMMIT__, version: __DASH_VERSION__, loader: (window as any).__FD_LOADER__,
+    arr: setup.sonarr === 'missing' && setup.radarr === 'missing' ? 'absent' : arrOld(h) ? 'old' : 'ok',
+    chores: !choresAvailable(h) ? 'absent' : !host.chores ? 'unknown' : host.chores.boot ? 'ok' : 'old',
+  };
+}
+
+/** A command and its Copy button. `at` names the box, so only the one that was tapped says "Copied.". */
+export function cmdBox(host: FamilyDashPanel, cmd: string, at: string): TemplateResult {
+  const copy = async (e: Event) => {
+    const btn = e.currentTarget as HTMLElement;
+    const box = btn.closest('.cmdwrap')!.querySelector<HTMLElement>('.cmdbox')!;
+    const ok = await copyText(cmd, box, btn);
+    if (!ok) getSelection()?.selectAllChildren(box);
+    host.copied = { at, cmd, msg: ok ? 'Copied.' : 'Press and hold the line to copy it.' };
+  };
+  const said = host.copied?.at === at && host.copied.cmd === cmd ? host.copied.msg : '';
+  return html`<div class="cmdwrap">
+      <pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>
+      <div class="copyrow"><button class="sbtn copybtn" @click=${copy}>Copy</button><span class="copymsg" role="status">${said}</span></div>
+    </div>`;
+}
+
+/** Admins, under the Updates row (I-021): the installer line for this release, the one that needs a run picked first. */
+function installBlock(host: FamilyDashPanel, updateReady: boolean): TemplateResult {
+  const lines = installLines(installFacts(host));
+  const line = lines.find((l) => l.id === host.instPick) ?? lines.find((l) => l.need) ?? lines[0];
+  return html`<div class="instline">
+      <h4 class="sub">Installer line</h4>
+      ${lines.length > 1 ? html`<div class="seg" role="tablist" aria-label="Installer line">${lines.map((l) => html`<button role="tab" data-line=${l.id} aria-selected=${l.id === line.id ? 'true' : 'false'}
+          @click=${() => { host.instPick = l.id; }}>${l.label}</button>`)}</div>` : nothing}
+      <p class="instwhy" role="status">${updateReady ? 'Install the update first. This line can change with it.' : line.need || 'Only run this when the release notes say so.'}</p>
+      ${cmdBox(host, line.cmd, 'updates')}
+    </div>`;
 }
 
 /** Admins: where Sonarr and Radarr live (input_text helpers), and a Test per app. Keys stay in secrets.yaml. */
@@ -132,8 +178,8 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
   const cmd = arrInstallCmd(host);
   if (setup.sonarr === 'missing' && setup.radarr === 'missing') {
     return html`<h3 class="sh">Movies &amp; TV</h3>
-        <p class="muted small">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
-        <pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>`;
+        <p class="muted small arrnone">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
+        ${cmdBox(host, cmd, 'arr-new')}`;
   }
   const row = (app: ArrApp) => {
     if (setup[app] === 'missing') return nothing;
@@ -152,20 +198,18 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
         ${h.states[ARR_INSECURE[app]]
         ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
               @change=${(e: Event) => setArrInsecure(host, app, (e.target as HTMLInputElement).checked)}><span>Accept self-signed certificate</span></label>`
-        : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}
+        : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p>${cmdBox(host, cmd, `arr-${app}`)}` : nothing}
       </div>`;
   };
-  const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a)));
   return html`<h3 class="sh">Movies &amp; TV</h3>
       ${row('sonarr')}${row('radarr')}
       <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>
-      ${old ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}`;
+      ${arrOld(h) ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p>${cmdBox(host, cmd, 'arr-old')}` : nothing}`;
 }
 
 /** The one-time (and after-a-change) TV & Movies installer line, for this release. */
 export function arrInstallCmd(host: FamilyDashPanel): string {
-  const tag = __DASH_VERSION__.replace(/-dev$/, '');
-  return `curl -fsSL https://raw.githubusercontent.com/${__DASH_REPO__}/${tag}/install.sh | bash -s -- --arr ${__DASH_REPO__} ${__DASH_PUBKEY__} ${tag}`;
+  return installCmd(installFacts(host), '--arr');
 }
 
 /** Movies & TV for kids (house or this tablet), then HD / 4K and library folders (admins). */
