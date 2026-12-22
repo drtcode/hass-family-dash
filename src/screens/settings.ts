@@ -3,6 +3,7 @@ import type { FamilyDashPanel } from '../panel';
 import { pinKids } from '../kids';
 import { adults } from '../model';
 import { html, nothing, type TemplateResult } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
 import { config, type DashConfig } from '../config';
 import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
@@ -11,7 +12,7 @@ import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
   ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, personKeys, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode,
-  type KidsCfg, type ArtCfg, type ArtSource, effective, kidsToSave, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
+  type KidsCfg, type ArtCfg, type ArtSource, effective, kidsToSave, splitTags, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
   TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
@@ -341,20 +342,24 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
         ${host.whoList().some((r) => r.key && !kidIds.has(r.key) && !grown.has(r.key)) ? html`<p class="muted small limhint">To give a kid their own limit, give them a kid PIN first (Settings → People).</p>` : nothing}
         ${kidTexts('Family’s limit applies when no kid is signed in.')}
         <h4 class="sub">Tags on Add</h4>
-        <p class="muted small">Name a tag to use it when adding (say “autostart” → “Auto Download”). Optional: a chip that starts off. Pre-selected: starts on. Always: no chip, always sent. Tags without a name stay hidden.</p>
+        <p class="muted small">Name a tag to use it when adding (say “autostart” → “Auto Download”). Optional: a chip that starts off. Pre-selected: starts on. Always: no chip, always sent. Tags without a name are under Hidden tags.</p>
         ${addApps.map((app) => {
         const tags = host.arrTags[app]?.filter((t) => !isDeleteTag(t)); // Delete's own tag can't be named, pre-selected or always
         const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
+        // Which side a tag is on follows the saved names, so a row moves at Save and never under someone's typing.
+        const { shown, hidden } = splitTags(tags, config.arr?.[app]?.tags);
+        const tagRow = (t: { id: number; label: string }) => {
+          const c = arr[app].tags?.[String(t.id)];
+          return html`<div class="tagrow"><label class="fld"><span><code>${t.label}</code></span><input type="text" class=${`arrtag ${app}`} data-tag=${t.id} maxlength="30" placeholder="Hidden"
+              .value=${c?.name ?? ''} @change=${(e: Event) => setTag(app, t.id, (e.target as HTMLInputElement).value)}></label>
+              <div class=${`seg tagmode ${app}`} data-tag=${t.id} role="group" aria-label=${`${t.label}: on Add`}>${TAG_MODES.map((m) => html`<button class=${`m-${m}`} ?disabled=${!c}
+                aria-pressed=${(c?.mode ?? 'optional') === m && c ? 'true' : 'false'} @click=${() => c && setTag(app, t.id, c.name, m)}>${TAG_MODE_LABEL[m]}</button>`)}</div></div>`;
+        };
         return html`<div class="tagnames"><b>${name}</b>
             ${!tags ? html`<span class="muted small">${h.services?.rest_command?.[TAG_CMD[app]] ? 'Loading…' : 'Run the installer line again to use tags.'}</span>`
             : !tags.length ? html`<span class="muted small">No tags in ${name}.</span>`
-            : tags.map((t) => {
-              const c = arr[app].tags?.[String(t.id)];
-              return html`<div class="tagrow"><label class="fld"><span><code>${t.label}</code></span><input type="text" class=${`arrtag ${app}`} data-tag=${t.id} maxlength="30" placeholder="Hidden"
-                  .value=${c?.name ?? ''} @change=${(e: Event) => setTag(app, t.id, (e.target as HTMLInputElement).value)}></label>
-                  <div class=${`seg tagmode ${app}`} data-tag=${t.id} role="group" aria-label=${`${t.label}: on Add`}>${TAG_MODES.map((m) => html`<button class=${`m-${m}`} ?disabled=${!c}
-                    aria-pressed=${(c?.mode ?? 'optional') === m && c ? 'true' : 'false'} @click=${() => c && setTag(app, t.id, c.name, m)}>${TAG_MODE_LABEL[m]}</button>`)}</div></div>`;
-            })}
+            : html`${repeat(shown, (t) => t.id, tagRow)}
+              ${hidden.length ? html`<details class="pinoff tagmore"><summary>Hidden tags (${hidden.length})</summary><div class="setlist">${repeat(hidden, (t) => t.id, tagRow)}</div></details>` : nothing}`}
           </div>`;
       })}
         ${previews}${save(['arr'], () => saveMedia(host))}` : previews === nothing ? nothing : html`${previews}${save(['arr'])}`}`;

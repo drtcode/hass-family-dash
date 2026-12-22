@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editMode, effective, mergeSection, validate, kidsToSave, ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS } from '../src/settings.ts';
+import { editMode, effective, mergeSection, validate, kidsToSave, splitTags, ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS } from '../src/settings.ts';
 
 test('validate keeps known keys in range and drops the rest', () => {
   const v = validate({
@@ -183,4 +183,16 @@ test('kidsToSave: only the changed fields go on top of what is in force now', ()
   const from = { ...KIDS_DEFAULTS };
   assert.deepEqual(kidsToSave(from, { ...from, find: false }, { ...from, limit: 1 }), { limit: 1, find: false, unrated: false });
   assert.deepEqual(kidsToSave(from, { ...from, limit: 3 }, { ...from }), { ...from, limit: 3 });
+});
+
+test('splitTags: named tags show, the rest are hidden, each in the app’s order', () => {
+  const tags = [{ id: 1, label: 'a' }, { id: 2, label: 'b' }, { id: 3, label: 'c' }];
+  const ids = (x: { shown: Array<{ id: number }>; hidden: Array<{ id: number }> }) => [x.shown.map((t) => t.id), x.hidden.map((t) => t.id)];
+  const name = { name: 'N', mode: 'optional' };
+  assert.deepEqual(ids(splitTags(tags, { 3: name, 1: name })), [[1, 3], [2]]);
+  assert.deepEqual(ids(splitTags(tags, {})), [[], [1, 2, 3]], 'none named');
+  assert.deepEqual(ids(splitTags(tags, undefined)), [[], [1, 2, 3]], 'no saved names at all');
+  assert.deepEqual(ids(splitTags(tags, { 1: name, 2: name, 3: name })), [[1, 2, 3], []], 'all named');
+  assert.deepEqual(ids(splitTags(tags, { 9: name })), [[], [1, 2, 3]], 'a saved name whose tag is gone');
+  assert.deepEqual(ids(splitTags(undefined, { 1: name })), [[], []], 'no tags yet');
 });

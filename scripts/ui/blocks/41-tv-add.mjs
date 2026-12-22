@@ -238,6 +238,7 @@ export default async function () {
       await p.locator('dash-modal button.arrdefp').nth(2).click();
       check('Folders: "Make default" moves the ✓ Default', await p.locator('dash-modal .arrdefp').nth(2).getAttribute('aria-pressed') === 'true' && await p.locator('dash-modal .arrdefp[aria-pressed="true"]').count() === 1);
       check('Tags: Sonarr’s tags listed, each with a name field', await p.locator('dash-modal input.arrtag.sonarr').count() === 3);
+      await p.locator('dash-modal .tagmore summary').first().click();
       await p.locator('dash-modal input.arrtag.sonarr[data-tag="1"]').fill('Auto Download'); await p.locator('dash-modal input.arrtag.sonarr[data-tag="1"]').dispatchEvent('change');
       await p.locator('dash-modal button.save-arr').click(); await settled(page);
       const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']?.arr);
@@ -327,9 +328,10 @@ export default async function () {
     { // Settings: the mode bar per tag, only once named
       const { page } = await open('?sun=up&arr=1');
       const p = panel(page);
-      await p.locator('button.gear').click(); await p.locator('dash-modal .seg.tagmode.sonarr').first().waitFor(); await settled(page);
+      await p.locator('button.gear').click(); await p.locator('dash-modal .seg.tagmode.sonarr').first().waitFor({ state: 'attached' }); await settled(page);
       const bar = p.locator('dash-modal .seg.tagmode.sonarr[data-tag="2"]');
       check('Tag modes (Settings): Optional · Pre-selected · Always, off until the tag has a name', (await bar.locator('button').allTextContents()).join('|') === 'Optional|Pre-selected|Always' && await bar.locator('button').first().isDisabled());
+      await p.locator('dash-modal .tagmore summary').first().click();
       await p.locator('dash-modal input.arrtag.sonarr[data-tag="2"]').fill('Kids'); await p.locator('dash-modal input.arrtag.sonarr[data-tag="2"]').dispatchEvent('change');
       check('Tag modes (Settings): named → Optional', await bar.locator('button.m-optional').getAttribute('aria-pressed') === 'true' && !(await bar.locator('button.m-always').isDisabled()));
       await bar.locator('button.m-always').click();
@@ -413,6 +415,31 @@ export default async function () {
       const sys = await page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings']);
       check('Settings (I-071): one Save stores the kids’ limit, 4K profile and folder for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
       await page.close();
+    }
+    { // I-072: tags nobody named wait, closed, under "Hidden tags"; a row moves at Save
+      for (const vp of [{ width: 1097, height: 617 }, { width: 390, height: 844 }]) {
+        const { page } = await open('?sun=up&arr=1', vp);
+        const p = panel(page);
+        const sonarr = p.locator('dash-modal .tagnames').first();
+        const more = sonarr.locator('details.tagmore');
+        const above = () => sonarr.locator('.tagrow:not(.tagmore .tagrow) input').evaluateAll((els) => els.map((e) => e.dataset.tag));
+        const save = async () => { await p.locator('dash-modal button.save-arr').click(); await settled(page); };
+        const at = `${vp.width}`;
+        await p.locator(vp.width > 600 ? 'button.gear' : 'button.setlink').click(); await more.locator('summary').waitFor(); await settled(page);
+        check(`Hidden tags (${at}): closed at first, with the count, 56 px high`, (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)' && !(await more.evaluate((d) => d.open))
+          && !(await sonarr.locator('input.arrtag').first().isVisible()) && Math.round((await more.locator('summary').boundingBox()).height) === 56);
+        if (vp.width > 600) {
+          await more.locator('summary').click();
+          const field = sonarr.locator('input.arrtag[data-tag="2"]');
+          await field.fill('Kids'); await field.dispatchEvent('change'); await settled(page);
+          check('Hidden tags: a tag just named stays put until Save', (await above()).length === 0 && (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)');
+          await save();
+          check('Hidden tags: Save moves it above, and the count drops by one', (await above()).join() === '2' && (await more.locator('summary').textContent()).trim() === 'Hidden tags (2)' && await field.inputValue() === 'Kids', (await above()).join());
+          await field.fill(''); await field.dispatchEvent('change'); await save();
+          check('Hidden tags: clear the name and Save, and it is back under Hidden tags', (await above()).length === 0 && (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)');
+        }
+        await page.close();
+      }
     }
     { // I-071: the Folders Save writes `kids` only for a change made in this sheet, on top of what the house holds by then
       const { page } = await open('?sun=up&arr=1');

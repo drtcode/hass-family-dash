@@ -192,7 +192,8 @@ library folders): run the installer line once; Settings → Movies & TV shows th
   (**Same as the house** leaves them on the house's); give a kid a PIN first (Settings → People). Under the table: *Kids can find
   missing* (on) and *Kids can add or preview unrated* (off). Anything above the limit asks for a grown-up's PIN. The **Save** at
   the end of Movies & TV saves all of it. On the kid-safe tablet the same three settings are under **What kids can do**.
-- **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags stay hidden. Each named tag is
+- **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags
+  sit under **Hidden tags**, closed, and move up after **Save**. Each named tag is
   **Optional** (a chip, starts off), **Pre-selected** (a chip, starts on) or **Always** (no chip, always sent) (v0.20+). These apply
   to kids' adds too; kids can untick a pre-selected tag. A tag Sonarr/Radarr no longer has is never sent.
 - The SD | HD | 4K switch (in Add and on a show) lists only the tiers mapped for that app (one tier: just its label). On a show

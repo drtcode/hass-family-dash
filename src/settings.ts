@@ -41,6 +41,11 @@ export function kidsToSave(from: KidsCfg, draft: KidsCfg, now: KidsCfg): KidsCfg
   if (!changed.length) return null;
   return { ...now, ...Object.fromEntries(changed.map((k) => [k, draft[k]])) };
 }
+/** Tags on Add (I-072): the tags with a saved name, and the rest, which stay collapsed. Each keeps the app's order. */
+export function splitTags<T extends { id: number }>(tags: T[] | undefined, named: Record<string, unknown> | undefined): { shown: T[]; hidden: T[] } {
+  const has = (t: T) => !!named?.[String(t.id)];
+  return { shown: (tags ?? []).filter(has), hidden: (tags ?? []).filter((t) => !has(t)) };
+}
 /** How a named tag behaves on Add: a chip that starts off, a chip that starts on, or always sent (no chip). */
 export type TagMode = 'optional' | 'preselect' | 'always';
 export const TAG_MODES: TagMode[] = ['optional', 'preselect', 'always'];
