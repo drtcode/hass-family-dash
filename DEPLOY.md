@@ -103,7 +103,9 @@ says it has an old copy. Tap the version number (bottom right) on it: it fetches
 ## 3. Updating
 
 - **New releases:** within 6 hours of a release being signed, admins see **Update vX.Y.Z ready** on the
-  dashboard. **Hold to update** installs it. HA checks both signatures and puts every file in place (`dash.js`,
+  dashboard. HA offers the highest signed release among the last 30, so a newer one that still waits for its
+  signature doesn't hide it. (The updater from before v0.38.0 looks at the newest release only, until you hold
+  **Hold to restart**.) **Hold to update** installs it. HA checks both signatures and puts every file in place (`dash.js`,
   `loader.js`, the updater, and TV & Movies and House chores when installed), and the screen you're on reloads. Every
   other screen (the tablet too) notices the new version within 10 minutes and reloads itself after a minute without a
   touch. The tablet and other non-admin users never see the button.
@@ -117,7 +119,7 @@ says it has an old copy. Tap the version number (bottom right) on it: it fetches
 - **An update that stops half way** (the connection drops, or the browser closes before the check): the same notice
   shows later, and **Hold to restart** checks first and takes the update back if Home Assistant says no. If Home
   Assistant restarts before that with a bad configuration, it starts in recovery mode: run the installer line.
-- **Check sooner:** HA looks for releases every 6 hours. To look now: ⚙ Settings → **Updates** → **Check now**
+- **Check sooner:** HA looks for signed releases every 6 hours. To look now: ⚙ Settings → **Updates** → **Check now**
   (admins). A newer release shows **Hold to update** right there. Fallback: Developer tools → Actions →
   `homeassistant.update_entity` with `sensor.family_dash_latest`.
 - **Run the installer line** when the release notes or Settings say so: ⚙ Settings → **Updates** → **Installer line**,
@@ -365,7 +367,8 @@ It:
    A release counts as signed only when its signatures check out with your public key; one that has a `dash.js.sig`
    that doesn't is named in a warning and passed over.
 8. Asks for the passphrase once (hidden), signs both files, and uploads `ha-files.json.sig` first and `dash.js.sig` last,
-   so a half-signed release is never offered.
+   so a half-signed release is never offered: HA passes over a release without both signatures and offers the
+   highest one that has them.
 
 `--skip-dash-check` leaves out the `dash.js` build in step 6 and prints a warning, for a computer that builds it
 differently (`npm run release -- vX.Y.Z --skip-dash-check`, or the same flag on `npm run sign`). The HA files are always
