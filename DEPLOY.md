@@ -109,6 +109,8 @@ says it has an old copy. Tap the version number (bottom right) on it: it fetches
   `loader.js`, the updater, and TV & Movies and House chores when installed), and the screen you're on reloads. Every
   other screen (the tablet too) notices the new version within 10 minutes and reloads itself after a minute without a
   touch. The tablet and other non-admin users never see the button.
+- **Stop offering a release:** to stop offering a signed release, mark it as a pre-release on GitHub. **Set as latest
+  release** on an older one doesn't.
 - **Hold to restart:** when a release changes a file Home Assistant reads only at start (a package or House chores),
   the dashboard checks the configuration right away. If the check fails, every old file comes back and the screen says
   so. If it passes, nothing restarts: **Restart Home Assistant to finish the update** stays on Now and in Settings →
