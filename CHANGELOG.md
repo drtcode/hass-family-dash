@@ -6,6 +6,7 @@
 - **Changed:** TV and Movies each remember **To do first** or **A–Z** on this screen.
 - **Changed:** when Find comes up empty because a switch hides the title, it says how many more there are and which switch.
 - **Replace** is now on a show's or movie's page too, while it is downloading (hold to confirm; a grown-up's PIN first on the kid-safe tablet).
+- **Fixed:** on the wall tablet, a short list in TV or Movies now starts right under the Find bar.
 - **Run the `--arr` installer line again** (Undo needs a new call; until then the list shows without Undo).
 - **Run the `--chores` installer line again** (only its version number changed, so it can wait).
 

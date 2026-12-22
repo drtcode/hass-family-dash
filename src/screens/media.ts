@@ -82,7 +82,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
   const more = list.length ? null : hiddenMatches(all, term, lv);
   const empty = term.trim()
     ? html`<div class="empty"><b>${nowhere ? `Nothing in ${tab === 'tv' ? 'TV' : 'Movies'} matches “${term.trim()}”` : lv.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing ${half} matches “${term.trim()}”`}</b>
-          ${more ? html`<span class="libmore">${more.words}</span>` : nothing}
+          ${more ? html`<span class="libmore num">${more.words}</span>` : nothing}
           <div class="libacts">
             ${canSearch ? html`<button class="libsearchfor" ?disabled=${addOff(hl, host.online)} @click=${(e: Event) => searchFor(host, tab, term, e)}>Search for it</button>` : nothing}
             <button class="libclear" @click=${() => libClear(host, tab)}>Clear</button>
@@ -118,7 +118,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
         </section>
         ${strip ? azStrip(host, tab, letters(list)) : nothing}
         <aside class="libside">
-          ${marked ? html`<button class="markedbtn" @click=${(e: Event) => openMarked(host, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}${marked} marked for delete</button>` : nothing}
+          ${marked ? html`<button class="markedbtn num" @click=${(e: Event) => openMarked(host, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}${marked} marked for delete</button>` : nothing}
           <section class="card dlq" aria-labelledby="dlq">
             <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${q.length ? `${q.length - waiting} active${waiting ? ` · ${waiting} waiting` : ''}` : ''}</span></div>
             ${host.arrRep?.state === 'done' ? html`<p class="repdone" role="status">Looking for another copy of ${host.arrRep.title}.</p>` : nothing}

@@ -78,6 +78,20 @@ export default async function () {
     await page.close();
   }
 
+  { // 2b. closing the list and opening it again while an Undo runs keeps every Undo off
+    const page = await lib('?sun=up&arr=1&arrdel=1');
+    await openList(page);
+    await undo(page, 'Backyard Rangers').click(); await settled(page);
+    // close and open again in one go: page time keeps moving, and the Undo takes about half a second
+    await page.evaluate(async () => { const el = window.dash.el; el.closeSheet(); await el.updateComplete; el.shadowRoot.querySelector('button.markedbtn').click(); await el.updateComplete; });
+    await settled(page);
+    check('Marked (reopened mid-Undo): the row still says "Bringing it back…" and every Undo is off', /Bringing it back…/.test(await sheet(page).locator('.marked').textContent())
+      && await sheet(page).locator('.marked button.undo').count() === 2 && await sheet(page).locator('.marked button.undo').evaluateAll((els) => els.every((b) => b.disabled)));
+    await advance(page, 700);
+    check('Marked (reopened mid-Undo): it ends as usual, and the other Undo is on again', await until(async () => await undo(page, 'Backyard Rangers').count() === 0 && await undo(page, 'Clockwork Fox').isEnabled()));
+    await page.close();
+  }
+
   { // 3. a library load that began before the Undo does not hide the title again
     const page = await lib('?sun=up&arr=1&arrdel=1');
     await openList(page);

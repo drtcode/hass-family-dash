@@ -230,7 +230,10 @@ export async function arrDelete(host: FamilyDashPanel, vm: ShowVM) {
 
 /** "N marked for delete": titles are shown only past the PIN on the kid-safe tablet (the count shows before it). */
 export function openMarked(host: FamilyDashPanel, e: Event) {
-  gate(host, true, () => { host.arrUndo = null; host.openSheet({ kind: 'marked' }, e); }, e);
+  gate(host, true, () => {
+    if (host.arrUndo?.state !== 'busy') host.arrUndo = null; // an Undo still running keeps every Undo off
+    host.openSheet({ kind: 'marked' }, e);
+  }, e);
 }
 
 /**
@@ -318,15 +321,23 @@ export async function arrReplace(host: FamilyDashPanel, row: QueueVM, place: 'ca
   const key = row.key;
   if (!data) return;
   const base = { key, title: row.title, item: row.item };
+  const onSheet = () => host.sheet?.kind === 'show' && host.sheet.tab === row.kind && host.sheet.id === row.item; // this title's sheet is open
   host.arrRep = { ...base, state: 'busy', place };
   try { await arrCall(host.hass!, REPLACE_CMD[app], data); } catch (e) {
-    if (host.arrRep?.key === key) host.arrRep = { ...base, state: 'err', msg: arrMessage(app, e), place };
+    // The sheet it was sent from may be closed by now: the card says it then, or nobody would know it failed.
+    if (host.arrRep?.key === key) host.arrRep = { ...base, state: 'err', msg: arrMessage(app, e), place: place === 'sheet' && !onSheet() ? 'card' : place };
     return;
   }
   const done = { ...base, state: 'done' as const };
   host.arrRep = done;
   arrReloadSoon(host);
   window.setTimeout(() => { if (host.arrRep === done) host.arrRep = null; }, (window as Window & { __DASH_ARR_REPLACE_MS__?: number }).__DASH_ARR_REPLACE_MS__ ?? 8_000);
+  if (place !== 'sheet' || !onSheet()) return;
+  await host.updateComplete;
+  requestAnimationFrame(() => { // queried: the confirm row is gone, so focus stays on the sheet (unless it has moved on)
+    const at = host.shadowRoot?.activeElement;
+    if (!at || at.tagName === 'DASH-MODAL') host.renderRoot.querySelector<HTMLElement>('.showsheet .x')?.focus();
+  });
 }
 
 /** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */

@@ -118,6 +118,8 @@ export const mediaStyles = css`
   .lib { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: 'bar side' 'list side'; gap: 16px; align-items: start; }
   .lib.az { grid-template-columns: minmax(0, 1fr) 56px 300px; grid-template-areas: 'bar bar side' 'list az side'; }
   .lib .libbar { grid-area: bar; } .lib .posters { grid-area: list; } .lib .libside { grid-area: side; } .lib .azstrip { grid-area: az; }
+  /* Tablet: the side column is taller than a short list, so its extra height goes to the list's row, not the bar's. The phone has three rows. */
+  @container (min-width: 761px) { .lib { grid-template-rows: auto 1fr; } }
   .libbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .libfind { flex: 1 1 220px; min-width: 0; position: relative; display: flex; align-items: center; }
   .libfind > svg.i { position: absolute; left: 14px; width: 22px; height: 22px; color: var(--muted); pointer-events: none; }

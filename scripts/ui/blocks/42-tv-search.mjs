@@ -214,6 +214,8 @@ export default async function () {
       const q = p.locator('input.libq'), e = p.locator('.posters .empty');
       const more = async () => ((await e.locator('.libmore').textContent().catch(() => '')) ?? '').trim();
       await q.fill('paper boats'); await settled(page);
+      const gap = () => page.evaluate(() => { const r = window.dash.el.shadowRoot; return r.querySelector('.lib .posters').getBoundingClientRect().top - r.querySelector('.libbar').getBoundingClientRect().bottom; });
+      check('Find (short list): the words sit right under the bar, not down beside the tall side column', await gap() <= 24, String(await gap()));
       check('N more: "paper boats" says "1 more with Watching off", above Clear', await more() === '1 more with Watching off'
         && (await e.locator('.libmore').boundingBox()).y < (await e.locator('button.libclear').boundingBox()).y && await e.locator('.libmore').evaluate((el) => getComputedStyle(el).fontSize) === '16px', await more());
       await p.locator('button.watching').click(); await settled(page);

@@ -180,6 +180,7 @@ export default async function () {
     await sheetHold(page);
     check('Replace (sheet): the hold sends one call with queue id 1', await until(async () => (await calls(page, 'family_dash_sonarr_replace')).length === 1) && (await calls(page, 'family_dash_sonarr_replace'))[0].queue_id === 1, JSON.stringify(await calls(page, 'family_dash_sonarr_replace')));
     check('Replace (sheet): the sheet stays, the block goes, and the message shows in it', await until(async () => await block(page).count() === 0 && (await sheet(page).locator('.repdone[role=status]').textContent().catch(() => ''))?.trim() === 'Looking for another copy of Backyard Rangers.', 3000));
+    check('Replace (sheet): after the hold, focus stays on the sheet, on Close', await until(async () => /^x\|\|true$/.test(await active(page)), 3000), await active(page));
     await advance(page, 8500);
     check('Replace (sheet): the message is gone after 8 s', await sheet(page).locator('.repdone').count() === 0 && await sheet(page).count() === 1);
     await page.close();
@@ -218,6 +219,17 @@ export default async function () {
     check('Replace (sheet, Sonarr down): the hold is off', await sheet(page).locator('.showdl hold-button.rephold button').isDisabled());
     await block(page).locator('button.repcancel').click(); await settled(page);
     check('Replace (sheet, Sonarr down): the button is off', await block(page).locator('button.qrepl').isDisabled());
+    await page.close();
+  }
+  { // 11b. a call that fails after its sheet was closed is said on the Downloading card
+    const page = await lib('?sun=up&arr=1&arrreplace=fail');
+    const p = panel(page);
+    await open1(page, 'Backyard Rangers');
+    await sheetTap(page);
+    await hold(page, sheet(page).locator('.showdl hold-button.rephold button'), 1250); // the hold fires at 1.2 s; the call still runs
+    await page.keyboard.press('Escape'); await settled(page);
+    await advance(page, 500);
+    check('Replace (sheet closed, failure): the card’s row says what went wrong', await until(async () => /isn’t answering \(error 500\)/.test(await p.locator('.dlq .repmsg').textContent().catch(() => ''))) && await sheet(page).count() === 0, String(await p.locator('.dlq .repmsg').count()));
     await page.close();
   }
   { // 12. kid-safe: the lock, the PIN, the sheet back on the confirm row

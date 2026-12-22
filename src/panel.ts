@@ -175,12 +175,15 @@ export class FamilyDashPanel extends LitElement {
   });
   /** Media's tabs: what's playing, and TV and Movies when Sonarr and Radarr are set up (deploy/family_dash_*arr.yaml). */
   @state() mediaTab: 'play' | ArrTab = 'play';
-  /** The library's two switches, per tab (v0.30), kept in localStorage (LIB_KEY) on this screen. Watching on shows the titles the app watches, off the others. */
+  /** The library's two switches (v0.30) and its order (v0.32), per tab, kept in localStorage (LIB_KEY) on this screen. Watching on shows the titles the app watches, off the others. */
   @state() libView: Record<ArrTab, LibView> = LIB_DEFAULT;
-  /** Replace on a Downloading row (v0.30): which row, and where it is. One row at a time. `done` shows "Looking for another copy" for a while. */
-  /** Replace in progress. `place` is where it was opened (none once done: the card says so, and so does the title's own sheet); `item` its show or movie. */
+  /**
+   * Replace on a download (the Downloading card v0.30, a title's sheet v0.32): which row, and where it is. One row at a time. `done`
+   * shows "Looking for another copy" for a while. `place` is where the row was opened (none once done: the card says so, and so does
+   * the title's own sheet; a failure after that sheet closed moves to the card). `item` is its show or movie.
+   */
   @state() arrRep: { key: string; state: 'confirm' | 'busy' | 'done' | 'err'; msg?: string; title?: string; place?: 'card' | 'sheet'; item?: number } | null = null;
-  /** The library's search and order, per tab, for this session only (v0.21). */
+  /** The library's search words, per tab, for this session only (v0.21). */
   @state() arrQ: Record<ArrTab, string> = { tv: '', mv: '' };
   /** The A–Z strip under a finger: the letter in the bubble and where the finger is. */
   @state() azAt: { letter: string; y: number; x: number } | null = null;
