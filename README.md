@@ -15,7 +15,7 @@ Home Assistant's own rooms and floors, so it works with no setup, and updates it
    ```
 2. **Install.** In HA's **Terminal & SSH** add-on:
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/1051af4b78b687a108f08d6238555b352e977cda/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 1051af4b78b687a108f08d6238555b352e977cda
+   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/3b1eb946f9475216bc413a9d83988e93e4ab00f6/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 3b1eb946f9475216bc413a9d83988e93e4ab00f6
    ```
    If it ends by printing a **Developer tools → Actions** step, run that step in HA. If the response says
    `restart`, open Home as an admin and hold **Hold to restart**.
