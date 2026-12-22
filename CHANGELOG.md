@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.35.0
+- **Kids change their own PIN:** a signed-in kid taps **Change PIN** in the amber bar, then enters the current PIN and the new one twice. No grown-up needed.
+- **Add a person from Settings:** ⚙ Settings → **People** → **Add a person** lists who in Home Assistant isn't on the list, and says what they will be before you save.
+- **Fixed:** on the wall tablet and other wide screens, Security shows the door and the leak sensors beside the cameras again.
+- **Fixed:** on a phone, the names at the top no longer run into the weather. When there isn't room, they go on a row of their own.
+- **Changed:** **Hide** now works on people and the front door. A hidden person is off every screen and can't unlock the tablet. A hidden front door lock takes its card and alerts away. **Check ⚙ Settings → Names and hiding → Hidden now:** an entry that did nothing before (a person, the lock, the lock's room, or a pattern that matches one) starts to work with this update.
+- **Changed:** when a kid is signed in, Add (TV & Movies) starts on that kid. It no longer starts on the house default.
+- **No need to run `--arr` again.**
+
 ## v0.34.0
 - **Hold to update installs everything:** the dashboard and its files inside Home Assistant, TV & Movies and House chores included. A new release no longer needs the Terminal.
 - **Hold to restart:** Home Assistant restarts only when you hold it, and it shows only when a release needs a restart. It stays until then. If Home Assistant finds a problem in its configuration after an update, the old files come back and you are told.

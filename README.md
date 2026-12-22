@@ -59,7 +59,8 @@ Also built in:
   person for them.
 - **Kid PINs** (older kids): in **Settings → PINs**, **Give a kid PIN** (or **Make this a kid PIN** for someone who
   counts as a grown-up only because they have a login). No Home Assistant login is needed. Signed in, a kid sees an amber
-  **Kai is signed in** bar with **Lock**, and the tablet stays kid-safe. Their PIN unlocks two things only: Add and
+  **Kai is signed in** bar with **Change PIN** and **Lock** (on a phone the bar shows the name alone), and the tablet stays
+  kid-safe. Their PIN unlocks two things only: Add and
   Preview up to **their own limit** (see Kids' limits), and ticking chores done, with Undo. Climate, locks, switches,
   fans, Delete, Replace, Watching, a quality other than the default, Settings, Exit and calendar changes stay grown-up
   only, and Find missing follows the house setting. It ends like adult mode: idle, **Lock**, **Sleep** or the night
@@ -67,6 +68,8 @@ Also built in:
   is always a grown-up. **Remove kid PIN** ends it; a person with a login then counts as a grown-up again. Two people
   listed by name only whose names give the same key (`Kai B.` and `Kai-B`) share one PIN. A person listed by name who
   is later listed by their `person` entity needs a new kid PIN.
+  **Change PIN** (in the amber bar) lets a signed-in kid change their own PIN: the current one, then the new one twice.
+  No grown-up and no PIN setup window are needed. It is off while the screen is offline.
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
   signed with the maintainer's passphrase. **Hold to update** installs every file and checks Home Assistant's
   configuration when a file it reads at start changed; a problem puts the old files back. Home Assistant restarts only on
@@ -89,6 +92,15 @@ Also built in:
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
   **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
+  **Hiding a person** removes them everywhere: Now, Add, PINs and the PIN pad. They can’t unlock the tablet until you show
+  them again, and Settings → People marks them **Hidden**. Their PIN, limit and folders are kept. Only the house settings
+  (or the YAML) hide a person: a tablet’s own hide list can’t hide or show anyone. A person listed by name only can’t be
+  hidden. **Hiding the front door lock** (or its room) removes the Security card and the unlocked, open and jammed alerts,
+  on Now and on the night clock. Hiding only the door or jam sensor keeps the card and its alerts.
+  **Settings → People → Add a person** lists the people in Home Assistant who are not on the list, with **Add** beside each.
+  It says what they will be (a grown-up, or not) before you press **Save**, and **Remove** takes them off until then. It is
+  for admins: on the kid-safe tablet, add people from the admin’s phone. A tablet that saved its own People list keeps it,
+  so a person added for the house shows there only after **Use house settings**.
   Where each setting is stored: [DEPLOY → Where settings are stored](DEPLOY.md#where-settings-are-stored).
 
   | Timer | Default | Where |
@@ -135,6 +147,7 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
   Each tab (TV, Movies) remembers its own **Watching**, **Missing only** and order (**To do first** or **A–Z**; a letter tap counts as A–Z) on this screen (the browser keeps them, so another tablet or phone starts with Watching on), and both switches combine with Find. **Nothing found:** when no title on the tab matches your words, **Search for it** opens Add with your words already searched; **Clear** empties Find. If the title is in the library but **Watching** or **Missing only** hides it, only **Clear** shows, with a line such as "2 more with Watching off" that names the switch to change. With 20 or more titles, an **A–Z strip** runs down the side: tap or drag a letter to jump.
 - **Add a show / movie:** search, then **Add** on a result opens its choices: who it's for (their folder), which
   episodes (or when, for a movie), SD | HD | 4K and tags. The sheet remembers your picks until it closes.
+  **For** starts on the signed-in kid, else on the default from Settings → Movies & TV → **Folders**, else on Family.
 - **Add is off while Sonarr or Radarr isn't answering** (two misses in a row) or the screen is offline: the header button, Search, every result's Add and **Search for it** fade, and the Add sheet says why. They come back by themselves when the app answers.
 - **A show's page:** when it airs, whose folder it's in and its tags; the quality switch; its seasons (newest
   first, what's coming up on top) with the missing episodes and **Find missing**. Each season (and each movie) has a
@@ -259,7 +272,7 @@ controls than its card shows), `?served=v9.9.9` (a newer install on the server),
 `?pins=1` (an adult already has a PIN), `?kids=1|setup|login` (kid PINs: `1`, the first two adults plus Kai and Noor by name only, both PIN kids, Kai's limit PG-13 and PIN 1470, Noor's G and no PIN; `setup`, the same people with no PIN kid yet; `login`, the second adult, who has a login, is a PIN kid with PIN 1470; saved as house settings once per browser context), `&kid=1` (start signed in as the first PIN kid; `window.dash.kid(i)` later), `?oldloader=1` (an install from before the caching loader), `?chores=old` (House chores from before v0.31.1), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`), `?hidelist=1` (the house settings name two calendars, two scenes and two lights of the made-up house, and the stored settings hide one of each, plus a room, a pattern and an entity that is gone; implies `?sample=1`),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
-`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
+`?intl=1` (non-Latin names), `?people=4` (that many invented people), `?hidefam=1` (two people with logins and an unlocked front door; the house settings hide the second person and the lock), `?addperson=1|yaml` (the People list has only the first of them, so the second and a made-up person without a login can be added; `yaml`: and YAML `adults` names the first only), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
 `?batteries=long` (long battery names), `?noadults=1` (nobody has a login), `?nologin=1` (the last person has no login), `?pinsfail=1` (the PIN record can't be read),
 `?user=tablet` (a tablet user linked to the kid-safe person), `?checkto=v9.9.9` / `?checkfail=1` (Settings → Updates → Check now).
 
@@ -315,9 +328,9 @@ own limit (`arr.limits`) can be saved for the house by an admin, never by the ta
 
 | Key | Unset (discovered) | Set |
 |---|---|---|
-| `people` | every `person.*` except kid-safe users | the family in order; kids can be listed by name with no entity |
+| `people` | every `person.*` except kid-safe users | the family in order; kids can be listed by name with no entity. Admins can add people in Settings → People → **Add a person** |
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
-| `adults` | the people above who have an HA user, except kid-safe users and PIN kids | who can unlock with a PIN (`person.*` ids). Someone named here is a grown-up even if `pinKids` names them too |
+| `adults` | the people above who have an HA user, except kid-safe users and PIN kids | who can unlock with a PIN (`person.*` ids). Someone named here is a grown-up even if `pinKids` names them too. A hidden person is never one |
 | `pinKids` | none | older kids who sign in with their own PIN: `person.*` ids, or `name:kai` for someone listed by name only (lower case, anything but a–z and 0–9 as `-`). Set in Settings → PINs |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
 | `kids` | `{ "limit": 2, "find": true, "unrated": false }` | TV & Movies on the kid-safe tablet: `limit` 0 (nothing) … 4 (anything), 2 = PG · TV-PG; `find`: kids can start Find missing; `unrated`: kids can add unrated titles |
@@ -325,10 +338,10 @@ own limit (`arr.limits`) can be saved for the house by an admin, never by the ta
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
 | `scenes`, `climate`, `cameras`, `media`, `leaks` | all, ordered by floor and room | which ones, in order |
-| `frontDoor` | the first lock, plus its device's door and jam sensors | `{ lock, contact, jammed, battery }` |
+| `frontDoor` | the first lock, plus its device's door and jam sensors | `{ lock, contact, jammed, battery }`. When `hide` matches the lock, there is no door card and no door alert, and no other lock takes its place |
 | `weather` | the first `weather.*` | an entity id |
 | `names` | HA's names in sentence case; room names dropped inside rooms ("Lamp") | `{ "entity_or_area_id": "Name" }` |
-| `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group`. Wins over every list, also lists you name; a hidden leak sensor raises no Water detected alert |
+| `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group`. Wins over every list, also lists you name; a hidden leak sensor raises no Water detected alert. Also people (`person.*` ids, from the YAML or the house settings only) and the front door’s lock |
 | `night`, `grownUpSeconds`, `lowBattery` | 21–6 h after 3 idle min; 120 s; 40 % | numbers (`grownUpSeconds`: adult mode ends after this long without a touch) |
 | `appliances` | devices that look like appliances (by name, model and integration) | `[{ "device": "…", "kind": "dryer", "name": "Dryer" }]` to add or rename one (`entity` works in place of `device`); `hide` takes a device id |
 | `fridgeDoorMinutes`, `cooktopAlertMinutes` | 2; 120 | when an open fridge door or an oven left on raises an alert |
