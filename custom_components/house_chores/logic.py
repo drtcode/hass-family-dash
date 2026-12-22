@@ -7,6 +7,7 @@ caller decides what "today" is and passes it in.
 """
 from __future__ import annotations
 
+import base64
 import re
 from datetime import date, timedelta
 from typing import Any
@@ -19,6 +20,8 @@ from .const import (
     ICON_KEYS,
     NAME_MAX,
     NAME_MIN,
+    PERSON_KEY,
+    PHOTO_MAX,
     RESET_MAX,
     RESET_MIN,
     SNOOZE_DEFAULT_MAX,
@@ -86,10 +89,45 @@ def _int(data: dict, key: str, default: int | None, lo: int, hi: int, label: str
     return value
 
 
+_PERSON = re.compile(PERSON_KEY)
+PERSON_MESSAGE = "Pick a person from the list."
+
+
+def validate_person(value: Any) -> str | None:
+    """A person key, or None for nobody (a chore for anyone, a Done credited to no one)."""
+    if value is None:
+        return None
+    # fullmatch, not ^...$: `$` would also let a trailing newline through
+    if not isinstance(value, str) or not _PERSON.fullmatch(value):
+        raise ValueError("person", PERSON_MESSAGE)
+    return value
+
+
+JPEG_START = b"\xff\xd8\xff"
+PHOTO_MESSAGE = "That photo can't be used. Pick another."
+_PHOTO_TEXT_MAX = (PHOTO_MAX + 2) // 3 * 4  # base64 of PHOTO_MAX bytes
+
+
+def validate_photo(data: Any) -> bytes | None:
+    """The bytes of a base64 JPEG, or None to remove the photo. The text length is checked first,
+    so an oversized upload is never decoded."""
+    if data is None:
+        return None
+    if isinstance(data, str) and len(data) <= _PHOTO_TEXT_MAX:
+        try:
+            raw = base64.b64decode(data, validate=True)
+        except ValueError:
+            raw = b""
+        if len(raw) <= PHOTO_MAX and raw.startswith(JPEG_START):
+            return raw
+    raise ValueError("data", PHOTO_MESSAGE)
+
+
 def validate_input(data: dict, area_ids: set[str], floor_ids: set[str]) -> dict:
     """Check a ChoreInput and return it cleaned. Raises ValueError(field, message).
 
-    Unknown keys are ignored. The category's existence is checked by the store.
+    Unknown keys are ignored. The category's existence is checked by the store. `person` is in the
+    answer only when it was in `data`: an edit from an older dash must not clear the stored one.
     """
     name = data.get("name")
     if not isinstance(name, str):
@@ -127,7 +165,7 @@ def validate_input(data: dict, area_ids: set[str], floor_ids: set[str]) -> dict:
             raise ValueError("where_id", "That floor does not exist. Pick another.")
     else:
         raise ValueError("where_kind", "Pick where the chore is.")
-    return {
+    out = {
         "category_id": category_id,
         "where_kind": kind,
         "where_id": where_id,
@@ -138,6 +176,9 @@ def validate_input(data: dict, area_ids: set[str], floor_ids: set[str]) -> dict:
         "snooze_days": snooze_days,
         "fixed_schedule": fixed,
     }
+    if "person" in data:
+        out["person"] = validate_person(data["person"])
+    return out
 
 
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")

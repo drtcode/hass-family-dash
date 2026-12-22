@@ -27,6 +27,8 @@ from .const import (
     WS_CHORE_SAVE,
     WS_HISTORY,
     WS_LIST,
+    WS_PHOTO,
+    WS_PHOTO_SAVE,
     WS_REPORT,
     WS_SETTINGS_UPDATE,
     WS_SUBSCRIBE,
@@ -66,7 +68,7 @@ def _who(runtime: Any, connection: websocket_api.ActiveConnection, msg: dict) ->
 def async_register_commands(hass: HomeAssistant) -> None:
     for handler in (
         ws_list, ws_subscribe, ws_history, ws_report, ws_act, ws_undo, ws_chore_save,
-        ws_chore_archive, ws_category_save, ws_settings_update,
+        ws_chore_archive, ws_category_save, ws_settings_update, ws_photo, ws_photo_save,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -119,11 +121,13 @@ async def ws_report(hass, connection, msg, runtime) -> None:
     vol.Required("action"): str,
     vol.Optional("days"): int,
     vol.Optional("by"): vol.Any(str, None),
+    vol.Optional("person"): object,  # checked by the runtime, so a bad one gets plain words
 }))
 @_guarded
 async def ws_act(hass, connection, msg, runtime) -> None:
     by, user_id = _who(runtime, connection, msg)
-    action_id = await runtime.act(msg["occurrence_id"], msg["action"], by, user_id, msg.get("days"))
+    action_id = await runtime.act(
+        msg["occurrence_id"], msg["action"], by, user_id, msg.get("days"), msg.get("person"))
     connection.send_result(msg["id"], {"action_id": action_id, "snapshot": runtime.snapshot()})
 
 
@@ -159,6 +163,25 @@ async def ws_chore_archive(hass, connection, msg, runtime) -> None:
     by, user_id = _who(runtime, connection, msg)
     await runtime.archive_chore(msg["chore_id"], by, user_id)
     connection.send_result(msg["id"], {"snapshot": runtime.snapshot()})
+
+
+@websocket_api.websocket_command(_schema({vol.Required("type"): WS_PHOTO, vol.Required("chore_id"): str}))
+@_guarded
+async def ws_photo(hass, connection, msg, runtime) -> None:
+    connection.send_result(msg["id"], await runtime.photo(msg["chore_id"]))
+
+
+@websocket_api.websocket_command(_schema({
+    vol.Required("type"): WS_PHOTO_SAVE,
+    vol.Required("chore_id"): str,
+    vol.Required("data"): object,  # base64 text or null; logic.validate_photo checks it
+    vol.Optional("by"): vol.Any(str, None),
+}))
+@_guarded
+async def ws_photo_save(hass, connection, msg, runtime) -> None:
+    by, user_id = _who(runtime, connection, msg)
+    ver = await runtime.save_photo(msg["chore_id"], msg["data"], by, user_id)
+    connection.send_result(msg["id"], {"photo": ver, "snapshot": runtime.snapshot()})
 
 
 @websocket_api.websocket_command(_schema({

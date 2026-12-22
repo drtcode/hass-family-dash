@@ -1,11 +1,13 @@
 """Date rules and input checks (plan sections 2, 5.1 and 5.7). Pure: no Home Assistant needed."""
 from __future__ import annotations
 
+import base64
 from datetime import date, timedelta
 
 import pytest
 
 from custom_components.house_chores import logic as lg
+from custom_components.house_chores.const import PHOTO_MAX
 
 D = date  # short alias
 MON = D(2026, 1, 5)  # a Monday
@@ -247,3 +249,55 @@ def test_first_due_bad_format_or_type(value):
 def test_validate_input_leaves_first_due_out_of_the_fields():
     out = lg.validate_input({**GOOD, "first_due": "2026-10-02"}, AREAS, FLOORS)
     assert "first_due" not in out
+
+
+# ---- person keys and photos ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", [None, "person.robin", "person.robin_2", "name:robin", "name:mary-jane",
+                                 "person." + "a" * 100, "name:" + "a" * 40])
+def test_person_keys_that_pass(key):
+    assert lg.validate_person(key) == key
+
+
+@pytest.mark.parametrize("key", ["", "robin", "person.", "person.Robin", "person.robin\n", " name:robin", "name:Robin",
+                                 "name:robin_b", "light.robin", "person." + "a" * 101, "name:" + "a" * 41, 5, True,
+                                 ["person.robin"]])
+def test_bad_person_keys(key):
+    with pytest.raises(ValueError) as err:
+        lg.validate_person(key)
+    assert err.value.args == ("person", "Pick a person from the list.")
+
+
+def test_validate_input_returns_person_only_when_sent():
+    data = {"category_id": "cleaning", "where_kind": "house", "where_id": None, "name": "Gutters", "reset_days": 30}
+    assert "person" not in lg.validate_input(data, set(), set())
+    assert lg.validate_input({**data, "person": None}, set(), set())["person"] is None
+    assert lg.validate_input({**data, "person": "name:robin"}, set(), set())["person"] == "name:robin"
+    with pytest.raises(ValueError):
+        lg.validate_input({**data, "person": "Robin"}, set(), set())
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+def test_validate_photo_takes_a_jpeg_up_to_the_limit_or_none():
+    assert lg.validate_photo(None) is None
+    for size in (3, 1000, PHOTO_MAX):
+        raw = b"\xff\xd8\xff" + bytes(size - 3)
+        assert lg.validate_photo(_b64(raw)) == raw
+
+
+@pytest.mark.parametrize("data", [
+    _b64(b"\xff\xd8\xff" + bytes(PHOTO_MAX - 2)),  # one byte too big
+    "A" * 2_000_000,
+    _b64(b"\x89PNG\r\n\x1a\n" + bytes(20)),
+    _b64(b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+    _b64(b"\xff\xd8"), "", "not base64!", "/9j/ AAAA", "data:image/jpeg;base64,/9j/", "/9j/é",
+    5, b"/9j/", ["/9j/"],
+])
+def test_validate_photo_refuses(data):
+    with pytest.raises(ValueError) as err:
+        lg.validate_photo(data)
+    assert err.value.args == ("data", "That photo can't be used. Pick another.")
