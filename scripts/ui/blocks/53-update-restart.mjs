@@ -286,6 +286,20 @@ export default async function (part) {
     await shaped('in Notices', holdIn(panel(busy.page).locator('dash-modal .strip.col .chip')));
   }
 
+  if (part(3)) { // The hold's words fit inside it on the wall tablet (the button was narrower than them)
+    const { page } = await open1('?sun=up&update=v9.9.9', { width: 1097, height: 617 });
+    const button = panel(page).locator('.strip:not(.col) .chip hold-button[label="Hold to update"] button');
+    const there = await until(async () => await button.count() > 0);
+    const r = there ? await button.evaluate((b) => {
+      const words = b.querySelector('.t').getBoundingClientRect(), box = b.getBoundingClientRect();
+      const title = b.getRootNode().host.closest('.chip').querySelector('b'), text = document.createRange();
+      text.selectNodeContents(title);
+      return { left: Math.round(words.left - box.left), right: Math.round(box.right - words.right), spill: Math.round(text.getBoundingClientRect().right - title.getBoundingClientRect().right) };
+    }) : {};
+    check('1097 wide: the words "Hold to update" fit inside their button on Now', there && r.left >= 0 && r.right >= 0, JSON.stringify(r));
+    check('1097 wide: the title beside it stays in its own room', there && r.spill <= 1, JSON.stringify(r));
+  }
+
   if (part(2)) { // Nothing for the kid-safe login
     const { page } = await open1('?sun=up&user=kiosk&adult=1&hafiles=restart&update=v0.0.1');
     await openSettings(page);
