@@ -323,6 +323,74 @@ export default async function () {
   }
 
   {
+    // The tablet keeps its own 10 minutes over a reload (the version number): a reload opens no setup again
+    const { h, admin, tab, tap, who, second } = await open('', '1');
+    const win = () => tab.evaluate(() => window.dash.el.setupWin);
+    const reload = async () => {
+      await tab.reload({ waitUntil: 'networkidle' });
+      await ready(tab);
+      await until(() => tab.evaluate(() => !!window.dash.el.pinAdmin.setup)); // the tablet has seen the admin's setup again
+      await settled(tab);
+    };
+    await adminSetup(admin, 'Allow PIN setup');
+    await until(async () => (await win()).until > 0);
+    const was = (await win()).until;
+    await tab.clock.fastForward('05:00');
+    await reload();
+    check('Reload during setup: the time left stays, no new 10 minutes', (await win()).until === was, `${was} ${JSON.stringify(await win())}`);
+    await tab.clock.fastForward('06:00');
+    await reload();
+    await tap(second);
+    check('Reload after setup is over: "An admin can allow…", and no digits', /An admin can allow PIN setup/.test(await padText(tab))
+      && (await panel(tab).locator('dash-modal .key').count()) === 0 && !(await who()).pins.length, `${await padText(tab)} ${JSON.stringify(await win())}`);
+    await h.ctx.close();
+  }
+
+  // Reset (the house settings) clears the kid PINs: it closes a setup open for one person, as Remove PIN does
+  const resetHouse = async (admin) => {
+    await admin.bringToFront(); // a hold runs on animation frames, which a tab in the back doesn't get
+    const btn = panel(admin).locator('dash-modal hold-button[label="Hold to reset"]');
+    await btn.scrollIntoViewIfNeeded();
+    await hold(admin, btn, 2400);
+  };
+
+  {
+    const { h, admin, tab, tap, who, shows, second } = await open();
+    const win = () => tab.evaluate(() => window.dash.el.setupWin);
+    await mkKid(admin, second);
+    await until(async () => /^person\./.test((await win()).person ?? ''));
+    await resetHouse(admin);
+    await until(async () => !(await stored(admin, 'family-dash-settings'))?.pinKids && (await win()).until === 0);
+    await tap(second);
+    check('Hold to reset: setup open for one person is closed: "An admin can allow…", and no digits', await shows(/An admin can allow PIN setup/)
+      && (await panel(tab).locator('dash-modal .key').count()) === 0 && (await win()).until === 0 && !(await who()).pins.length, `${await padText(tab)} ${JSON.stringify(await win())}`);
+    await h.ctx.close();
+  }
+
+  {
+    // A close that is refused resets nothing; a setup for everyone is left open
+    const { h, admin } = await open();
+    const setupNow = async () => (await stored(admin, 'family-dash-pin-admin'))?.setup;
+    const kids = async () => JSON.stringify((await stored(admin, 'family-dash-settings'))?.pinKids);
+    await mkKid(admin, 'Kai');
+    await until(async () => (await setupNow())?.person === 'name:kai');
+    await admin.evaluate(() => {
+      const hass = window.dash.el.hass; window.callWS = hass.callWS.bind(hass);
+      hass.callWS = (m) => (m.type === 'frontend/set_system_data' && m.key === 'family-dash-pin-admin' ? Promise.reject(new Error('refused')) : window.callWS(m));
+    });
+    await resetHouse(admin);
+    const said = panel(admin).locator('dash-modal .setmsg', { hasText: 'Not reset: Home Assistant refused the change.' });
+    check('Hold to reset: setup that can’t be closed: says so, resets nothing', await until(async () => (await said.count()) === 1) && (await kids()) === '["name:kai"]', await kids());
+    await admin.evaluate(() => { window.dash.el.hass.callWS = window.callWS; });
+    await adminSetup(admin, 'Allow PIN setup');
+    const all = await setupNow();
+    await resetHouse(admin);
+    await until(async () => (await kids()) === undefined);
+    check('Hold to reset: setup open for everyone stays open', (await kids()) === undefined && all.forMs > 0 && all.person === undefined && JSON.stringify(await setupNow()) === JSON.stringify(all), JSON.stringify(await setupNow()));
+    await h.ctx.close();
+  }
+
+  {
     // A save that fails opens no setup
     const h = await house();
     const admin = await h.page('?sun=up&kids=setup');

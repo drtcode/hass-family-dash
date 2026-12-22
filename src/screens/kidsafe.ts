@@ -5,14 +5,14 @@ import { mdiLockOpenVariant, mdiBackspaceOutline, mdiDialpad, mdiLockOutline } f
 import { config } from '../config';
 import {
   applyReset, changeKidPin, clearKidPin, clearPin, clearTries, emptyRecord, failed, hashPin, lockedFor, lockOf, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY,
-  PIN_KEY, PIN_LEN, setKidPin, setPin, setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord,
+  parseWindow, PIN_KEY, PIN_LEN, setKidPin, setPin, setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord, type SetupWindow,
 } from '../pin';
 import { adults, people, type AdultVM } from '../model';
 import { padFits, pinKids, pinRole } from '../kids';
 import { personKey } from '../arr';
 import { isPersonKey } from '../settings';
 import { socketUp } from '../chores-api';
-import { icon, kidUser, type Pad } from './shared';
+import { icon, kidUser, recall, remember, type Pad } from './shared';
 
 // ---------- PINs (frontend user data of the signed-in user) ----------
 
@@ -34,11 +34,18 @@ export async function savePins(host: FamilyDashPanel, r: PinRecord): Promise<boo
   try { await host.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); return true; } catch { return false; }
 }
 
+/** The tablet's setup window, kept over a reload: without it, a reload gives a setup it has seen another 10 minutes. */
+const SETUP_KEY = 'family-dash-pin-setup';
+export function recallSetup(): SetupWindow {
+  try { return parseWindow(JSON.parse(recall(SETUP_KEY) || 'null'), Date.now()); } catch { return { until: 0 }; /* not ours: nothing open */ }
+}
+
 /** An admin's PIN controls changed: the tablet opens its own setup window, or clears its PINs once. */
 export async function onPinAdmin(host: FamilyDashPanel, a: PinAdmin) {
   host.pinAdmin = a;
   if (!kidUser(host.hass)) return;
   host.setupWin = setupWindow(a, host.setupWin, Date.now());
+  remember(SETUP_KEY, JSON.stringify(host.setupWin));
   recheckSetup(host);
   if (a.reset && a.reset.id !== host.pins?.resetSeen) {
     await loadPins(host);
@@ -91,6 +98,16 @@ export async function pinAdminWrite(host: FamilyDashPanel, change: 'open' | 'clo
       : change === 'close' ? 'PIN setup is closed.' : 'The tablet’s PINs are cleared.';
     return true;
   } catch { host.setMsg = 'Not changed: Home Assistant refused it.'; return false; }
+}
+
+/**
+ * A setup open for one person would set them a grown-up PIN once their kid PIN is gone: close it before that. `person`: only if it is
+ * theirs. A setup for everyone stays as the admin left it. False when it couldn't be closed (`host.setMsg` says so).
+ */
+export async function closePersonSetup(host: FamilyDashPanel, person?: string): Promise<boolean> {
+  const s = host.pinAdmin.setup;
+  const theirs = s?.person !== undefined && s.forMs > 0 && (person === undefined || s.person === person);
+  return !theirs || pinAdminWrite(host, 'close');
 }
 
 /** The stored hash that belongs to the picked person: a kid's is never read by the adult check, or the other way round. */

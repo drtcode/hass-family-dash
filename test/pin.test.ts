@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, pbkdf2Sync } from 'node:crypto';
 import { pbkdf2, sha256, utf8 } from '../src/pbkdf2.ts';
 import {
-  anyPause, applyReset, changeKidPin, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseAdmin, parseRecord, setKidPin,
-  setPin, setupWindow, STALE_MS, succeeded, verifyPin,
+  anyPause, applyReset, changeKidPin, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseAdmin, parseRecord, parseWindow, setKidPin,
+  setPin, SETUP_MS, setupWindow, STALE_MS, succeeded, verifyPin,
 } from '../src/pin.ts';
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString('hex');
@@ -191,4 +191,13 @@ test('changeKidPin: refuses a wrong proof, a missing PIN and a record after a re
   assert.equal(changeKidPin(r, 'name:ari', old, next), null, 'no PIN for them');
   assert.equal(changeKidPin(clearKidPin(r, 'name:robin'), 'name:robin', old, next), null, 'cleared');
   assert.equal(changeKidPin(applyReset({ reset: { id: 'abcdef123', at: 0 } }, r)!, 'name:robin', old, next), null, 'reset');
+});
+
+test('parseWindow: a kept window keeps its end and person, never more than one window, and junk opens nothing', () => {
+  const now = 1_000_000_000, w = { nonce: 'abcdef1234', until: now + 1000, person: 'name:kai' };
+  assert.deepEqual(parseWindow(w, now), w);
+  assert.deepEqual(parseWindow({ nonce: w.nonce, until: now - 1 }, now), { nonce: w.nonce, until: now - 1 }); // over, and its nonce stays seen
+  assert.equal(parseWindow({ ...w, until: now + 9 * SETUP_MS }, now).until, now + SETUP_MS); // the tablet's clock went back
+  for (const person of ['name:', '', 'light.lamp', 7, null]) assert.deepEqual(parseWindow({ ...w, person }, now), { nonce: w.nonce, until: 0 }, String(person));
+  for (const x of [null, undefined, 'x', 7, {}, { until: now + 1000 }, { nonce: 'x', until: now + 1000 }]) assert.deepEqual(parseWindow(x, now), { until: 0 }, JSON.stringify(x));
 });

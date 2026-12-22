@@ -22,6 +22,7 @@ import { choresAvailable, socketUp } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
 import { coded, pinButtons, pinOff, pinState, pinUnder, settingsPins } from './settings-pins';
+import { closePersonSetup } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
 import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, icon, kidUser, restartHa } from './shared';
 
@@ -107,7 +108,10 @@ export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stor
 export async function resetSettings(host: FamilyDashPanel) {
   const h = host.hass!;
   const sys = host.settingsMode === 'house';
+  // The house reset clears the kid PINs too.
+  const closed = !sys || await closePersonSetup(host);
   host.setMsgAt = '';
+  if (!closed) { host.setMsg = 'Not reset: Home Assistant refused the change.'; return; }
   try {
     await h.callWS({ type: sys ? 'frontend/set_system_data' : 'frontend/set_user_data', key: SETTINGS_KEY, value: null });
     if (sys) host.houseLayer = {}; else host.tabletLayer = {};

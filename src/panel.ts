@@ -39,7 +39,7 @@ import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
 import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser, reloadFresh, takeFilesMsg, watchFiles } from './screens/shared';
 import type { FilesState, StatusAnswer } from './updater';
-import { loadPins, onPinAdmin, padKids, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
+import { loadPins, onPinAdmin, padKids, recallSetup, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
 import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
@@ -170,7 +170,7 @@ export class FamilyDashPanel extends LitElement {
   private slideSent: Record<string, number> = {};
   /** Admin PIN controls (system data) and this tablet's own setup window. */
   @state() pinAdmin: PinAdmin = {};
-  @state() setupWin: SetupWindow = { until: 0 };
+  @state() setupWin: SetupWindow = recallSetup();
   /** Per light, during a slide: the level it started from and whether anything was sent yet. */
   private slideFrom: Record<string, { start: number; sent: boolean }> = {};
   private swallowClick = false;
