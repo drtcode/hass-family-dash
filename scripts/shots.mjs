@@ -246,6 +246,24 @@ const shots = [
       [`${vp}-v36-kid${grade}`, w, h, `${q}&user=kiosk&kid=1`, 'allChores'],
     ];
   })),
+  // v0.37: the side column (each download's state, Marked for delete under Find all missing), the kids' rules in Folders, Hidden
+  // tags closed and open, and People with its PIN states, the choice line and a grown-up not on the list; tablet and phone, day and evening
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    const side = `${q}&arr=1&arrqueue=states&arrdel=1&view=media`;
+    return [
+      [`${vp}-v37-side${grade}`, w, h, side, 'sideTop'],
+      [`${vp}-v37-side-end${grade}`, w, h, side, 'sideEnd'],
+      [`${vp}-v37-folders${grade}`, w, h, `${q}&arr=1&kids=setup`, 'folders'],
+      [`${vp}-v37-folders-kids${grade}`, w, h, `${q}&arr=1&kids=1`, 'folders'],
+      [`${vp}-v37-tags${grade}`, w, h, `${q}&arr=1`, 'setTags'],
+      [`${vp}-v37-tags-open${grade}`, w, h, `${q}&arr=1`, 'tagsOpen'],
+      [`${vp}-v37-people${grade}`, w, h, `${q}&kids=1`, 'settingsPins'],
+      [`${vp}-v37-people-choice${grade}`, w, h, `${q}&kids=1`, 'pinChoice'],
+      [`${vp}-v37-people-end${grade}`, w, h, `${q}&kids=1`, 'pinsEnd'],
+      [`${vp}-v37-people-away${grade}`, w, h, `${q}&addperson=away`, 'settingsPins'],
+    ];
+  })),
 ];
 
 // Open a detail sheet before the shot.
@@ -305,7 +323,15 @@ const sheets = {
     await page.evaluate(() => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: `shot-${Date.now()}`, at: Date.now(), forMs: 600000 } }));
     await page.waitForTimeout(300); await sheets.pin(p);
   },
-  settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .pinwhere').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
+  // Settings → People from its heading, with the choice line open, and its PINs sub-section (I-073)
+  settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .personrow').first().evaluate((el) => el.closest('.setlist').previousElementSibling.scrollIntoView()); },
+  pinChoice: async (p, page) => { await sheets.settingsPins(p, page); await p.locator('dash-modal .pinbtn[aria-expanded]').first().click(); await page.waitForTimeout(300); },
+  pinsEnd: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .pinsaves').evaluate((el) => el.scrollIntoView()); },
+  folders: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal h4.sub', { hasText: /^Folders$/ }).evaluate((el) => el.scrollIntoView()); },
+  tagsOpen: async (p, page) => { await sheets.setTags(p, page); await p.locator('dash-modal .tagmore summary').first().click(); await page.waitForTimeout(300); },
+  // v0.37: the Media side column from its top, and scrolled to its end (on a phone it is under the posters)
+  sideTop: async (p, page) => { await sheets.tv(p, page); await p.locator('.libside').evaluate((el) => { if (getComputedStyle(el).position === 'static') el.scrollIntoView(); }); },
+  sideEnd: async (p, page) => { await sheets.tv(p, page); await p.locator('.libside').evaluate((el) => { el.scrollTop = el.scrollHeight; if (getComputedStyle(el).position === 'static') el.scrollIntoView({ block: 'end' }); }); },
   kidPad: (p) => p.locator('.grown .gbtn').click(), // who's unlocking: grown-ups, then the PIN kids
   installer: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .instline').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
   // The restart notice on Now; a house with more urgent notices has it behind "+N more".
@@ -339,7 +365,7 @@ const sheets = {
     const b = await p.locator('.azstrip button[aria-label="Jump to Q"]').boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(400);
   },
   setQuality: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { sd: 8, hd: 4, uhd: 7 }, radarr: { hd: 1 } } })); await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .qualtab').scrollIntoViewIfNeeded(); },
-  setTags: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { tags: { '1': { name: 'Auto Download', mode: 'always' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: {} } })); await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .tagnames').first().scrollIntoViewIfNeeded(); },
+  setTags: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { tags: { '1': { name: 'Auto Download', mode: 'always' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: {} } })); await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal h4.sub', { hasText: 'Tags on Add' }).evaluate((el) => el.scrollIntoView()); },
   setFolders: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .foldtab:not(.qualtab)').scrollIntoViewIfNeeded(); },
   // With the quality table and named tags: the Quality row, the who chip and the tag chips show.
   tvShowQ: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7, tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: { hd: 1, uhd: 5 } } })); await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(1000); },
