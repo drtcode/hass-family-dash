@@ -264,6 +264,26 @@ const shots = [
       [`${vp}-v37-people-away${grade}`, w, h, `${q}&addperson=away`, 'settingsPins'],
     ];
   })),
+  // v0.38: paused and stuck downloads on posters and sheets, unwatched shows, the holds on Now and in Settings, the amber bar,
+  // long names in the header and All chores' phone taps; tablet and phone, day and evening
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    const dl = `${q}&arr=1&arrqueue=library&view=media`;
+    const wait = `${q}&update=v0.0.1&hafiles=restart`;
+    return [
+      [`${vp}-v38-library${grade}`, w, h, dl, 'tvWatchOn'],
+      [`${vp}-v38-show${grade}`, w, h, dl, 'tvShow'],
+      [`${vp}-v38-movie${grade}`, w, h, dl, 'mvFox'],
+      [`${vp}-v38-unwatched${grade}`, w, h, `${q}&arr=1&arrunwatched=1&view=media`, 'tvWatchOff'],
+      [`${vp}-v38-restart-now${grade}`, w, h, wait, 'restartNow'],
+      [`${vp}-v38-restart-settings${grade}`, w, h, wait, 'settings'],
+      [`${vp}-v38-update-now${grade}`, w, h, `${q}&update=v9.9.9`],
+      [`${vp}-v38-update-settings${grade}`, w, h, `${q}&update=v9.9.9`, 'settings'],
+      [`${vp}-v38-adult-bar${grade}`, w, h, `${q}&user=kiosk`, 'grownupNow'],
+      [`${vp}-v38-long-names${grade}`, w, h, `${q}&people=4&names=long`],
+      [`${vp}-v38-all-chores${grade}`, w, h, `${q}&view=rooms&chores=1`, 'allChores'],
+    ];
+  })),
 ];
 
 // Open a detail sheet before the shot.
@@ -369,6 +389,7 @@ const sheets = {
   setFolders: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal .foldtab:not(.qualtab)').scrollIntoViewIfNeeded(); },
   // With the quality table and named tags: the Quality row, the who chip and the tag chips show.
   tvShowQ: async (p, page) => { await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7, tags: { '1': { name: 'Auto Download', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' } } }, radarr: { hd: 1, uhd: 5 } } })); await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(1000); },
+  mvFox: async (p, page) => { await sheets.mvTab(p, page); await p.locator('button.poster', { hasText: 'Clockwork Fox' }).click(); await page.waitForTimeout(1000); },
   mvShow: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Sea of Lanterns' }).click(); await page.waitForTimeout(1000); },
   // v0.24: Delete on the first show or movie of the list (any title: the mock's are made up); the confirm row; the movie's page.
   delShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster').first().click(); await page.waitForTimeout(1000); },

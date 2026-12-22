@@ -25,9 +25,9 @@ export class HoldButton extends LitElement {
     :host { display: inline-flex; }
     button {
       position: relative; overflow: hidden; flex: 1;
-      min-height: var(--hold-h, 44px); padding: 0 var(--hold-pad, 18px);
+      min-height: var(--hold-h, var(--tap, 44px)); padding: 0 var(--hold-pad, 18px);
       border: 0; border-radius: var(--hold-radius, 12px);
-      background: var(--hold-bg, var(--card)); color: var(--hold-fg, var(--ink));
+      background: var(--hold-bg, var(--well)); color: var(--hold-fg, var(--ink)); /* well: it sits on cards and sheets */
       font: inherit; font-weight: 600; font-size: var(--hold-size, 15px);
       cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none;
       transition: transform .15s ease;

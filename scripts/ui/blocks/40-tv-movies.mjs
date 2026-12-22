@@ -31,7 +31,9 @@ export default async function () {
       let ys;
       check('TV & Movies: 5 posters across at 1097', await until(async () => { ys = await p.locator('button.poster').evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top))); return ys.filter((y) => y === ys[0]).length === 5; }), ys.slice(0, 6).join(','));
       const first = await p.locator('button.poster .pchip').first().textContent();
-      check('TV & Movies: downloading sorts first, then missing', /Downloading/.test(first) && /missing/.test(await p.locator('button.poster .pchip').nth(3).textContent()), first); // three Downloading: two shows and the two-episode pack's
+      check('TV & Movies: downloading sorts first, then missing', /Downloading/.test(first) && /missing/.test(await p.locator('button.poster .pchip').nth(3).textContent()), first); // three in the queue: two Downloading (one the two-episode pack's) and one Waiting
+      const valley = p.locator('button.poster', { hasText: 'The Quiet Valley' }).locator('.pchip');
+      check('TV & Movies: a queued show’s chip says Waiting, as its Downloading row does', (await valley.textContent()).trim() === 'Waiting' && !/\bdl\b/.test(await valley.getAttribute('class')), await valley.textContent());
       const img = p.locator('button.poster img').first();
       check('TV & Movies: posters load lazily with no referrer; no poster → placeholder', await img.getAttribute('referrerpolicy') === 'no-referrer' && await img.getAttribute('loading') === 'lazy'
         && await p.locator('button.poster:not(:has(img)) .pmono').count() > 0);
@@ -53,6 +55,8 @@ export default async function () {
       const last = await page.evaluate(() => window.__ARR__.calls.filter((c) => c[0] === 'family_dash_sonarr_episode_search').at(-1)?.[1]);
       check('TV & Movies: it searches exactly the missing episode ids', JSON.stringify(last?.episode_ids) === JSON.stringify([1024, 1025]), JSON.stringify(last));
       check('TV & Movies: found → "it’s in Downloading"', /Found 1 · it’s in Downloading/.test(await m.locator('button.findshow').textContent()), await m.locator('button.findshow').textContent());
+      const found = m.locator('.mep small').first();
+      check('TV & Movies: the found episode’s line says Downloading, in amber', await until(async () => (await found.textContent()).trim() === 'Downloading' && await found.getAttribute('class') === 'busy'), await found.textContent());
       await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
       await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
       check('TV & Movies: Movies tab with its own chips', await until(async () => await p.locator('button.poster').count() === 8 && await p.locator('button.poster .pchip', { hasText: /^Missing$/ }).count() >= 1));
@@ -90,6 +94,39 @@ export default async function () {
       check('TV & Movies (queue states): a row that isn’t moving has a muted bar, a moving one the lamp', rows.every((r) => r.muted === ['Paused', 'Stuck', 'Failed', 'Offline', 'Waiting'].includes(r.says)), JSON.stringify(rows));
       check('TV & Movies (queue states): the long count stays inside the card', await p.locator('.dlq').evaluate((c) => c.scrollWidth <= c.clientWidth + 1));
       await page.close();
+    }
+    { // &arrqueue=library (v0.38): posters and a movie's line say what the Downloading card says
+      for (const [form, vp] of [['1097', { width: 1097, height: 617 }], ['phone', { width: 390, height: 844 }]]) {
+        const { page } = await media('?sun=up&arr=1&arrqueue=library', vp);
+        const p = panel(page);
+        const tab = async (t) => { await p.locator('.mediah [role=tab]', { hasText: t }).click(); await settled(page); await until(async () => await p.locator('button.poster').count() > 0); };
+        const posters = () => p.locator('button.poster').evaluateAll((bs) => bs.map((b) => {
+          const c = b.querySelector('.pchip');
+          return { title: b.querySelector('b').textContent, chip: c.textContent.trim(), bg: getComputedStyle(c).backgroundColor, fits: c.getBoundingClientRect().right <= b.getBoundingClientRect().right + 0.5 };
+        }));
+        const want = (list, chips) => Object.entries(chips).every(([t, c]) => list.find((x) => x.title === t)?.chip === c);
+        await tab('TV');
+        const tv = await posters();
+        check(`TV & Movies (queue, ${form}): each show’s chip says what its downloads do`, want(tv, { 'Backyard Rangers': 'Paused', 'Harbor Lights': 'Paused', 'Planet Patrol': 'Can’t add', 'Rooftop Garden': 'Downloading', 'The Quiet Valley': 'Waiting' }), JSON.stringify(tv.slice(0, 6).map((x) => [x.title, x.chip])));
+        const amber = tv.find((x) => x.chip === 'Downloading')?.bg;
+        check(`TV & Movies (queue, ${form}): a chip that isn’t moving isn’t amber`, !!amber && tv.filter((x) => ['Paused', 'Can’t add', 'Waiting'].includes(x.chip)).every((x) => x.bg !== amber), JSON.stringify(tv.slice(0, 6).map((x) => [x.chip, x.bg])));
+        check(`TV & Movies (queue, ${form}): every chip stays inside its poster`, tv.every((x) => x.fits), JSON.stringify(tv.filter((x) => !x.fits).map((x) => x.title)));
+        let count = '';
+        check(`TV & Movies (queue, ${form}): the card counts the can’t add ones last`, await until(async () => { count = (await p.locator('.dlq .hd .num').textContent()).trim(); return count === '2 active · 3 paused · 1 waiting · 1 stuck · 2 can’t add'; }), count);
+        const row = p.locator('.dlq .qrow', { hasText: 'Planet Patrol' });
+        check(`TV & Movies (queue, ${form}): the blocked row says Can’t add, with a full muted bar`, (await row.locator('.qbar small').textContent()).trim() === 'Can’t add'
+          && await row.locator('.prog i').evaluate((i) => i.classList.contains('done') && i.style.width === '100%'));
+        await tab('Movies');
+        const mv = await posters();
+        check(`TV & Movies (queue, ${form}): each movie’s chip too`, want(mv, { 'Clockwork Fox': 'Paused', 'Sea of Lanterns': 'Can’t add' }) && mv.every((x) => x.fits), JSON.stringify(mv.slice(0, 3).map((x) => [x.title, x.chip])));
+        for (const [title, word] of [['Clockwork Fox', 'Paused'], ['Sea of Lanterns', 'Can’t add']]) {
+          await p.locator('button.poster', { hasText: title }).click(); await sheetLoaded(page);
+          const line = (await p.locator('dash-modal .mstatus').textContent()).trim();
+          check(`TV & Movies (queue, ${form}): ${title}’s sheet says ${word}`, line === word, line);
+          await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
+        }
+        await page.close();
+      }
     }
     { // Settings → Movies & TV (admins): addresses, Test, no key field
       const settings = async (qs) => { const o = await open(qs); await panel(o.page).locator('button.gear').click(); await settled(o.page); return o; };
@@ -176,7 +213,7 @@ export default async function () {
       check('Watching (TV): on lists every watched show, the one with a "Not watching" chip too, and no unwatched one', t.length === 10 && t.includes('Kitchen Heroes') && !t.includes('Tiny Inventors') && !t.includes('Paper Boats') && await chipOfTitle('Kitchen Heroes') === 'Not watching', t.join('|'));
       await watching.click(); await settled(page);
       t = await titles();
-      check('Watching (TV): off lists only the shows the app does not watch, with their chips', t.length === 2 && t.includes('Tiny Inventors') && t.includes('Paper Boats') && await watching.getAttribute('aria-pressed') === 'false' && await chipOfTitle('Tiny Inventors') === 'Not watching', t.join('|'));
+      check('Watching (TV): off lists only the shows the app does not watch, with their chips', t.length === 2 && t.includes('Tiny Inventors') && t.includes('Paper Boats') && await watching.getAttribute('aria-pressed') === 'false' && await until(async () => await chipOfTitle('Tiny Inventors') === '6 missing'), t.join('|'));
       await tab('Movies');
       t = await titles();
       check('Watching (Movies): has its own switch (v0.30), still on while TV’s is off, and lists the watched movies', await watching.getAttribute('aria-pressed') === 'true' && t.length === 7 && !t.includes('Sea of Lanterns') && !t.includes('Quiet Harvest'), t.join('|'));

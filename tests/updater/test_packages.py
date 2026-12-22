@@ -91,19 +91,38 @@ async def test_the_marker_sensor_changes_only_at_a_start(hass: HomeAssistant, co
     assert hass.states.get(SENSOR).state == other
 
 
+SIGNED = ["dash.js", "dash.js.sig", "ha-files.json", "ha-files.json.sig"]
+
+
+def release(tag: str, names: list[str] = SIGNED, **more: bool) -> dict:
+    """One release as GitHub's list answers it, with the fields the sensor reads."""
+    return {"tag_name": tag, "draft": False, "prerelease": False, "assets": [{"name": n} for n in names], **more}
+
+
+def offered(hass: HomeAssistant, value_json: object) -> str:
+    """What the sensor says for GitHub's answer."""
+    text = parse_yaml(updater_text())["sensor"][0]["value_template"]
+    return template.Template(text, hass).async_render({"value_json": value_json})
+
+
 @pytest.mark.parametrize(
-    ("names", "offered"),
+    ("releases", "expected"),
     [
-        (["dash.js"], "unsigned"),
-        (["dash.js", "dash.js.sig"], "unsigned"),
-        (["dash.js", "ha-files.json.sig"], "unsigned"),
-        (["dash.js", "dash.js.sig", "ha-files.json", "ha-files.json.sig"], "v9.9.9"),
+        # A newer release that waits for its signature doesn't hide the signed one before it.
+        ([release("v9.10.0", ["dash.js"]), release("v9.9.9")], "v9.9.9"),
+        ([release("v9.10.0", ["dash.js", "dash.js.sig"]), release("v9.9.9")], "v9.9.9"),
+        ([release("v9.10.0", ["dash.js", "ha-files.json.sig"]), release("v9.9.9")], "v9.9.9"),
+        # Versions compare as numbers, whatever order GitHub lists them in.
+        ([release("v0.9.0"), release("v0.10.0"), release("v0.2.11")], "v0.10.0"),
+        ([release("v0.10.0"), release("v0.9.0")], "v0.10.0"),
+        ([release("v2.0.0", draft=True), release("v1.0.1", prerelease=True), release("v1.0.0-rc1"), release("v1.0.0\nx"), release("v0.9.0")], "v0.9.0"),
+        ([release("v1.0.0", ["dash.js"]), release("v0.9.0", ["dash.js"])], "unsigned"),
+        ([], "unsigned"),
+        ({"message": "API rate limit exceeded", "documentation_url": "https://docs.example/limits"}, "unsigned"),
     ],
 )
-async def test_a_release_is_offered_once_both_files_are_signed(hass: HomeAssistant, names: list[str], offered: str) -> None:
-    text = parse_yaml(updater_text())["sensor"][0]["value_template"]
-    value_json = {"tag_name": "v9.9.9", "assets": [{"name": n} for n in names]}
-    assert template.Template(text, hass).async_render({"value_json": value_json}) == offered
+async def test_the_highest_signed_release_is_offered(hass: HomeAssistant, releases: object, expected: str) -> None:
+    assert offered(hass, releases) == expected
 
 
 @pytest.mark.parametrize("loaded", [None, "0123456789ab", "unavailable"])

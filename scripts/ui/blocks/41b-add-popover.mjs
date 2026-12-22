@@ -122,9 +122,9 @@ export default async function () {
       await advance(page, 500); // longer than the mock's 250 ms service delay, so a lookup that should not happen has been sent
       check(`Add popover (${form}): a tap on Search only closes it (no lookup)`, await until(async () => await open1(page) === 0) && (await sent(page, 'family_dash_sonarr_lookup')).length === l0);
       await openOn('Garden');
-      const tap = await page.evaluate(() => parseFloat(getComputedStyle(window.dash.el).getPropertyValue('--tap')));
+      const tap = await page.evaluate(() => parseFloat(getComputedStyle(window.dash.el.shadowRoot.querySelector('.shell')).getPropertyValue('--tap')));
       let hs;
-      check(`Add popover (${form}): every button is at least --tap (${tap}) tall`, await until(async () => { hs = await p.locator('#addpop button').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height)); return hs.length > 3 && hs.every((h) => h >= tap - 0.5) && (form === 'tablet' ? tap === 56 : tap >= 44); }), hs.join(','));
+      check(`Add popover (${form}): every button is at least --tap (${tap}) tall`, await until(async () => { hs = await p.locator('#addpop button').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height)); return hs.length > 3 && hs.every((h) => h >= tap - 0.5) && tap === (form === 'tablet' ? 56 : 48); }), hs.join(','));
       if (form === 'phone') {
         const r = await p.locator('#addpop').boundingBox();
         check('Add popover (phone): a bottom sheet the width of the screen', Math.abs(r.y + r.height - vp.height) < 1 && Math.abs(r.width - vp.width) < 1, JSON.stringify(r));

@@ -44,7 +44,7 @@ export default async function () {
     await page.close();
   }
   // "+N more" is a full tap target, and the card still holds it, with the chores card too.
-  for (const [vp, want] of [[{ width: 1097, height: 617 }, 56], [{ width: 1280, height: 800 }, 56], [{ width: 390, height: 844 }, 44]]) {
+  for (const [vp, want] of [[{ width: 1097, height: 617 }, 56], [{ width: 1280, height: 800 }, 56], [{ width: 390, height: 844 }, 48]]) {
     for (const chores of ['', '&chores=1']) {
       const { page } = await open(`?sun=up&view=rooms&busy=1${chores}`, vp);
       const p = panel(page);

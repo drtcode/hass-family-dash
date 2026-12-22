@@ -135,6 +135,20 @@ export default async function () {
     check('PIN: adult mode ends when idle', await page.evaluate(() => window.dash.el.adultBy === null) && await plus.isDisabled());
     await page.close();
   }
+  // I-085: PINs and Lock in the amber bar have a 56 px tap area, without a taller bar (D18)
+  for (const vp of [{ width: 1097, height: 617 }, { width: 390, height: 844 }]) {
+    const { page } = await pinPage('?sun=up&user=kiosk&sidebar=hidden', vp);
+    const p = p0(page);
+    await grownUp(page);
+    const taps = await p.locator('.adultbar .abtn').evaluateAll((bs) => bs.map((b) => { const s = getComputedStyle(b, '::after'); return b.offsetHeight - parseFloat(s.top) - parseFloat(s.bottom); }));
+    check(`PIN (${vp.width}): PINs and Lock have a 56 px tap area`, taps.length === 2 && taps.every((t) => t === 56), taps.join(' '));
+    if (vp.width > 760) check(`PIN (${vp.width}): Now doesn't scroll`, await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+    const bar = await p.locator('.adultbar').boundingBox(), lock = await p.locator('.adultbar .abtn.lock').boundingBox();
+    await page.mouse.click(lock.x + lock.width / 2, bar.y + bar.height + 5);
+    await settled(page);
+    check(`PIN (${vp.width}): a tap 5 px below the bar, under Lock, locks`, !(await p.locator('.adultbar').count()), JSON.stringify({ bar, lock }));
+    await page.close();
+  }
   {
     const { page } = await pinPage('?sun=up&view=climate');
     check('PIN: an adult user sees no pad', !(await p0(page).locator('.grown').count()) && await p0(page).getByRole('button', { name: /^Raise / }).first().isEnabled());

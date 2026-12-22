@@ -11,7 +11,7 @@ import { mediaKind, media, type MediaKind, type MediaVM } from '../model';
 import { openSettings } from './settings';
 import {
   isDown, namedTags, appOf, arrCanAdd, qualityOf, tiersFor, ARR, arrCall, arrMessage, arrSetup, arrTabs, chipOf, queueVMs, queueSummary, queueActive,
-  records, seasonsVM, sortShows, airMeta, arrCanWatch, chunks, itemTags, movieMeta, ownerOf, arrCanDelete, AZ, bucket,
+  records, seasonsVM, sortShows, airMeta, queueStates, queueWord, arrCanWatch, chunks, itemTags, movieMeta, ownerOf, arrCanDelete, AZ, bucket,
   filterShows, letters, addOff, arrCanReplace, sameDownload, hiddenMatches, downloadsOf, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
 } from '../arr';
 import {
@@ -134,7 +134,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
 
 /**
  * One download's row, with Replace at its right: on the Downloading card, and on the sheet of the title it belongs to (v0.32). The
- * button is absent when the package lacks that app's call and on a download that is done (being added). Grown-up: a tap swaps the row
+ * button is absent when the package lacks that app's call and on a download that is done (being added, or one that can't be added). Grown-up: a tap swaps the row
  * for a confirm row (Cancel, Hold to replace). Kid-safe: a lock, the PIN, then the same confirm row, shown only in adult mode, as
  * Delete's. Each row follows its own app's health (HA4). The confirm, busy and error rows draw only where they were opened.
  * `first` is the row's first line: the title on the card, the episode on a sheet (`reopen` brings the sheet back after a PIN).
@@ -296,7 +296,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
   const movie = tv ? undefined : host.arr.movies?.find((x) => x.id === vm.id);
   const item = series ?? movie;
   const sv = tv && st?.eps ? seasonsVM(st.eps, host.now, tz, series?.seasons) : null;
-  const dlEps = new Set((host.arr.sQueue ?? []).filter((q) => q.seriesId === vm.id).map((q) => q.episodeId));
+  const dlEps = queueStates((host.arr.sQueue ?? []).filter((q) => q.seriesId === vm.id), 'episodeId');
   const n = tv ? sv?.missingIds.length ?? vm.missing : vm.missing;
   const state = st?.state ?? 'idle';
   const btn = state === 'searching' ? { cls: 'searching', ic: mdiClockOutline, label: 'Searching… you can close this' }
@@ -355,8 +355,10 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
     : html`<button class="delshow" ?disabled=${delOff || repBusy}
           @click=${(e: Event) => gate(host, true, (pinned) => { reopen(pinned); setDel('confirm', '.delcancel'); }, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}Delete</button>`;
   const pills = (m: { id: number; ep: string; name: string; aired: string }) => {
-    const s = dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : state === 'still' ? 'Still looking' : `Missing · aired ${m.aired}`;
-    return html`<div class="mep"><b class="num">${m.ep}</b><span>${m.name}</span><small class=${s === `Missing · aired ${m.aired}` ? '' : 'busy'}>${s}</small></div>`;
+    const q = dlEps.get(m.id);
+    const s = q ? queueWord(q) : state === 'searching' ? 'Searching…' : state === 'still' ? 'Still looking' : `Missing · aired ${m.aired}`;
+    const amber = q ? queueActive(q) : state === 'searching' || state === 'still'; // amber: something is happening
+    return html`<div class="mep"><b class="num">${m.ep}</b><span>${m.name}</span><small class=${amber ? 'busy' : ''}>${s}</small></div>`;
   };
   return html`<div class="showsheet">
       <div class="showhead">
@@ -389,7 +391,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
         </div>`)}`}
       </div>`
     : html`<div class="seasons">${downloading}${watchNote}<div class="season"><div class="srow"><b>This movie</b>
-          <span class="muted mstatus">${vm.downloading ? 'Downloading' : movie?.hasFile ? 'Here' : vm.soon ? 'Not out yet' : vm.missing ? 'Missing' : movie?.monitored ? 'Watching for it' : 'Not watching'}</span>
+          <span class="muted mstatus">${vm.queue ? queueWord(vm.queue) : movie?.hasFile ? 'Here' : vm.soon ? 'Not out yet' : vm.missing ? 'Missing' : movie?.monitored ? 'Watching for it' : 'Not watching'}</span>
           ${canWatch && movie ? watchBtn(host, 'This movie', !!movie.monitored, !!busy, (e) => gate(host, host.kidSafe, (pinned) => {
           reopen(pinned);
           arrSetMovie(host, vm, !movie.monitored);

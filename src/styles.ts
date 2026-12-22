@@ -178,9 +178,12 @@ const responsive = css`
     .azstrip { height: calc(100dvh - 24px - 76px - env(safe-area-inset-bottom)); }
     .libfind { flex-basis: 100%; } /* Find on its own row; the sort pair, Watching and Missing only follow in that order and wrap */
     .posters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    /* A poster is about 110 px wide here, and "Downloading" filled it to the edge: less room around the chip keeps it inside. */
+    .pchip { left: 6px; top: 6px; gap: 4px; padding: 0 5px; }
     .libside { position: static; margin: 0; padding: 0; max-height: none; overflow: visible; }
     .srow b { width: 80px; } .srow > span:last-child { width: auto; }
-    :host { --tap: 48px; }
+    /* On .shell, not :host: a container rule doesn't reach the host. Every screen, sheet and popover is inside it (D18). */
+    .shell { --tap: 48px; }
     .delbtns { flex-direction: column; }
     .shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     nav.rail {
@@ -192,7 +195,7 @@ const responsive = css`
     nav.rail button[aria-current='page'] { background: none; box-shadow: none; }
     main { padding: 20px 16px; gap: 14px; }
     header.top { gap: 12px; min-height: 0; }
-    .menu { display: grid; place-items: center; width: 44px; height: 44px; margin: -6px 0 0 -10px; color: var(--muted); }
+    .menu { display: grid; place-items: center; width: var(--tap); height: var(--tap); margin: -8px 0 0 -12px; color: var(--muted); }
     .clock { font-size: 52px; }
     .clock small { font-size: 16px; }
     .greet h1 { font-size: 20px; }
@@ -208,7 +211,11 @@ const responsive = css`
     .wx svg.i { width: 32px; height: 32px; }
     .wx .t { font-size: 28px; }
     .people { gap: 4px; }
-    .person { width: 58px; }
+    /* A column is as wide as its name, 58 px to 76 px, then "…"; the 76 px sits on .person too, because the browser ignores the
+       100% below while it sizes the column. So two names never touch (I-086). */
+    .person { width: auto; max-width: 76px; }
+    .person .av { margin-inline: 11px; }
+    .person span, .person small { max-width: min(76px, 100%); }
     .av { width: 36px; height: 36px; font-size: 15px; }
     .strip { flex-direction: column; gap: 8px; }
     .chip { flex-wrap: wrap; row-gap: 0; padding: 8px 8px 8px 16px; }
@@ -235,7 +242,6 @@ const responsive = css`
     .mgrid, .mrest { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .mgrid { grid-template-columns: minmax(0, 1fr); }
     .mctl { gap: 4px; }
-    .mctl button { width: 44px; height: 44px; }
     .mctl button[aria-label="Previous"] { display: none; }
     .mctl .vol svg.i { display: none; }
     .mcard { grid-template-columns: 72px minmax(0, 1fr); }
@@ -271,8 +277,12 @@ const responsive = css`
     .monthwrap { grid-template-columns: minmax(0, 1fr); }
     .page-h { flex-wrap: wrap; }
     .calbar { flex-direction: column; align-items: stretch; }
-    .cchip { min-height: 40px; padding: 0 12px; font-size: 14px; }
-    .rmore { min-height: 44px; } /* the --tap above is set on :host, which a container rule does not reach */
+    .cchip { min-height: var(--tap); padding: 0 12px; font-size: 14px; }
+    /* Taps that are smaller on the tablet's own rules (D18) */
+    .seg button, .libsort button, .arrstale .sbtn, .arrdefq, .arrdefp, .tagchip, .gbtn, .room > .rhead { min-height: var(--tap); }
+    /* "Today" keeps its height in the card; a finger reaches 8 px above and below it */
+    .hdlink { position: relative; }
+    .hdlink::after { content: ''; position: absolute; inset: -8px 0; }
   }
   @container (max-width: 360px) {
     nav.rail button { font-size: 0; gap: 0; }

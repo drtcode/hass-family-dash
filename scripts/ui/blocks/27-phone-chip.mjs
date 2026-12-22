@@ -15,8 +15,10 @@ export default async function () {
     await page.close();
   }
   // Phone header (I-064): the weather line never runs into a name; when they don't fit one row, the names go below.
+  // I-086: two names never touch either: a column is 58 to 76 px, and a long name ends in "…".
   for (const width of [390, 360]) {
-    for (const [name, qs] of [['2 people', '?sun=up&people=2'], ['3 people', '?sun=up&people=3'], ['4 people', '?sun=up&people=4'], ['6 people', '?sun=up&people=6'], ['kid signed in', '?sun=up&user=kiosk&kids=1&kid=1']]) {
+    for (const [name, qs] of [['2 people', '?sun=up&people=2'], ['3 people', '?sun=up&people=3'], ['4 people', '?sun=up&people=4'], ['6 people', '?sun=up&people=6'], ['kid signed in', '?sun=up&user=kiosk&kids=1&kid=1'],
+      ...[2, 3, 4, 6].map((n) => [`${n} long names`, `?sun=up&people=${n}&names=long`])]) {
       const { page } = await open(qs, { width, height: 844 }, { fixtures: 'sample' });
       // The text itself (a Range): the line's box is squeezed on a narrow row, only its text runs over.
       const r = await panel(page).locator('header.top').evaluate((h) => {
@@ -24,8 +26,18 @@ export default async function () {
         const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
         const lines = [...h.querySelectorAll('.wx .t, .wx .d')].map(box);
         const persons = [...h.querySelectorAll('.person')].map((e) => e.getBoundingClientRect());
-        return { lines: lines.length, persons: persons.length, hits: persons.filter((p) => lines.some((l) => hit(l, p))).length };
+        // The names as they show: each line's text, cut at its box (overflow is hidden); the closest two on one row, and the columns.
+        const names = [...h.querySelectorAll('.person')].flatMap((p, i) => [...p.querySelectorAll('span, small')].map((e) => {
+          const t = box(e), b = e.getBoundingClientRect();
+          return { i, left: Math.max(t.left, b.left), right: Math.min(t.right, b.right), top: t.top, bottom: t.bottom };
+        }));
+        let gap = 1e3;
+        for (const a of names) for (const b of names) if (a.i !== b.i && a.left <= b.left && a.top < b.bottom - 1 && b.top < a.bottom - 1) gap = Math.min(gap, b.left - a.right);
+        return { lines: lines.length, persons: persons.length, hits: persons.filter((p) => lines.some((l) => hit(l, p))).length, gap: Math.round(gap), widths: persons.map((p) => Math.round(p.width)) };
       });
+      check(`Header at ${width}, ${name}: no two names are closer than 3 px`, r.gap >= 3, JSON.stringify(r));
+      check(`Header at ${width}, ${name}: no column is wider than 76 px`, r.widths.every((w) => w <= 76), r.widths.join(' '));
+      if (/^[234] people$/.test(name)) check(`Header at ${width}, ${name}: short names keep 58 px columns`, r.widths.every((w) => w === 58), r.widths.join(' '));
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       check(`Header at ${width}, ${name}: the weather line and no name overlap`, r.lines === 2 && r.persons >= 2 && r.hits === 0, JSON.stringify(r));
       check(`Header at ${width}, ${name}: the page doesn't scroll sideways`, wide <= 1, String(wide));

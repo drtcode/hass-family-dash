@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.38.0
+- **Posters say what a download is doing:** a poster, an episode and a movie's page say **Paused**, **Stuck**, **Failed**, **Offline** or **Waiting**, the same word as the Downloading card.
+- **A download that can't be added says so:** **Can’t add**, where it said **Adding…**. A grown-up looks in Sonarr or Radarr.
+- **Changed:** the poster of a show Sonarr isn't watching says how many aired episodes are missing, such as **6 missing**, where it said **Not watching**.
+- **Fixed:** a release that waits for its signature no longer hides the signed one before it.
+- **Changed:** on a phone, buttons are 48 px high. Some are a little taller and some a little shorter than before.
+- **Changed:** on the wall tablet, **PINs** and **Lock** in the amber bar are easier to hit, and **Hold to reset** is taller.
+- **Hold to restart**, **Hold to update** and **Hold to reset** now look like buttons. **Hold to update** is no longer cut off on the wall tablet.
+- **Fixed:** two long names no longer touch in the phone header.
+- **Hold to restart after this update** (the update check changed).
+- **No need to run `--arr` again.**
+
 ## v0.37.0
 - **Downloads say what they're doing:** a download that isn't moving says **Paused**, **Stuck**, **Failed**, **Offline** or **Waiting**, and the card counts each. It no longer calls them all "Waiting".
 - **Changed:** **N marked for delete** sits below **Find all missing**.
