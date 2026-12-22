@@ -32,6 +32,7 @@
     "vite": "6.4.6"
   },
   "overrides": {
-    "css-what": "8.1.0"
+    "css-what": "8.1.0",
+    "html-minifier-next": "9.1.4"
   }
 }
