@@ -480,6 +480,61 @@ export default async function () {
     await page.close();
   }
 
+  /** Taps a whole PIN without waiting for the pad to finish with it: for a save that the check holds back. */
+  const tapPin = async (page, pin) => { for (const d of pin) await panel(page).locator(`dash-modal .key[aria-label="${d}"]`).click(); };
+  /** Holds back the answer to the next PIN write, and to the next PIN read after that one, until the check frees each. */
+  const holdPins = (page) => page.evaluate(() => {
+    const h = window.dash.el.hass, real = h.callWS, held = (window.__held__ = {});
+    h.callWS = (m) => {
+      const out = real(m), what = m.type === 'frontend/set_user_data' ? 'write' : m.type === 'frontend/get_user_data' && held.write ? 'read' : '';
+      if (!what || held[what]) return out;
+      return new Promise((free) => { held[what] = () => free(out); });
+    };
+  });
+  const isHeld = (page, what) => until(() => page.evaluate((w) => !!window.__held__[w], what));
+  const free = async (page, what) => { await page.evaluate((w) => window.__held__[w](), what); await settled(page); };
+  const reset = (page, id) => page.evaluate((i) => window.dash.sysSet('family-dash-pin-admin', { reset: { id: i, at: Date.now() } }), id);
+  const said = async (page) => (await panel(page).locator('dash-modal .pinhint, dash-modal .msg').first().textContent()).trim();
+
+  for (const vp of sizes) {
+    const at = vp.width;
+    // The read before the save fails, after another screen changed the PIN: nothing is written over it
+    const { page } = await kiosk('&adultms=600000&sidebar=hidden', vp);
+    await toNew(page);
+    await page.evaluate(async (other) => {
+      const { hashPin } = await import('/src/pin.ts');
+      const data = JSON.parse(sessionStorage.getItem('mock-user-data'));
+      data['family-dash-pins'].kidPins['name:kai'] = hashPin(other);
+      sessionStorage.setItem('mock-user-data', JSON.stringify(data));
+      const h = window.dash.el.hass, real = h.callWS;
+      h.callWS = (m) => (m.type === 'frontend/get_user_data' ? Promise.reject(new Error('offline')) : real(m));
+    }, OTHER_PIN);
+    await typePad(page, NEW_PIN);
+    await typePad(page, NEW_PIN);
+    check(`Change PIN (${at}): a failed read before the save says so and saves nothing`, (await said(page)) === 'Couldn’t save the PIN. Try again.' && await opens(page, OTHER_PIN), await said(page));
+    await page.close();
+
+    // An admin reset while the save is running, in either order of the answers: the pad never ends on "Your PIN is changed."
+    for (const first of ['read', 'write']) {
+      const { page } = await kiosk('&adultms=600000&sidebar=hidden', vp);
+      await toNew(page);
+      await typePad(page, NEW_PIN);
+      await holdPins(page);
+      await tapPin(page, NEW_PIN);
+      await isHeld(page, 'write');
+      await reset(page, 'reset-mid-1');
+      await isHeld(page, 'read');
+      await free(page, first);
+      if (first === 'read') await until(async () => (await kidRecord(page)).pin === ''); // the reset is carried out before the save returns
+      await free(page, first === 'read' ? 'write' : 'read');
+      await until(async () => (await kidRecord(page)).pin === '');
+      await settled(page);
+      check(`Change PIN (${at}): a reset during the save, ${first === 'read' ? 'carried out before' : 'carried out after'} the save returns, ends on "No PINs yet."`,
+        /^No PINs yet\./.test(await said(page)) && (await kidRecord(page)).pin === '', await said(page));
+      await page.close();
+    }
+  }
+
   // A long name on the phone: the bar shows the name alone, uncut, with both buttons on screen
   for (const width of [390, 360]) {
     const { page } = await open('?sun=up&user=kiosk&kids=login&kid=1', { width, height: 844 }, { fixtures: 'sample' });

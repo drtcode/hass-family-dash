@@ -16,14 +16,16 @@ import { icon, kidUser, type Pad } from './shared';
 
 // ---------- PINs (frontend user data of the signed-in user) ----------
 
-export async function loadPins(host: FamilyDashPanel) {
-  if (!kidUser(host.hass)) return;
+/** Reads the record into `host.pins`. False when it wasn't read, so `host.pins` may be out of date. */
+export async function loadPins(host: FamilyDashPanel): Promise<boolean> {
+  if (!kidUser(host.hass)) return false;
   const seq = host.pinSeq;
   try {
     const r = await host.hass!.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: PIN_KEY });
     if (seq === host.pinSeq) host.pins = parseRecord(r?.value); // a save since then wins
     host.pinsErr = false;
-  } catch { host.pins = host.pins ?? null; host.pinsErr = !host.pins; } // older HA: no PINs, the hold still works
+    return true;
+  } catch { host.pins = host.pins ?? null; host.pinsErr = !host.pins; return false; } // older HA: no PINs, the hold still works
 }
 
 export async function savePins(host: FamilyDashPanel, r: PinRecord): Promise<boolean> {
@@ -43,7 +45,8 @@ export async function onPinAdmin(host: FamilyDashPanel, a: PinAdmin) {
     const next = host.pins && applyReset(a, host.pins);
     if (!next) return;
     await host.savePins(next);
-    if (host.pad?.step !== 'enter') recheckSetup(host); // a kid changing their PIN must not put one back after a reset
+    if (host.pad?.step === 'info' && host.pad.own !== undefined) endOwn(host); // "Your PIN is changed." is no longer true
+    else if (host.pad?.step !== 'enter') recheckSetup(host); // a kid changing their PIN must not put one back after a reset
     else if (host.pad.own !== undefined) endOwn(host);
     else host.pad = { ...host.pad, step: 'nopin', digits: '' };
   }
@@ -162,17 +165,24 @@ function endOwn(host: FamilyDashPanel) {
 /** The new PIN over the old one, on a fresh read. After each wait it stops if the pad is gone or has moved on. */
 async function saveOwn(host: FamilyDashPanel, p: Pad, digits: string) {
   const busy = { ...p, busy: true };
+  const retry: Pad = { ...p, step: 'new', digits: '', first: '', busy: false, msg: 'Couldn’t save the PIN. Try again.' };
   host.pad = busy;
-  await loadPins(host);
+  const read = await loadPins(host);
   if (host.pad !== busy) return;
   const old = host.pins ?? emptyRecord();
-  const next = host.kidActive && host.kidBy === p.person ? changeKidPin(old, p.person, p.own!, hashPin(digits)) : null;
+  const here = host.kidActive && host.kidBy === p.person;
+  // The save writes the whole record: without a fresh read it could undo a change or a reset from another screen.
+  if (here && !read) { host.pad = retry; return; }
+  const hash = hashPin(digits);
+  const next = here ? changeKidPin(old, p.person, p.own!, hash) : null;
   if (!next) { endOwn(host); return; }
   const ok = await host.savePins(next);
   if (!ok && host.pins === next) host.pins = old; // savePins sets it first: the old PIN still works
   if (host.pad !== busy) return;
-  host.pad = ok ? { ...p, own: undefined, step: 'info', digits: '', first: '', busy: false, msg: 'Your PIN is changed.' }
-    : { ...p, step: 'new', digits: '', first: '', busy: false, msg: 'Couldn’t save the PIN. Try again.' };
+  if (!ok) { host.pad = retry; return; }
+  if (host.pins?.kidPins?.[p.person] !== hash) { endOwn(host); return; } // an admin reset the PINs while it was saving
+  // `own` stays, as the new hash: a reset that is carried out after this still ends the pad (onPinAdmin).
+  host.pad = { ...p, own: hash, step: 'info', digits: '', first: '', busy: false, msg: 'Your PIN is changed.' };
 }
 
 export function padKey(host: FamilyDashPanel, k: string) {

@@ -93,7 +93,8 @@ Also built in:
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
   **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
   **Hiding a person** removes them everywhere: Now, Add, PINs and the PIN pad. They can’t unlock the tablet until you show
-  them again, and Settings → People marks them **Hidden**. Their PIN, limit and folders are kept. Only the house settings
+  them again, and Settings → People marks them **Hidden**. Their PIN, limit and folders are kept. To end someone’s access
+  for good, clear their PIN first (on the tablet: **PINs**), then hide them. Only the house settings
   (or the YAML) hide a person: a tablet’s own hide list can’t hide or show anyone. A person listed by name only can’t be
   hidden. **Hiding the front door lock** that `frontDoor` names (or its room) removes the Security card and the unlocked, open
   and jammed alerts, on Now and on the night clock. Hiding only the door or jam sensor keeps the card and its alerts. With no
