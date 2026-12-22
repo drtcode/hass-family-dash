@@ -488,7 +488,17 @@ export default async function () {
     const heads = (await m.locator('thead th').allTextContents()).map((t) => t.trim());
     check('People: Manage chores has a Who column after Category', heads.indexOf('Who') === heads.indexOf('Category') + 1, JSON.stringify(heads));
     const cell = m.locator('select[aria-label="Who does Gutters"]');
+    /** Every Edit, Save and Cancel inside the table's box, so nobody has to scroll sideways for them. */
+    const inView = () => m.locator('.ch-scroll').first().evaluate((el) => {
+      const right = el.getBoundingClientRect().right;
+      const cut = [...el.querySelectorAll('.ch-end button')].filter((b) => b.getBoundingClientRect().right > right + 0.5).length;
+      return { cut, scroll: el.scrollWidth - el.clientWidth };
+    });
+    const clean = await inView();
+    check('People (1097): with the Who column, Edit is in view', clean.cut === 0 && clean.scroll <= 0, JSON.stringify(clean));
     await cell.selectOption({ label: 'Sam' }); await settled(page);
+    const changed = await inView();
+    check('People (1097): after a change, Edit, Save and Cancel are in view', changed.cut === 0 && changed.scroll <= 0 && (await m.getByRole('button', { name: 'Save Gutters' }).count()) === 1, JSON.stringify(changed));
     await press(page, m.getByRole('button', { name: 'Save Gutters' }));
     await until(async () => (await sent(p, 'house_chores/chore/save')).length === 2);
     check('People: the Who cell is saved in place', (await sent(p, 'house_chores/chore/save'))[1].person === SAM && (await cell.inputValue()) === SAM);

@@ -556,7 +556,7 @@ export function sheetWhoDid(host: FamilyDashPanel, occ: string): TemplateResult 
   return html`<div class="ch-whodid">${staleBanner(host)}
       <p><b>${vm.chore.name}</b></p>
       <div class="ch-wholist">${askPeople(listed(host), vm.chore.person, me(host)).map((p) => html`<button class="ch-btn ch-n48" ?disabled=${off(host)} @click=${() => pick(p.key)}>
-        <span class="ch-av" style="background:${p.color}" aria-hidden="true">${p.initial}</span>${p.name}</button>`)}
+        <span class="av" style="background:${p.color}" aria-hidden="true">${p.initial}</span>${p.name}</button>`)}
         <button class="ch-btn ch-n48" ?disabled=${off(host)} @click=${() => pick(null)}>Someone else</button></div></div>`;
 }
 

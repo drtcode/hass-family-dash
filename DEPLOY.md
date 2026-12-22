@@ -294,8 +294,8 @@ that list current).
 **Sensors.** The integration adds **Overdue** and **Due today** counts (`sensor.house_chores_overdue`,
 `sensor.house_chores_due_today`) for automations and cards, and the services `house_chores.complete`, `skip`, `snooze`,
 `restart_schedule` and `add_chore` for automations and voice (Developer tools → Actions lists them). `complete` and
-`add_chore` take an optional `person`: a `person.` entity id, or `name:` and the name in lower case for someone listed by name
-only. On `complete` it says who the chore counts for (without it, nobody, also on a chore that belongs to someone); on
+`add_chore` take an optional `person`: a `person.` entity id, or, for someone listed by name only, `name:` and the name in lower
+case, with anything but a–z and 0–9 as `-` (`name:mary-jane`). On `complete` it says who the chore counts for (without it, nobody, also on a chore that belongs to someone); on
 `add_chore` it says who the chore is for.
 
 **Know the limit.** Any signed-in HA user, the kid-safe tablet included, can change chores through HA's API, as they

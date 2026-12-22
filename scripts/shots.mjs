@@ -229,12 +229,13 @@ const shots = [
       [`${vp}-v35-kid-add${grade}`, w, h, `${kid}&arr=1&view=media`, 'kidAddPop'],
     ];
   })),
-  // v0.36: who a chore is for and "Who did it?", streak lines, a photo on its row and in its sheet, the form's Who and photo,
+  // v0.36: a name on a room card, who a chore is for and "Who did it?", streak lines, a photo on its row and in its sheet, the form's Who and photo,
   // Manage chores with Who and an import preview, and a signed-in kid's All chores; tablet and phone, day and evening
   ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
     const q = `?now=${at}&sun=${sun}&sidebar=hidden&view=rooms&chores=people&kids=1`;
     const me = `${q}&me=1`;
     return [
+      [`${vp}-v36-card${grade}`, w, h, me, 'cardName'],
       [`${vp}-v36-all${grade}`, w, h, me, 'allChores'],
       [`${vp}-v36-who${grade}`, w, h, me, 'whoDid'],
       [`${vp}-v36-photo-row${grade}`, w, h, me, 'photoRow'],
@@ -271,6 +272,8 @@ const sheets = {
     await p.locator('dash-modal input.arrq').fill('*'); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
     await p.locator('dash-modal .frow button.addbtn', { hasText: /^\s*Add\s*$/ }).first().click(); await page.waitForTimeout(500);
   },
+  // v0.36: the first room card whose chore line names a person
+  cardName: (p) => p.locator('section.room .ch-pn').first().evaluate((el) => el.scrollIntoView({ block: 'center' })),
   // v0.36: All chores, with the chores due later and the snoozed ones, so the made-up assigned chores are all on it.
   allChores: async (p, page) => {
     await p.getByRole('tab', { name: /All chores/ }).click(); await page.waitForTimeout(300);

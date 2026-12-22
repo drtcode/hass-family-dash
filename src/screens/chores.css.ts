@@ -124,13 +124,15 @@ export const choresStyles = css`
   .ch-file { cursor: pointer; position: relative; }
   .ch-file:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .ch-table.wide:has(.ch-ri) { min-width: 720px; }
-  .ch-table.wide:has(.ch-ri) th, .ch-table.wide:has(.ch-ri) td { padding: 8px 4px; }
+  /* Narrow enough that Edit, Save and Cancel stay in view on the wall tablet, the Who column included (block 49 checks it) */
+  .ch-table.wide:has(.ch-ri) th, .ch-table.wide:has(.ch-ri) td { padding: 8px 2px; }
   .ch-ri { width: 100%; min-width: 0; padding: 0 8px; }
   .ch-ri[type='number'] { width: 58px; padding: 0 6px; }
   .ch-ri.ch-di { min-width: 150px; padding: 0 8px; }
   th > .ch-ri { min-width: 128px; }
-  select.ch-ri { min-width: 112px; }
+  select.ch-ri { min-width: 104px; }
   .ch-end { display: flex; flex-direction: column; gap: 6px; }
+  .ch-end .ch-btn { min-width: 56px; padding: 0 10px; }
   .ch-rowerr td { padding-top: 0; }
   .ch-rowerr .ch-err { position: sticky; left: 8px; width: max-content; max-width: 520px; }
   .ch-imp { background: var(--well); border-radius: var(--r-ctl); padding: 12px 16px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
@@ -167,7 +169,6 @@ export const choresStyles = css`
   .ch-picsheet { display: flex; flex-direction: column; align-items: center; gap: var(--s3); }
   .ch-pic { max-width: 100%; max-height: 60vh; object-fit: contain; border-radius: var(--r-ctl); }
   .ch-nopic { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
-  .ch-av { width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-weight: 700; flex: none; }
 
   /* A phone: 44 px taps, the icon buttons under the text, the table and the filters wrap */
   @container (max-width: 760px) {
