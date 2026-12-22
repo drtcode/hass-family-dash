@@ -152,6 +152,12 @@ function reloadIn(ms: number) {
   window.setTimeout(() => location.reload(), ms);
 }
 
+/** The version number's tap: fetch loader.js past the browser's cache (HA lets it be kept for weeks), then reload with a fresh dash.js. */
+export async function reloadFresh() {
+  try { await fetch('/local/family-dash/loader.js', { cache: 'reload' }); } catch { /* offline: reload anyway */ }
+  reloadIn(0);
+}
+
 /** One of the flow's calls. Home Assistant's own error pop-ups are off: the dashboard says what happened. */
 async function flowCall(host: FamilyDashPanel, call: Call) {
   if (call === 'undo') {

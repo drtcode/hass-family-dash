@@ -61,7 +61,7 @@ export default async function () {
       await page.close();
     }
     const OUTDATED = 'Run this one: some files in Home Assistant are out of date.';
-    for (const [qs, reason] of [['&arr=1&arrold=031', OUTDATED], ['&oldloader=1', OUTDATED], ['&chores=old', OUTDATED],
+    for (const [qs, reason] of [['&arr=1&arrold=031', OUTDATED], ['&oldloader=1', 'This screen has an old copy of a file. Tap the version number, bottom right. Still here? Run this one.'], ['&chores=old', OUTDATED],
       ['&hafiles=old&oldloader=1', 'Run this one more time. After that, Hold to update does everything.'],
       ['&hafiles=other&oldloader=1', 'The dashboard and its files in Home Assistant don’t match. Run this one.']]) {
       const { page } = await settings(`?sun=up&update=v0.0.1${qs}`);

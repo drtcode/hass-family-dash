@@ -37,7 +37,7 @@ import {
 import { styles } from './styles';
 import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
-import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser, takeFilesMsg, watchFiles } from './screens/shared';
+import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser, reloadFresh, takeFilesMsg, watchFiles } from './screens/shared';
 import type { FilesState, StatusAnswer } from './updater';
 import { loadPins, onPinAdmin, padKids, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
@@ -934,7 +934,7 @@ export class FamilyDashPanel extends LitElement {
         ${this.view === 'now' ? renderNow(this) : this.view === 'rooms' ? renderRooms(this) : this.view === 'climate' ? renderClimate(this)
           : this.view === 'calendar' ? renderCalendar(this) : this.view === 'media' ? renderMedia(this) : renderSecurity(this)}
       </main>
-      <div class="ver" aria-hidden="true">${__DASH_VERSION__}</div>
+      <button class="ver" aria-label=${`Reload the dashboard, version ${__DASH_VERSION__}`} @click=${reloadFresh}>↻ ${__DASH_VERSION__}</button>
       ${this.sleeping ? this.renderNight() : this.artOn ? this.renderArt() : nothing}
       ${this.renderSheet()}
       ${this.sheet ? nothing : renderChoreToast(this)}
