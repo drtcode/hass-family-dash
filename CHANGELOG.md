@@ -7,6 +7,7 @@
 - **Fixed:** with **Watching** off, **Missing only** lists a show only when an episode has aired and isn't here. Hold to restart (or the installer line) brings this.
 - **Fixed:** a screen also reloads when an update is taken back, not only when a newer one arrives.
 - **Changed:** Settings shows one installer line instead of three.
+- **Changed:** on the wall tablet, the hold buttons on Now and in Notices are taller, so they are easier to hold.
 - Docs, tests and build tools.
 
 ## v0.33.0

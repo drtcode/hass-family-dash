@@ -34,7 +34,7 @@ never touches. It updates TV & Movies and House chores only when they are instal
 
 **Then, in the add-on's terminal:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/e1c1f1bb67695132d23adcdf5455c5d2d8215328/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= e1c1f1bb67695132d23adcdf5455c5d2d8215328
+curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/0ea183db4a3a01972609daec0e537c5e249dd2f0/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 0ea183db4a3a01972609daec0e537c5e249dd2f0
 ```
 
 The three arguments:
