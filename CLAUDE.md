@@ -9,7 +9,7 @@ hass-dash-ops repo, never here.
   and a build; it needs no fixtures/, it falls back to fixtures.sample/), npm run shots
 - fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it. fixtures.sample/ is a made-up
   house and is committed. DASH_FIXTURES=sample|house forces one set, unless a request asks for one with the
-  x-dash-fixtures header (npm run shots does, per page).
+  x-dash-fixtures header (npm run shots does, per page, and npm run test:ui -- --house|--sample).
 - npm run shots [scale] [--house] [--workers N] [--only text] runs four at a time on fixtures.sample/ (the made-up house); --house shows
   the house, --only keeps the shots with that text in their name. Screenshots from --house show the house: save them in hass-dash-ops, never here or in a PR.
 - The test:ui checks live one per file in scripts/ui/blocks/ (NN-slug.mjs, run in name order); shared helpers are in
