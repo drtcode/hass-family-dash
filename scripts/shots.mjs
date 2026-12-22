@@ -331,7 +331,7 @@ const sheets = {
   tagsOpen: async (p, page) => { await sheets.setTags(p, page); await p.locator('dash-modal .tagmore summary').first().click(); await page.waitForTimeout(300); },
   // v0.37: the Media side column from its top, and scrolled to its end (on a phone it is under the posters)
   sideTop: async (p, page) => { await sheets.tv(p, page); await p.locator('.libside').evaluate((el) => { if (getComputedStyle(el).position === 'static') el.scrollIntoView(); }); },
-  sideEnd: async (p, page) => { await sheets.tv(p, page); await p.locator('.libside').evaluate((el) => { el.scrollTop = el.scrollHeight; if (getComputedStyle(el).position === 'static') el.scrollIntoView({ block: 'end' }); }); },
+  sideEnd: async (p, page) => { await sheets.tv(p, page); await page.evaluate(() => scrollTo(0, 400)); await p.locator('.libside').evaluate((el) => { el.scrollTop = el.scrollHeight; if (getComputedStyle(el).position === 'static') scrollTo(0, document.documentElement.scrollHeight); }); },
   kidPad: (p) => p.locator('.grown .gbtn').click(), // who's unlocking: grown-ups, then the PIN kids
   installer: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .instline').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
   // The restart notice on Now; a house with more urgent notices has it behind "+N more".

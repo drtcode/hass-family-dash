@@ -407,6 +407,7 @@ export default async function () {
       });
       check('Settings (I-071): no "What kids can do" block; the checkboxes come after the Folders table and before the texts', order === 'foldtab,kidfind,kidunrated,muted,tagnames'
         && await p.locator('dash-modal .setgrid .kidlimit').count() === 0 && await p.locator('dash-modal button.save-kids').count() === 0 && !/What kids can do/.test(await p.locator('dash-modal .setsheet').textContent()), order);
+      check('Settings (I-071): the Folders table still fits the sheet with the dropdown in it', await p.locator('dash-modal .tabwrap').nth(1).evaluate((t) => t.scrollWidth <= t.clientWidth + 1));
       check('Settings (I-071): the moved dropdown is at least 48 px high', (await p.locator('dash-modal select.kidlimit').boundingBox()).height >= 47.5);
       await p.locator('dash-modal select.kidlimit').selectOption('3');
       await p.locator('dash-modal select.arruhd.sonarr').selectOption({ label: 'Ultra-HD' });
