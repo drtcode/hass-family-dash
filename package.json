@@ -30,5 +30,8 @@
     "subset-font": "2.10.0",
     "typescript": "5.6.3",
     "vite": "6.4.6"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }
