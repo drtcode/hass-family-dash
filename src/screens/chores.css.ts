@@ -170,19 +170,21 @@ export const choresStyles = css`
   .ch-pic { max-width: 100%; max-height: 60vh; object-fit: contain; border-radius: var(--r-ctl); }
   .ch-nopic { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 
-  /* A phone: 44 px taps, the icon buttons under the text, the table and the filters wrap */
+  /* A phone: 48 px taps (--tap), the icon buttons under the text, the table and the filters wrap */
   @container (max-width: 760px) {
-    .ch-tick, .ch-row .ch-tick { width: 44px; height: 44px; }
+    .ch-tick, .ch-row .ch-tick { width: var(--tap); height: var(--tap); }
     .ch-tick svg.i { width: 22px; height: 22px; }
     .ch-line { margin-top: 12px; }
-    .ch-notick { width: 44px; height: 44px; }
-    .ch-ibtn { width: 44px; height: 44px; }
-    .ch-btn, .ch-btn.sq, .ch-in, .ch-sel select { min-height: 44px; }
-    .ch-btn.sq { width: 44px; }
-    .ch-row { grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+    .ch-notick { width: var(--tap); height: var(--tap); }
+    .ch-ibtn { width: var(--tap); height: var(--tap); }
+    .ch-btn, .ch-btn.sq, .ch-in, .ch-sel select, .ch-open, .ch-un, .ch-x { min-height: var(--tap); }
+    .ch-btn.sq, .ch-x { width: var(--tap); }
+    /* The room's name in a row: a finger reaches 24 px up over the chore's name, which isn't a button, and 10 px to each side */
+    .ch-link { position: relative; }
+    .ch-link::after { content: ''; position: absolute; inset: -24px -10px 0; }
+    .ch-row { grid-template-columns: var(--tap) minmax(0, 1fr); column-gap: 12px; align-items: start; }
     .ch-row.ro, .ch-row.ro.ph { grid-template-columns: minmax(0, 1fr); }
     .ch-row.ro .ch-acts { grid-column: 1; }
-    .ch-ibtn.ch-photo { width: 48px; height: 48px; }
     .ch-row .ch-acts { grid-column: 2; justify-self: start; }
     .ch-three { grid-template-columns: minmax(0, 1fr); }
     .ch-two { grid-template-columns: minmax(0, 1fr); }
@@ -191,7 +193,6 @@ export const choresStyles = css`
     .ch-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .ch-catrow { flex-wrap: wrap; }
-    .ch-btn.ch-n48, .ch-in.ch-n48 { min-height: 48px; }
   }
   @media (prefers-reduced-motion: reduce) { .ch-row { transition: none; } }
 `;

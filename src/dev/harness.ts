@@ -39,7 +39,7 @@
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players: the first TV and the first speaker that is not a group
 //   ?art=1             art mode on (house settings) with a fake provider (coloured panels); ?art=fail: the provider is offline; ?art=real: the real providers (&artsrc=auto|cma|aic|met)
-//   ?people=4          that many invented people (no logins), instead of the house's list
+//   ?people=4          that many invented people (no logins), instead of the house's list; &names=long gives them long names
 //   ?intl=1            people named Zoë, Łukasz, Дарья, Søren (font fallback)
 //   ?sysdata=0         Home Assistant without system data (older versions): settings are read-only, YAML applies
 //   ?tv=on|unavailable|offon   the first TV (device_class tv, "Sample TV"): on with no app; unavailable; off but able to turn on
@@ -663,7 +663,9 @@ async function boot() {
   if (cfg && q.get('noadults') === '1') delete cfg.adults;
   if (cfg && q.get('setadults') === '0') cfg.settingsAdults = ['person.nobody']; // no adult may edit tablet settings
   // ?people=4: that many invented people (by name, no login), whatever the house settings list (Add's For bar)
-  if (cfg && q.get('people')) cfg.people = ['Robin', 'Kai', 'Noor', 'Jules', 'Ari', 'Tess'].slice(0, Math.min(6, Number(q.get('people')) || 0)).map((name) => ({ name }));
+  const peopleNames = q.get('names') === 'long' ? ['Christopher', 'Maximiliano-Sebastian', 'Alexandra', 'Bartholomew', 'Evangeline', 'Theodora']
+    : ['Robin', 'Kai', 'Noor', 'Jules', 'Ari', 'Tess'];
+  if (cfg && q.get('people')) cfg.people = peopleNames.slice(0, Math.min(6, Number(q.get('people')) || 0)).map((name) => ({ name }));
   // ?intl=1: names with accents (kept in the font) and in Cyrillic (the system font, letter by letter)
   // With ?kids the names are changed on the seeded list below instead: here the list may still be unset (discovered).
   if (cfg && q.get('intl') === '1' && !q.get('kids')) cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say

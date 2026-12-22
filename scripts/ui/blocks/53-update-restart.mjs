@@ -3,7 +3,7 @@
 // Run alone: npm run test:ui -- --only 53
 import { base, browser, check, settled, ready, panel, hold, lockDoor, advance, until } from '../helpers.mjs';
 export const title = '53. Hold to update installs and checks; only Hold to restart restarts Home Assistant';
-export const parts = 2; // run side by side; each section says its part
+export const parts = 3; // run side by side; each section says its part
 export default async function (part) {
   const TITLE = 'Restart Home Assistant to finish the update';
   const UPDATE = '?sun=up&update=v9.9.9&update_ok=1&update_ha=1';
@@ -226,8 +226,8 @@ export default async function (part) {
     check('connected again: the hold is back', await until(async () => await s.locator('.restartrow hold-button button').isEnabled()));
   }
 
-  if (part(2)) { // The strip's holds are 56 px high on the wall tablet, in Now and in Notices, and 44 px on a phone (D18)
-    for (const [size, want] of [[{ width: 1097, height: 617 }, 56], [{ width: 390, height: 844 }, 44]]) {
+  if (part(2)) { // The strip's holds are 56 px high on the wall tablet, in Now and in Notices, and 48 px on a phone (D18)
+    for (const [size, want] of [[{ width: 1097, height: 617 }, 56], [{ width: 390, height: 844 }, 48]]) {
       const { page } = await open1('?sun=up&hafiles=restart', size);
       /** Each hold's height; 0 when it sticks out of its chip. */
       const high = async (chips) => Promise.all((await chips.locator('hold-button button').all()).map((b) => b.evaluate((el) => {
@@ -242,6 +242,48 @@ export default async function (part) {
       const all = [...now, ...sheetHolds];
       check(`${size.width} wide: every hold in the strip and in Notices is at least ${want} px high`, all.length > 0 && all.every((h) => h >= want) && (want === 56 || all.every((h) => h < 56)), `Now ${now.join(' ')}; Notices ${sheetHolds.join(' ')}`);
     }
+  }
+
+  if (part(3)) for (const grade of ['up', 'down']) for (const [what, flag, label] of [['restart', 'hafiles=restart', 'Hold to restart'], ['update', 'update=v9.9.9', 'Hold to update']]) { // I-075: a hold shows as a button
+    const day = grade === 'up' ? 'day' : 'evening';
+    /** The hold's own colour, the colour behind it (through slots and shadow roots), and what --well and --card are here. */
+    const look = (locator) => locator.evaluate((host) => {
+      const token = (name) => { // the token as a computed colour (the build may shorten #FFFFFF to #fff)
+        const probe = host.getRootNode().appendChild(document.createElement('i'));
+        probe.style.color = getComputedStyle(host).getPropertyValue(name).trim();
+        const colour = getComputedStyle(probe).color;
+        probe.remove();
+        return colour;
+      };
+      let behind = '';
+      for (let el = host; el && !behind; el = el.assignedSlot ?? el.parentElement ?? el.getRootNode().host) {
+        const bg = el === host ? 'rgba(0, 0, 0, 0)' : getComputedStyle(el).backgroundColor;
+        if (bg !== 'rgba(0, 0, 0, 0)') behind = bg;
+      }
+      return { own: getComputedStyle(host.shadowRoot.querySelector('button')).backgroundColor, behind, well: token('--well'), card: token('--card') };
+    });
+    const shaped = async (where, locator) => {
+      const there = await until(async () => await locator.count() > 0);
+      const l = there ? await look(locator.first()) : {};
+      check(`${label}, ${day}, ${where}: the hold is --well and stands out from what is behind it`, there && l.own === l.well && l.own !== l.behind, JSON.stringify(l));
+    };
+    const holdIn = (chips) => chips.filter({ hasText: what === 'restart' ? TITLE : 'Update v9.9.9 ready' }).locator(`hold-button[label="${label}"]`);
+    const { page } = await open1(`?sun=${grade}&${flag}`);
+    await shaped('on Now', holdIn(panel(page).locator('.strip:not(.col) .chip')));
+    await openSettings(page);
+    await shaped('in Settings', sheet(page).locator(`hold-button[label="${label}"]`));
+    await page.keyboard.press('Escape'); await settled(page);
+    // A red chip is not --card, so its hold keeps --card.
+    await page.evaluate(() => { const id = Object.keys(window.dash.states).find((k) => k.startsWith('lock.')); window.dash.set({ [id]: { state: 'unlocked' } }); });
+    await settled(page);
+    const alert = panel(page).locator('.strip:not(.col) .chip.alert hold-button');
+    const there = await until(async () => await alert.count() > 0);
+    const a = there ? await look(alert.first()) : {};
+    check(`${label}, ${day}: a red chip's hold is still --card`, there && a.own === a.card, JSON.stringify(a));
+    // More than three notices: the rest, and every hold, are in Notices.
+    const busy = await open1(`?sun=${grade}&${flag}&appliances=1&batteries=long`);
+    await panel(busy.page).locator('.strip .chip.smore').click(); await settled(busy.page);
+    await shaped('in Notices', holdIn(panel(busy.page).locator('dash-modal .strip.col .chip')));
   }
 
   if (part(2)) { // Nothing for the kid-safe login

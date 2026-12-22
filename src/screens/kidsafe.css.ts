@@ -10,12 +10,12 @@ export const adultBarStyles = css`
   .adultbar .sub { flex: 1; font-size: 13px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .abtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 600;
     background: rgba(29, 28, 26, .12); color: #1D1C1A; cursor: pointer; flex: none; }
+  /* Every button in the bar looks 44 px high; its tap area is 56 px, without a taller bar (it ends 6 px below the bar) */
+  .abtn { position: relative; }
+  .abtn::after { content: ''; position: absolute; inset: -2px 0 -10px; }
   .abtn.lock { background: #1D1C1A; color: #FBEBC4; padding: 0 20px; }
   .abtn svg.i { width: 20px; height: 20px; }
   .abtn:disabled { opacity: .45; cursor: default; }
-  /* Change PIN looks 44px high, like Lock; its tap area is 56px, without a taller bar */
-  .abtn.own { position: relative; }
-  .abtn.own::after { content: ''; position: absolute; inset: -2px 0 -10px; }
   @container (max-width: 760px) {
     .adultbar b .si { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }

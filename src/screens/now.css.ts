@@ -32,8 +32,9 @@ export const stripStyles = css`
   }
   .chip.alert { background: var(--alert-bg); box-shadow: none; flex-grow: 1.5; }
   .chip.alert svg.i { color: var(--alert); }
-  /* A hold on the tablet is 56 px high (44 on a phone); it reaches into the chip's own padding, so the strip grows 4 px */
-  @container (min-width: 761px) { .chip hold-button { --hold-h: 56px; margin-block: -4px; } }
+  /* A hold is --tap high (56 px on the tablet, 48 on a phone); on the tablet it reaches into the chip's own padding, so the strip grows 4 px */
+  @container (min-width: 761px) { .chip hold-button { margin-block: -4px; } }
+  .chip.alert hold-button { --hold-bg: var(--card); } /* a red chip is not --card, so its hold stays card */
   .chip svg.i { color: var(--muted); width: 22px; height: 22px; }
   .chip b { font-weight: 600; white-space: nowrap; }
   button.chip { text-align: left; transition: transform .15s ease; }
