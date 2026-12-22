@@ -26,8 +26,10 @@ export type Sheet =
 /**
  * The PIN pad: pick who, then digits. `may`: which PIN kids this pad takes (by person key), asked each time, as Settings can change
  * while it is open; `kid`: the picked person is one of the PIN kids, so their own hash and wrong-try count are read, never the grown-ups'.
+ * `own`: set only on the pad where a signed-in kid changes their own PIN. '' while it waits for the current PIN, then the stored hash
+ * that PIN matched.
  */
-export interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean; may: (key: string) => boolean; kid: boolean }
+export interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean; may: (key: string) => boolean; kid: boolean; own?: string }
 
 /** "3:12 PM": a moment as the house's clock shows it. */
 export const atTime = (ms: number, tz: string) => { const c = clock(new Date(ms), tz); return `${c.time}${c.ampm ? ` ${c.ampm}` : ''}`; };

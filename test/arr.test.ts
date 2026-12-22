@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -865,4 +865,14 @@ test('gap with the exact answer: in it is a gap, outside a full one is none, els
   assert.equal(vm({ ids: new Set([2]), all: true }, ended).gap, true);
   assert.equal(vm({ ids: new Set([1]), all: true }, { ...show, monitored: true }).gap, false, 'a watched show ignores it');
   assert.equal(vm({ ids: new Set([1]), all: true }, { ...show, status: 'upcoming' }).gap, false, 'upcoming stays upcoming');
+});
+
+test('startPerson: the signed-in kid, else the house default, else Family', () => {
+  const keys = ['person.kim', 'name:robin'];
+  assert.equal(startPerson('person.kim', 'name:robin', keys), 'name:robin', 'the kid is on the list');
+  assert.equal(startPerson('person.kim', 'name:ari', keys), 'person.kim', 'the kid is not on the list');
+  assert.equal(startPerson('person.kim', null, keys), 'person.kim', 'no kid');
+  assert.equal(startPerson(undefined, null, keys), '', 'no default');
+  assert.equal(startPerson('person.gone', null, keys), '', 'a default no longer on the list');
+  assert.equal(startPerson(undefined, 'name:robin', keys), 'name:robin');
 });

@@ -118,6 +118,15 @@ export function clearPin(r: PinRecord, person: string): PinRecord {
 /** A kid's PIN. An adult PIN from before the person was made a kid goes, so it can't come back later. */
 export const setKidPin = (r: PinRecord, kid: string, hash: string): PinRecord => ({ ...clearPin(r, kid), kidPins: { ...r.kidPins, [kid]: hash } });
 
+/**
+ * A kid changes their own PIN (I-067): only over the one they typed, whose stored hash is `proof`. Null when the record holds another
+ * PIN for them, or none: it changed, or was cleared or reset, since they typed it.
+ */
+export function changeKidPin(r: PinRecord, kid: string, proof: string, hash: string): PinRecord | null {
+  if (!proof || r.kidPins?.[kid] !== proof) return null;
+  return succeeded(setKidPin(r, kid, hash), kid);
+}
+
 export function clearKidPin(r: PinRecord, kid: string): PinRecord {
   const kidPins = { ...r.kidPins }, kidLocks = { ...r.kidLocks };
   delete kidPins[kid];
