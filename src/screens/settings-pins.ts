@@ -3,7 +3,9 @@
 // no claim about it. The tablet carries out what is asked here.
 import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
+import { config } from '../config';
 import { offDashboard, pinRows, type PinRow } from '../kids';
+import { personKeys } from '../settings';
 import { pinAdminWrite } from './kidsafe';
 import { saveSettings } from './settings';
 import { whoAv } from './media-arr';
@@ -22,9 +24,11 @@ async function setNow(host: FamilyDashPanel, r: PinRow, again: boolean) {
 }
 
 /** Saves the PIN kids for the house. Says so under the person's row when it can't. */
-async function savePinKids(host: FamilyDashPanel, keys: string[], key: string): Promise<boolean> {
+async function savePinKids(host: FamilyDashPanel, key: string, on: boolean): Promise<boolean> {
   if (!host.setDraft) return false;
-  host.setDraft = { ...host.setDraft, pinKids: keys };
+  // From the list in force now, not the draft made when the sheet opened: another admin may have changed it since.
+  const others = personKeys(config.pinKids).filter((k) => k !== key);
+  host.setDraft = { ...host.setDraft, pinKids: on ? [...others, key] : others };
   const ok = await saveSettings(host, ['pinKids']);
   say(host, key, ok ? '' : 'Not saved: Home Assistant refused the change.');
   return ok;
@@ -32,11 +36,11 @@ async function savePinKids(host: FamilyDashPanel, keys: string[], key: string): 
 
 /** One tap: the kid is saved, then setup opens for them. A save that fails opens nothing. */
 async function giveKidPin(host: FamilyDashPanel, r: PinRow) {
-  if (await savePinKids(host, [...(host.setDraft?.pinKids ?? []).filter((k) => k !== r.key), r.key], r.key)) await setNow(host, r, false);
+  if (await savePinKids(host, r.key, true)) await setNow(host, r, false);
 }
 
 async function removeKidPin(host: FamilyDashPanel, r: PinRow) {
-  if (!(await savePinKids(host, (host.setDraft?.pinKids ?? []).filter((k) => k !== r.key), r.key))) return;
+  if (!(await savePinKids(host, r.key, false))) return;
   // With no YAML `adults`, someone with a login is on the default list again.
   say(host, r.key, pinRows(host.hass!).find((x) => x.key === r.key)?.kind === 'adult' && r.login
     ? `${r.name} counts as a grown-up again, because they have a Home Assistant login.` : `${r.name}’s kid PIN is off.`);
