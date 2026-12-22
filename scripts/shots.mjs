@@ -206,7 +206,7 @@ const shots = [
     const wait = `${q}&update=v0.0.1&hafiles=restart`;
     return [
       [`${vp}-v34-update-ready${grade}`, w, h, `${q}&update=v9.9.9`, 'settings'],
-      [`${vp}-v34-restart-now${grade}`, w, h, wait],
+      [`${vp}-v34-restart-now${grade}`, w, h, wait, 'restartNow'],
       [`${vp}-v34-restart-settings${grade}`, w, h, wait, 'settings'],
       [`${vp}-v34-restarting${grade}`, w, h, `${wait}&restartha=never`, 'restarting'],
       [`${vp}-v34-installer${grade}`, w, h, `${q}&update=v0.0.1&hafiles=old&arr=1&chores=1`, 'installer'],
@@ -236,9 +236,12 @@ const sheets = {
   settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .pinwhere').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
   kidPad: (p) => p.locator('.grown .gbtn').click(), // who's unlocking: grown-ups, then the PIN kids
   installer: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .instline').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
+  // The restart notice on Now; a house with more urgent notices has it behind "+N more".
+  restartNow: async (p) => { if (!await p.locator('.strip .chip:not(.smore)', { hasText: 'to finish the update' }).count()) await p.locator('.strip .smore').click(); },
   // Hold to restart, held for real, then the line that says Home Assistant is restarting.
   restarting: async (p, page) => {
-    await p.locator('.strip .chip', { hasText: 'Restart Home Assistant' }).locator('hold-button button').hover();
+    await sheets.restartNow(p); await page.waitForTimeout(500);
+    await p.locator('.chip', { hasText: 'to finish the update' }).locator('hold-button button').last().hover();
     await page.mouse.down(); await page.waitForTimeout(1500); await page.mouse.up(); await page.waitForTimeout(800);
   },
   settings: async (p) => { const g = p.locator('nav.rail button.gear'); if (await g.isVisible()) await g.click(); else await p.locator('button.setlink').click(); },
