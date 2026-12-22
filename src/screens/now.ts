@@ -94,7 +94,7 @@ export function renderChip(host: FamilyDashPanel, a: AlertVM): TemplateResult {
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span></button>`;
   }
   if (a.id === 'files-msg') { // a whole sentence: it wraps, and a tap hides it
-    return html`<button class="chip ${a.level} filesmsg" @click=${() => { host.filesMsg = ''; }}>${icon(a.icon)}<b style="white-space:normal">${a.title}</b></button>`;
+    return html`<button class="chip ${a.level} wide" @click=${() => { host.filesMsg = ''; }}>${icon(a.icon)}<b>${a.title}</b></button>`;
   }
   if (a.id === 'batteries') {
     return html`<button class="chip ${a.level} more" @click=${(e: Event) => host.openSheet({ kind: 'batteries' }, e)} aria-label=${`${a.title}: show all batteries`}>
@@ -108,10 +108,9 @@ export function renderChip(host: FamilyDashPanel, a: AlertVM): TemplateResult {
     return html`<button class="chip ${a.level} more" @click=${(e: Event) => host.openSheet({ kind: 'appliance', id: a.appliance! }, e)}>
         ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>${icon(mdiChevronRight, 'i chev')}</button>`;
   }
-  return html`<div class="chip ${a.level}">
+  return html`<div class="chip ${a.level}${a.id === 'restart' || (a.id === 'update' && !a.action) ? ' wide' : ''}">
       ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
-      ${a.action ? html`<hold-button label=${a.action.label} ?disabled=${a.id === 'restart' && !socketUp(host.hass!)}
-        @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : a.id === 'restart' ? restartHa(host) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
+      ${a.action ? html`<hold-button label=${a.action.label} ?disabled=${a.id === 'restart' && !socketUp(host.hass!)} @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : a.id === 'restart' ? restartHa(host) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
     </div>`;
 }
 

@@ -200,6 +200,19 @@ const shots = [
       [`${vp}-v33-rooms-more${grade}`, w, h, `${q}&view=rooms&busy=1`],
     ];
   })),
+  // v0.34: Hold to update, the restart that waits (Now and Settings) and runs, the one installer line, and Missing only with Watching off
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    const wait = `${q}&update=v0.0.1&hafiles=restart`;
+    return [
+      [`${vp}-v34-update-ready${grade}`, w, h, `${q}&update=v9.9.9`, 'settings'],
+      [`${vp}-v34-restart-now${grade}`, w, h, wait],
+      [`${vp}-v34-restart-settings${grade}`, w, h, wait, 'settings'],
+      [`${vp}-v34-restarting${grade}`, w, h, `${wait}&restartha=never`, 'restarting'],
+      [`${vp}-v34-installer${grade}`, w, h, `${q}&update=v0.0.1&hafiles=old&arr=1&chores=1`, 'installer'],
+      [`${vp}-v34-miss-unwatched${grade}`, w, h, `${q}&arr=1&arrunwatched=1&arrunaired=1&view=media`, 'missUnwatched'],
+    ];
+  })),
 ];
 
 // Open a detail sheet before the shot.
@@ -223,6 +236,11 @@ const sheets = {
   settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .pinwhere').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
   kidPad: (p) => p.locator('.grown .gbtn').click(), // who's unlocking: grown-ups, then the PIN kids
   installer: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .instline').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
+  // Hold to restart, held for real, then the line that says Home Assistant is restarting.
+  restarting: async (p, page) => {
+    await p.locator('.strip .chip', { hasText: 'Restart Home Assistant' }).locator('hold-button button').hover();
+    await page.mouse.down(); await page.waitForTimeout(1500); await page.mouse.up(); await page.waitForTimeout(800);
+  },
   settings: async (p) => { const g = p.locator('nav.rail button.gear'); if (await g.isVisible()) await g.click(); else await p.locator('button.setlink').click(); },
   settingsKiosk: async (p, page) => {
     await p.locator('.grown .gbtn').first().click(); await page.waitForTimeout(300);
