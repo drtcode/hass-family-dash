@@ -55,6 +55,9 @@ function tagFiles(tag, git) {
   };
 }
 
+/** Never given to the rebuild: it runs code from npm packages. */
+const SECRETS = ['FAMILY_DASH_PASSPHRASE', 'GH_TOKEN', 'GITHUB_TOKEN'];
+
 /** dash.js as the tag builds it on this computer, in a throwaway worktree, with what release.yml gives its build. */
 export function buildDash(tag, git = gitRun) {
   const dir = mkdtempSync(join(tmpdir(), 'fd-sign-'));
@@ -65,14 +68,18 @@ export function buildDash(tag, git = gitRun) {
   const npm = process.env.npm_execpath;
   const step = (cmd, args, env = {}) => {
     try {
-      execFileSync(cmd, args, { cwd: tree, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+      // Any case: Windows reads an environment name in any case.
+      const own = Object.entries(process.env).filter(([name]) => !SECRETS.includes(name.toUpperCase()));
+      execFileSync(cmd, args, { cwd: tree, env: { ...Object.fromEntries(own), ...env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
     } catch (e) {
       throw new Error(`Couldn't build ${tag} here:\n${String(e.stderr || e.stdout || e.message).trim().slice(-2000)}\nNothing signed.`);
     }
   };
   try {
     git(['-c', 'core.autocrlf=false', 'worktree', 'add', '--detach', tree, tag]);
-    if (npm) step(process.execPath, [npm, 'ci']); else step('npm', ['ci']);
+    // No install scripts: the build doesn't need them, and they would run any package's code on this computer.
+    const ci = ['ci', '--ignore-scripts'];
+    if (npm) step(process.execPath, [npm, ...ci]); else step('npm', ci);
     step(process.execPath, [join('node_modules', 'vite', 'bin', 'vite.js'), 'build'], { DASH_VERSION: tag, DASH_COMMIT: commit });
     return sha256(readFileSync(join(tree, 'dist', 'dash.js')));
   } finally {
@@ -91,13 +98,34 @@ function listReleases(repo) {
   }
 }
 
-/** The newest release below `version` that was signed (not merely tagged: every merge is tagged). */
-export function newestSigned(releases, version) {
-  return releases
+/**
+ * The newest release below `version` that was signed (not merely tagged: every merge is tagged), as { tag, files }, or null.
+ * A file named dash.js.sig isn't enough, as whoever can write to the repo can upload one: the signatures are checked with
+ * the public key, and a release that fails is named and passed over. `files`: what its signed ha-files.json holds (from
+ * v0.34.0 on), so a tag moved since doesn't hide a change; null before that.
+ */
+export async function newestSigned(releases, version, { repo, pubkey, download, log = console.log }) {
+  const tags = releases
     .filter((r) => !r.draft && VERSION_RE.test(r.tag_name) && cmp(r.tag_name, version) < 0 && r.assets.some((a) => a.name === 'dash.js.sig'))
     .map((r) => r.tag_name)
     .sort(cmp)
-    .at(-1) ?? null;
+    .reverse();
+  for (const tag of tags) {
+    const checked = async (name, kind) => {
+      const data = await download(repo, tag, name);
+      const sig = String(await download(repo, tag, `${name}.sig`)).trim();
+      if (!verifyRelease(pubkey, tag, sha256(data), sig, kind)) throw new Error(`${name}.sig isn't the signature of ${name}`);
+      return data;
+    };
+    try {
+      await checked('dash.js', DASH);
+      const ha = cmp(tag, HA_FILES_FROM) >= 0 ? await checked('ha-files.json', HA_FILES) : null;
+      return { tag, files: ha && JSON.parse(String(ha)).files };
+    } catch (e) {
+      log(`Warning: ${tag} has a dash.js.sig, but it doesn't check out, so it doesn't count as signed: ${e.message}`);
+    }
+  }
+  return null;
 }
 
 /** The HA files at a tag as { path under /config: text }; a file that tag doesn't have is left out. */
@@ -113,9 +141,9 @@ function haFilesAt(tag, git) {
 }
 
 /** What the owner reads before signing: the HA files that changed since the newest signed release, or all of them. */
-export function changeList(version, since, now, git = gitRun) {
-  let before = null;
-  if (since) {
+export function changeList(version, since, now, git = gitRun, signedFiles = null) {
+  let before = signedFiles;
+  if (since && !before) {
     try { git(['rev-parse', '--verify', '--quiet', `${since}^{commit}`]); before = haFilesAt(since, git); } catch { /* that tag isn't here: list everything */ }
   }
   if (!before) {
@@ -179,8 +207,8 @@ export async function signTag(version, args = [], deps = {}) {
     }
   }
   if (ha) {
-    const since = newestSigned(d.releases(cfg.repo), version);
-    log(['', ...changeList(version, since, JSON.parse(String(ha)).files, git), ''].join('\n'));
+    const signed = await newestSigned(d.releases(cfg.repo), version, { repo: cfg.repo, pubkey: cfg.pubkey, download: d.download, log });
+    log(['', ...changeList(version, signed?.tag, JSON.parse(String(ha)).files, git, signed?.files), ''].join('\n'));
   }
 
   const { privateKey, publicKey } = keyFromPassphrase(await d.ask('Passphrase: '));

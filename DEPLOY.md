@@ -351,9 +351,11 @@ It:
 4. Tags main and pushes the tag. If the tag already exists (usually the Release workflow tagged it when the
    release PR merged), it checks that the tagged commit has the right version and is on main, and skips tagging.
 5. Waits for GitHub Actions to build the release (about 2 minutes). It stops early if the build fails.
-6. Builds the HA files (`ha-files.json`) and `dash.js` again from the tag, on your computer (`npm ci` and a build in a
+6. Builds the HA files (`ha-files.json`) and `dash.js` again from the tag, on your computer (`npm ci --ignore-scripts` and a build in a
    temporary folder, about a minute), and stops when GitHub's differ. Nothing is signed then.
 7. Lists the HA files that changed since the newest **signed** release. Read the list: it is your check before signing.
+   A release counts as signed only when its signatures check out with your public key; one that has a `dash.js.sig`
+   that doesn't is named in a warning and passed over.
 8. Asks for the passphrase once (hidden), signs both files, and uploads `ha-files.json.sig` first and `dash.js.sig` last,
    so a half-signed release is never offered.
 
@@ -389,7 +391,7 @@ Sign after the release is built, because the signatures cover the exact files Gi
 - `ha-files.json` is for the version asked for, and writes only `update.py`, the two packages, `loader.js` and files
   inside `custom_components/house_chores/`. Never `configuration.yaml`, `secrets.yaml` or `family_dash.yaml`.
 - Every `.py` file compiles. The new `update.py` and updater package get this install's own repo and public key, so a
-  release can't change which key is trusted.
+  release can't change by accident which key is trusted.
 - TV & Movies and House chores are updated only when they are installed.
 
 It downloads within 40 seconds, runs one install at a time, and puts the old files back when a swap fails half way. It
@@ -407,6 +409,9 @@ signed, or take back one that waits for its restart. Only an admin can restart.
 - **Your own fork:** choose your own passphrase and put your repo and public key in `deploy/updater.json`.
   Then install with your repo and key in the command above. The repo must be public, or the sensor and
   downloads need a GitHub token.
+- **The rebuild at signing runs npm packages:** vite and its plugins run on your computer just before you type the
+  passphrase, so a bad package could run code there; install scripts don't run, and the build gets neither
+  `FAMILY_DASH_PASSPHRASE` nor `GH_TOKEN` or `GITHUB_TOKEN`.
 
 ## 5. The wall tablet (Windows)
 
