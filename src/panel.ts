@@ -52,6 +52,7 @@ import {
   choresHass, choresStrip, formTitle, newChoresUi, placeLabel, renderChoreToast, sheetChoreForm, sheetManage, sheetPlace, sheetSnooze, snoozeLabel, startChores, writeSheet, sheetWhoDid,
   type ChoresUi,
 } from './screens/chores';
+import { photoLabel, sheetPhoto } from './screens/chores-photo';
 import { choresAvailable } from './chores-api';
 import type { ChoresSnapshot } from './chores-types';
 import { renderSecurity, sheetCamera } from './screens/security';
@@ -1021,6 +1022,7 @@ export class FamilyDashPanel extends LitElement {
       case 'snooze': label = snoozeLabel(this, s.occ); body = sheetSnooze(this, s.occ); break;
       case 'chores': label = 'Manage chores'; body = sheetManage(this); break;
       case 'whodid': label = 'Who did it?'; body = sheetWhoDid(this, s.occ); break;
+      case 'photo': label = photoLabel(this, s.id); body = sheetPhoto(this, s.id); break;
     }
     return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => closePop(this, false)}>${body}${renderChoreToast(this, true)}</dash-modal>`;
   }

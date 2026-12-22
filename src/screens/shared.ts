@@ -22,6 +22,8 @@ export type Sheet =
   | { kind: 'place'; key: string } | { kind: 'chore'; id?: string; place?: string; back?: Sheet } | { kind: 'snooze'; occ: string; back?: Sheet } | { kind: 'chores' }
   // v0.36.0: "Who did it?" for a chore that is someone else's
   | { kind: 'whodid'; occ: string; back?: Sheet }
+  // and a chore's photo, which anyone who sees the row may open
+  | { kind: 'photo'; id: string; back?: Sheet }
   | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
   | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' } | { kind: 'show'; tab: ArrTab; id: number } | { kind: 'arradd'; tab: ArrTab } | { kind: 'marked' };
 

@@ -9,6 +9,8 @@ export interface Chore {
   fixed_schedule: boolean; active: boolean;
   /** v0.36: the assigned person's key ('person.x' or 'name:kai'), null for anyone. Absent from an older integration. */
   person?: string | null;
+  /** v0.36: a version id that changes with every new photo, null for none. The picture itself is asked for on its own. */
+  photo?: string | null;
 }
 export interface Occurrence {
   id: string; chore_id: string; due: string; state: OccState; snoozed_until: string | null; snooze_count: number;

@@ -7,7 +7,7 @@ import type { FamilyDashPanel } from '../panel';
 import { chorePeople, meKey, pinKids } from '../kids';
 import { html, nothing, type TemplateResult } from 'lit';
 import {
-  mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver, mdiFormatListChecks,
+  mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver, mdiFormatListChecks, mdiImageOutline,
   mdiMinus, mdiMinusCircleOutline, mdiPencilOutline, mdiPlus,
 } from '@mdi/js';
 import { config } from '../config';
@@ -27,8 +27,10 @@ import {
 } from '../chores';
 import {
   act, archiveChore, choresAvailable, choresStale, history, listChores, report as loadReportData, saveCategory, saveChore, socketUp, staleLine, subscribeChores,
-  undo, updateSettings, type ChoreAction,
+  savePhoto, undo, updateSettings, type ChoreAction,
 } from '../chores-api';
+import { photoToSend, removedPhoto, type PhotoDraft } from '../chore-photo';
+import { openPhoto, photoField, readPhoto } from './chores-photo';
 import { icon, kidUser, type Sheet } from './shared';
 
 // ---------- state ----------
@@ -39,7 +41,7 @@ export interface Toast { id: number; text: string; undo?: number | string; grown
 export interface FormDraft {
   id?: string; occ?: string; name: string; description: string; category_id: string; where: string;
   /** A new chore: every place ticked (one chore each) and the first due day; an edit keeps the single `where`. */
-  places: string[]; first_due: string; person: string; reset_days: string; show_before_days: string; snooze_days: string; fixed: boolean; error: string; busy: boolean;
+  places: string[]; first_due: string; person: string; photo: PhotoDraft; reading: number; reset_days: string; show_before_days: string; snooze_days: string; fixed: boolean; error: string; busy: boolean;
 }
 export interface ReportState { days: 30 | 90 | 365; data: ChoreReport | null; all: HistoryItem[] | null; busy: boolean; err: string }
 /** What the chores screens keep on the panel (one object, replaced as a whole, so Lit sees every change). */
@@ -336,17 +338,20 @@ function row(host: FamilyDashPanel, c: Ctx, vm: ChoreVM, withPlace = false): Tem
   const n = vm.chore.name;
   const btn = (label: string, spoken: string, ic: string, fn: (e: Event) => void) => html`<button class="ch-ibtn" aria-label=${spoken} title=${label} ?disabled=${off(host)} @click=${fn}>${icon(ic)}</button>`;
   const hidden = vm.bucket === 'snoozed' || vm.bucket === 'later';
-  return html`<div class="ch-row ${ro ? 'ro' : ''} ${hidden ? 'dim' : ''} ${host.choresUi.leaving.includes(vm.occ.id) ? 'leaving' : ''}">
+  // First of the icon buttons, for everyone who sees the row: the wall tablet and kids too.
+  const photo = hasPeople(c.snap) && vm.chore.photo
+    ? html`<button class="ch-ibtn ch-photo" aria-label=${`See how ${n} should look`} title="Photo" @click=${(e: Event) => openPhoto(host, e, vm.chore.id)}>${icon(mdiImageOutline)}</button>` : nothing;
+  return html`<div class="ch-row ${ro ? 'ro' : ''} ${photo === nothing ? '' : 'ph'} ${hidden ? 'dim' : ''} ${host.choresUi.leaving.includes(vm.occ.id) ? 'leaving' : ''}">
       ${ro ? nothing : tick(host, vm)}
       <div class="ch-main">
         <div class="ch-t"><b>${n}</b>${pill(vm)}</div>
         <div class="ch-meta">${hasPeople(c.snap) && vm.chore.person ? `${personName(listed(host), vm.chore.person)} · ` : nothing}${icon(categoryIcon(vm.cat?.icon), 'i ch-ci')}${vm.cat?.name ?? ''} · ${withPlace
     ? html`<button class="ch-link" @click=${(e: Event) => openPlace(host, vm.place, e)}>${c.name(vm.place)}</button> · ` : nothing}${vm.every}${vm.chore.description ? ` · ${vm.chore.description}` : ''}</div>
       </div>
-      ${!host.canWrite ? nothing : html`<div class="ch-acts">
-        ${btn('Snooze', `Snooze ${n}`, mdiAlarmSnooze, (e) => openSnooze(host, e, vm))}
+      ${!host.canWrite && photo === nothing ? nothing : html`<div class="ch-acts">${photo}
+        ${host.canWrite ? html`${btn('Snooze', `Snooze ${n}`, mdiAlarmSnooze, (e) => openSnooze(host, e, vm))}
         ${btn('Skip this time', `Skip ${n} this time`, mdiDebugStepOver, () => doAct(host, vm.occ.id, 'skip'))}
-        ${btn('Edit', `Edit ${n}`, mdiPencilOutline, (e) => openForm(host, e, { id: vm.chore.id }))}</div>`}
+        ${btn('Edit', `Edit ${n}`, mdiPencilOutline, (e) => openForm(host, e, { id: vm.chore.id }))}` : nothing}</div>`}
     </div>`;
 }
 
@@ -564,7 +569,7 @@ export function openForm(host: FamilyDashPanel, e: Event | undefined, o: { id?: 
   ui(host, { toast: null, form: {
     id: ch?.id, occ: c.snap.open.find((x) => x.chore_id === ch?.id)?.id, name: ch?.name ?? '', description: ch?.description ?? '',
     category_id: ch?.category_id ?? c.snap.categories[0]?.id ?? '', where: ch ? whereValue(ch) : whereOf(o.place),
-    places: ch ? [] : [whereOf(o.place)], first_due: '', person: ch?.person ?? '',
+    places: ch ? [] : [whereOf(o.place)], first_due: '', person: ch?.person ?? '', photo: { kind: 'keep' }, reading: 0,
     reset_days: String(ch?.reset_days ?? 7), show_before_days: String(ch?.show_before_days ?? 0), snooze_days: String(ch?.snooze_days ?? 1),
     fixed: ch?.fixed_schedule ?? false, error: '', busy: false,
   } });
@@ -574,6 +579,16 @@ export function openForm(host: FamilyDashPanel, e: Event | undefined, o: { id?: 
 export const formTitle = (host: FamilyDashPanel): string => (host.choresUi.form?.id ? `Edit ${host.choresUi.form.name || 'chore'}` : 'Add chore');
 
 const setForm = (host: FamilyDashPanel, p: Partial<FormDraft>) => { if (host.choresUi.form) ui(host, { form: { ...host.choresUi.form, ...p } }); };
+let pickSeq = 0;
+/** Reads the picked file into the form. A later pick, or a form opened since, makes this answer too late. */
+async function pickPhoto(host: FamilyDashPanel, file: File) {
+  const n = ++pickSeq;
+  setForm(host, { reading: n, error: '' });
+  const r = await readPhoto(file);
+  if (host.choresUi.form?.reading !== n) return;
+  setForm(host, 'data' in r ? { reading: 0, photo: { kind: 'new', data: r.data } } : { reading: 0, error: r.error });
+}
+
 /** <option>s for Who: Anyone, the people, and a kept person who is no longer listed (so saving something else never drops them). */
 const whoOpts = (host: FamilyDashPanel, sel: string) => {
   const list = listed(host);
@@ -587,7 +602,7 @@ const formInput = (d: FormDraft, where: string): Partial<ChoreInput> => ({
 
 async function saveForm(host: FamilyDashPanel) {
   const d = host.choresUi.form, c = ctx(host);
-  if (!d || !c || d.busy) return;
+  if (!d || !c || d.busy || d.reading) return;
   const where = d.id ? [d.where] : d.places;
   const input = formInput(d, where[0] ?? 'house');
   const err = !host.canWrite ? 'A grown-up’s PIN is needed to change chores.' : stale(host) ? staleLine(host.choresAt, Date.now())
@@ -595,22 +610,41 @@ async function saveForm(host: FamilyDashPanel) {
   if (err) { setForm(host, { error: err }); return; }
   setForm(host, { busy: true, error: '' });
   const name = d.name.trim(), made: string[] = [];
-  let due: string | undefined;
-  // One independent chore per ticked place, one after another; the first failure stops the rest.
+  const send = hasPeople(c.snap) ? photoToSend(d.photo) : undefined;
+  let due: string | undefined, missed = 0;
+  const lost = () => (missed ? ` The photo is missing in ${missed}: use Edit to add it.` : '');
+  // One independent chore per ticked place, one after another, each with its photo. A chore that fails stops the rest; a photo doesn't.
   for (const w of where) {
+    let id = '';
     try {
       if (!host.canWrite || stale(host)) throw new Error(host.canWrite ? 'Home Assistant stopped answering.' : 'The PIN time ended.');
       const r = await saveChore(host.hass!, { ...formInput(d, w), name, ...(hasPeople(c.snap) ? { person: d.person || null } : {}) } as ChoreInput, { id: d.id, by: byName(host), ...(d.id || !d.first_due ? {} : { first_due: d.first_due }) });
       applySnap(host, r.snapshot);
       made.push(w);
+      id = r.id;
       due = r.snapshot.open.find((x) => x.chore_id === r.id)?.due;
     } catch (e) {
       setForm(host, { busy: false, places: (host.choresUi.form?.places ?? d.places).filter((x) => !made.includes(x)),
-        error: `${made.length ? `${plural(made.length, 'place')} done. ` : ''}Couldn't add it to ${c.name(w)}: ${why(e)}` });
+        error: `${made.length ? `${plural(made.length, 'place')} done. ` : ''}Couldn't add it to ${c.name(w)}: ${why(e)}${lost()}` });
       return;
     }
+    if (send === undefined) continue;
+    try {
+      if (!host.canWrite || stale(host)) throw new Error(host.canWrite ? 'Home Assistant stopped answering.' : 'The PIN time ended.');
+      applySnap(host, (await savePhoto(host.hass!, id, send, byName(host))).snapshot);
+    } catch (e) {
+      // An edit stays open with the same photo choice, so Save tries again. A new chore exists now: Edit is where its photo goes.
+      if (d.id) {
+        const reason = why(e);
+        setForm(host, { busy: false, error: `Saved, but not the photo: ${reason}${/try again|pick another/i.test(reason) ? '' : ' Try again.'}` });
+        return;
+      }
+      missed++;
+    }
   }
-  toast(host, { text: d.id ? `${name} saved. The open one keeps its due date.` : made.length > 1 ? `${name} added to ${made.length} places.` : `Added ${name}${due ? `. Due ${dayText(due)}.` : '.'}` });
+  toast(host, { text: d.id ? `${name} saved. The open one keeps its due date.`
+    : missed ? (made.length > 1 ? `Added ${name} to ${made.length} places.${lost()}` : `Added ${name}, but not the photo. Use Edit to add it.`)
+      : made.length > 1 ? `${name} added to ${made.length} places.` : `Added ${name}${due ? `. Due ${dayText(due)}.` : '.'}` });
   host.closeSheet();
 }
 
@@ -639,6 +673,9 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
   // A new chore asks Where before Description, so the places are on screen on a short tablet.
   const desc = html`<label class="fld">Description<textarea class="ch-in" rows="2" maxlength="500" .value=${d.description} @input=${(e: Event) => set({ description: val(e) })}></textarea></label>`;
   const reset = Number(d.reset_days);
+  const ch = c.snap.chores.find((x) => x.id === d.id);
+  const photo = hasPeople(c.snap) ? photoField(host, { draft: d.photo, chore: ch, reading: !!d.reading, disabled: stale(host) || d.busy,
+    pick: (f) => void pickPhoto(host, f), remove: () => set({ photo: removedPhoto(!!ch?.photo), reading: 0 }) }) : nothing;
   const num = (label: string, key: 'reset_days' | 'show_before_days' | 'snooze_days', min: number) => html`<label class="fld">${label}
     <input class="ch-in" type="number" min=${min} inputmode="numeric" .value=${d[key]} @input=${(e: Event) => set({ [key]: val(e) })}></label>`;
   return html`<form class="addform ch-form" novalidate @submit=${(e: Event) => { e.preventDefault(); void saveForm(host); }}>
@@ -651,11 +688,12 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
     : html`<label class="fld">First due on (optional)<input class="ch-in" type="date" .value=${d.first_due} @input=${(e: Event) => set({ first_due: val(e) })}></label>`}
         ${hasPeople(c.snap) ? html`<label class="fld">Who<select class="ch-in ch-n48" @change=${(e: Event) => set({ person: val(e) })}>${whoOpts(host, d.person)}</select></label>` : nothing}
       </div>
+      ${d.id ? photo : nothing}
       ${d.id ? nothing : html`<fieldset class="ch-places"><legend>Where: tick every place that needs it</legend><div>${whereList(c, d.places).map((o) => (o.divider ? html`<hr>` : html`
         <label class="fld chk ${o.indent ? 'in' : ''}"><input type="checkbox" .checked=${d.places.includes(o.value)} @change=${(e: Event) => {
     const on = (e.target as HTMLInputElement).checked;
     set({ places: whereList(c, d.places).filter((x) => !x.divider && (x.value === o.value ? on : d.places.includes(x.value))).map((x) => x.value) });
-  }}><span>${o.label}${o.value.startsWith('floor:') ? ' · whole floor' : ''}</span></label>`))}</div></fieldset>${desc}`}
+  }}><span>${o.label}${o.value.startsWith('floor:') ? ' · whole floor' : ''}</span></label>`))}</div></fieldset>${desc}${photo}`}
       <div class="ch-three">${num('Every (days)', 'reset_days', 1)}${num('Show early (days)', 'show_before_days', 0)}${num('Snooze (days)', 'snooze_days', 0)}</div>
       <label class="fld chk"><input type="checkbox" .checked=${d.fixed} @change=${(e: Event) => set({ fixed: (e.target as HTMLInputElement).checked })}><span>Keep a fixed schedule (next due counts from the old due date)</span></label>
       <p class="muted ch-note">${d.id && open ? `New periods apply from the next one. The open one stays due ${dayText(open.due)}; use Restart schedule to move it.`
@@ -666,7 +704,7 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
           ?disabled=${off(host)} @confirm=${() => archive(host)}></hold-button></div>` : nothing}
       <div class="formfoot">
         ${d.error ? html`<p class="ch-err" role="alert">${d.error}</p>` : nothing}
-        <button class="save" type="submit" ?disabled=${d.busy || stale(host)}>${d.busy ? 'Saving…' : d.id ? 'Save changes' : d.places.length > 1 ? `Add to ${d.places.length} places` : 'Add chore'}</button>
+        <button class="save" type="submit" ?disabled=${d.busy || !!d.reading || stale(host)}>${d.busy ? 'Saving…' : d.id ? 'Save changes' : d.places.length > 1 ? `Add to ${d.places.length} places` : 'Add chore'}</button>
       </div></form>`;
 }
 

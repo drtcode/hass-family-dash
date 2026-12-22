@@ -2,7 +2,7 @@
 // Archive's hold, All chores, the report, Manage chores, the Now chip, kid-safe (view only), the socket down, and the integration missing.
 // The harness flag ?chores=1 (src/dev/chores-mock.ts) gives about 20 made-up chores; ?chores=offline, empty and 0 are in the harness header.
 // v0.31.1 adds: the 30 s poll (quiet is not stale), First due on, several places at once, rows edited in place, export and import.
-// v0.36.0 adds (?chores=people, v35; &me=1): an assigned person, "Who did it?", what a signed-in kid may tick, and streaks.
+// v0.36.0 adds (?chores=people, v35; &me=1): an assigned person, "Who did it?", what a signed-in kid may tick, streaks and photos.
 // Run alone: npm run test:ui -- --only 49
 import { readFileSync } from 'node:fs';
 import { check, settled, open, panel, advance, hold, grownUp, until } from '../helpers.mjs';
@@ -657,5 +657,151 @@ export default async function () {
       check(`Streaks (chores=${flag}): no streak lines`, (await panel(old.page).locator('.ch-streaks').count()) === 0);
       await old.page.close();
     }
+  }
+  {
+    // v0.36.0: photos: add in the form, open from the row, change, remove; what is sent has no metadata and is small
+    const { page } = await rooms('people', T);
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await spy(p);
+    const rowOf = (name) => p.locator('.ch-row', { has: page.locator(`.ch-t b:text-is("${name}")`) });
+    const see = (name) => p.getByRole('button', { name: `See how ${name} should look` });
+    check('Photo: a row with a photo has the button first, at 56 px; a row without has none', (await rowOf('Toilet').locator('.ch-acts button').first().getAttribute('aria-label')) === 'See how Toilet should look'
+      && (await size(see('Toilet')))[0] === 56 && (await rowOf('Vacuum').locator('.ch-photo').count()) === 0);
+    await press(page, see('Toilet'));
+    await until(async () => (await m.locator('img.ch-pic').count()) === 1);
+    check('Photo: the sheet shows the picture and the description', (await head(m)) === 'How Toilet should look' && /^data:image\/jpeg;base64,\/9j\//.test(await m.locator('img.ch-pic').getAttribute('src')) && /Clean toilet inside and out/.test(await m.textContent()));
+    check('Photo: the picture is at most 60 % of the screen', (await size(m.locator('img.ch-pic')))[1] <= 617 * 0.6 + 1);
+    await page.keyboard.press('Escape'); await settled(page);
+    // A JPEG with a made-up EXIF block, 3000 x 2000, drawn here
+    const big = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 3000; c.height = 2000; const g = c.getContext('2d'); g.fillStyle = '#888'; g.fillRect(0, 0, 3000, 2000); g.fillStyle = '#222'; g.fillRect(400, 300, 900, 700); return c.toDataURL('image/jpeg', 0.9).split(',')[1]; }), 'base64');
+    const note = Buffer.from('Exif\0\0MM\0*\0\0\0\x08\0\0made-up', 'latin1');
+    const exif = Buffer.concat([big.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, note.length + 2]), note, big.subarray(2)]);
+    const pick = (buffer, name = 'picture.jpg') => m.locator('input[type=file]').setInputFiles({ name, mimeType: 'image/jpeg', buffer });
+    await press(page, p.getByRole('button', { name: 'Edit Vacuum' }));
+    check('Photo: the form offers Add photo, and takes JPEG, PNG and WebP with no capture', (await m.locator('input[type=file]').getAttribute('accept')) === 'image/jpeg,image/png,image/webp' && (await m.locator('input[type=file]').getAttribute('capture')) === null && /Add photo/.test(await m.locator('.ch-photof').textContent()));
+    await pick(Buffer.from('not a picture'), 'notes.jpg');
+    await until(async () => (await m.locator('.ch-err').count()) === 1);
+    check('Photo: a text file named .jpg is refused in plain words', /This device can’t read that picture\. Try a JPEG or PNG\./.test(await m.locator('.ch-err').textContent()) && (await m.locator('img.ch-thumb').count()) === 0);
+    await pick(exif);
+    await until(async () => (await m.locator('img.ch-thumb').count()) === 1);
+    check('Photo: a small preview with Change and Remove, and nothing sent before Save', (await m.locator('.ch-photof').textContent()).includes('Change') && (await m.getByRole('button', { name: 'Remove' }).count()) === 1 && (await sent(p, 'house_chores/photo/save')).length === 0);
+    await press(page, m.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await sent(p, 'house_chores/photo/save')).length === 1);
+    const [{ data }] = await sent(p, 'house_chores/photo/save');
+    const dims = await page.evaluate((d) => new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.src = `data:image/jpeg;base64,${d}`; }), data);
+    check('Photo: 3000 x 2000 is sent at 1280 x 853, 300 KB at most, with no Exif', dims.join('x') === '1280x853' && Buffer.from(data, 'base64').length <= 300 * 1024 && !Buffer.from(data, 'base64').includes('Exif') && exif.includes('Exif'), dims.join('x'));
+    await until(async () => (await see('Vacuum').count()) === 1);
+    await press(page, see('Vacuum'));
+    await until(async () => (await m.locator('img.ch-pic').count()) === 1);
+    check('Photo: it opens from the row', (await m.locator('img.ch-pic').evaluate((i) => i.decode().then(() => i.naturalWidth))) === 1280);
+    await page.keyboard.press('Escape'); await settled(page);
+    // Change, then Remove
+    await press(page, p.getByRole('button', { name: 'Edit Vacuum' }));
+    await until(async () => (await m.locator('img.ch-thumb').count()) === 1);
+    await pick(big);
+    await until(async () => (await m.locator('img.ch-thumb[alt="The new photo"]').count()) === 1);
+    await press(page, m.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await sent(p, 'house_chores/photo/save')).length === 2);
+    await until(async () => (await m.count()) === 0);
+    await press(page, p.getByRole('button', { name: 'Edit Vacuum' }));
+    await press(page, m.getByRole('button', { name: 'Remove' }));
+    check('Photo: after Remove the form offers Add photo, and nothing is sent yet', /Add photo/.test(await m.locator('.ch-photof').textContent()) && (await sent(p, 'house_chores/photo/save')).length === 2);
+    await press(page, m.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await sent(p, 'house_chores/photo/save')).length === 3);
+    check('Photo: Remove sends no picture and the row loses its button', (await sent(p, 'house_chores/photo/save'))[2].data === null && await until(async () => (await see('Vacuum').count()) === 0).then(() => true));
+    await page.close();
+  }
+  {
+    // v0.36.0: an untouched photo is never sent, loading or failed; a failed photo/save says so and can be done again
+    const { page } = await rooms('people', T);
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await spy(p);
+    /** The next calls of one kind hang or fail; `null` puts the mock back. */
+    const trouble = (type, how) => p.evaluate((el, o) => { const h = el.hass; h.__real ??= h.callWS; h.callWS = o.how ? (msg) => { if (msg.type !== o.type) return h.__real(msg); window.__ws.push(msg); return o.how === 'hang' ? new Promise(() => {}) : Promise.reject(new Error('Connection lost')); } : h.__real; }, { type, how });
+    await trouble('house_chores/photo', 'hang');
+    await press(page, p.getByRole('button', { name: 'Edit Toilet' }));
+    check('Photo: Change and Remove show while the preview is loading', /Loading the photo…/.test(await m.locator('.ch-photof').textContent()) && (await m.getByRole('button', { name: 'Remove' }).count()) === 1);
+    await press(page, m.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await m.count()) === 0);
+    check('Photo: saving an edit untouched while it loads sends no photo/save', (await sent(p, 'house_chores/photo/save')).length === 0);
+    await page.close();
+    const two = await rooms('people', T);
+    const q = panel(two.page);
+    const n = q.locator('dash-modal');
+    await until(async () => (await q.locator('.ch-pn').count()) > 0);
+    await press(two.page, q.getByRole('tab', { name: /All chores/ }));
+    await spy(q);
+    const bad = (type, how, nth = 0) => q.evaluate((el, o) => { const h = el.hass; h.__real ??= h.callWS; let i = 0; h.callWS = o.how ? (msg) => (msg.type === o.type && (!o.nth || ++i === o.nth) ? (window.__ws.push(msg), Promise.reject(new Error('Connection lost'))) : h.__real(msg)) : h.__real; }, { type, how, nth });
+    await bad('house_chores/photo', 'fail');
+    await press(two.page, q.getByRole('button', { name: 'Edit Toilet' }));
+    await until(async () => /Couldn’t load the photo\./.test(await n.locator('.ch-photof').textContent()));
+    check('Photo: a failed preview says so, with Try again, Change and Remove', (await n.getByRole('button', { name: 'Try again' }).count()) === 1 && (await n.getByRole('button', { name: 'Remove' }).count()) === 1);
+    await press(two.page, n.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await n.count()) === 0);
+    check('Photo: saving after it failed sends no photo/save, and the photo stays', (await sent(q, 'house_chores/photo/save')).length === 0 && (await q.getByRole('button', { name: 'See how Toilet should look' }).count()) === 1);
+    await bad('house_chores/photo', null);
+    const small = Buffer.from(await two.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; return c.toDataURL('image/jpeg', 0.8).split(',')[1]; }), 'base64');
+    const pick = async () => { await n.locator('input[type=file]').setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: small }); await until(async () => (await n.locator('img.ch-thumb[alt="The new photo"]').count()) === 1); };
+    // On an edit
+    await press(two.page, q.getByRole('button', { name: 'Edit Fridge clean-out' }));
+    await pick();
+    await bad('house_chores/photo/save', 'fail');
+    await press(two.page, n.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await n.locator('.ch-err').count()) === 1);
+    check('Photo: only the photo failed on an edit: the form stays, says so and keeps the picture', /^Saved, but not the photo: .*Try again/.test(await n.locator('.ch-err').textContent()) && (await n.locator('img.ch-thumb').count()) === 1);
+    await bad('house_chores/photo/save', null);
+    await press(two.page, n.getByRole('button', { name: 'Save changes' }));
+    await until(async () => (await n.count()) === 0);
+    check('Photo: Save again sends it', (await q.getByRole('button', { name: 'See how Fridge clean-out should look' }).count()) === 1);
+    // On a new chore
+    const add = async (name, places) => {
+      await press(two.page, q.getByRole('button', { name: 'Manage chores' })); await press(two.page, n.getByRole('button', { name: 'Add chore' }));
+      await n.locator('input[type=text]').fill(name);
+      for (const place of places) await n.locator('.ch-places label', { hasText: place }).locator('input').check();
+      await pick();
+    };
+    await add('Sample polish', []);
+    await bad('house_chores/photo/save', 'fail');
+    await press(two.page, n.getByRole('button', { name: 'Add chore', exact: true }));
+    await until(async () => /not the photo/.test(await toastText(q)));
+    check('Photo: on a new chore the form closes and the toast says to use Edit', (await toastText(q)) === 'Added Sample polish, but not the photo. Use Edit to add it.' && (await head(n)) === 'Manage chores', await toastText(q));
+    await bad('house_chores/photo/save', null);
+    await two.page.keyboard.press('Escape'); await settled(two.page);
+    await add('Sample buff', ['Kitchen', 'Lounge']);
+    await bad('house_chores/photo/save', 'fail', 2);
+    await press(two.page, n.getByRole('button', { name: 'Add to 3 places' }));
+    await until(async () => /3 places/.test(await toastText(q)));
+    check('Photo: with several places all chores are made, and the toast says how many lack it', (await toastText(q)) === 'Added Sample buff to 3 places. The photo is missing in 1: use Edit to add it.'
+      && (await n.locator('input[aria-label="Name of Sample buff"]').count()) === 3, await toastText(q));
+    await two.page.close();
+  }
+  {
+    // v0.36.0: photos on the view-only wall tablet and on a phone
+    const { page } = await rooms('people', T, '&user=kiosk');
+    const p = panel(page);
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await press(page, p.getByRole('button', { name: 'See how Toilet should look' }));
+    await until(async () => (await p.locator('dash-modal img.ch-pic').count()) === 1);
+    check('Photo: the view-only tablet has the button and opens it, with nothing to change', (await p.locator('.ch-ibtn:not(.ch-photo)').count()) === 0 && (await p.locator('dash-modal .ch-btn, dash-modal input').count()) === 0);
+    await page.close();
+    const phone = await rooms('people', P);
+    const q = panel(phone.page);
+    await until(async () => (await q.locator('.ch-pn').count()) > 0);
+    await press(phone.page, q.getByRole('tab', { name: /All chores/ }));
+    const fits = () => phone.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    check('Phone (390): the Photo button is 48 px and nothing overflows', (await size(q.locator('.ch-photo'))).join('x') === '48x48' && await fits());
+    await press(phone.page, q.getByRole('button', { name: 'Edit Toilet' }));
+    const n = q.locator('dash-modal');
+    await until(async () => (await n.locator('img.ch-thumb').count()) === 1);
+    check('Phone (390): the form’s new controls are 48 px at least', (await size(n.locator('.ch-photof .ch-file')))[1] >= 48 && (await size(n.getByRole('button', { name: 'Remove' })))[1] >= 48
+      && (await size(n.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).locator('select')))[1] >= 48 && await fits());
+    await phone.page.close();
   }
 }

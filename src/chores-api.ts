@@ -85,6 +85,13 @@ export const saveChore = (h: Hass, input: ChoreInput, o: { id?: string; by?: str
 export const archiveChore = (h: Hass, id: string, by?: string) =>
   call<{ snapshot: ChoresSnapshot }>(h, { type: 'house_chores/chore/archive', chore_id: id, ...(by ? { by } : {}) });
 
+/** A chore's photo (v0.36): base64 JPEG. `not_found` when it has none. */
+export const getPhoto = (h: Hass, choreId: string) => call<{ photo: string; data: string }>(h, { type: 'house_chores/photo', chore_id: choreId });
+
+/** Replaces the chore's photo; `data` null removes it. */
+export const savePhoto = (h: Hass, choreId: string, data: string | null, by?: string) =>
+  call<{ photo: string | null; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/photo/save', chore_id: choreId, data, ...(by ? { by } : {}) });
+
 export const saveCategory = (h: Hass, c: Pick<ChoreCategory, 'name' | 'icon'> & { id?: string; sort?: number }) =>
   call<{ id: string; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/category/save', ...(({ id, ...rest }) => ({ ...rest, ...(id ? { category_id: id } : {}) }))(c) });
 
