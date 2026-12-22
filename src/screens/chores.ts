@@ -22,7 +22,7 @@ import {
   formError, hiddenUntilText, historyCsv, historyOutcome, ICON_KEYS, isVisible, makePlaceOf, OTHER_PLACE, pctText, pickCategory, placeName, plural,
   resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS, POLL_MS,
   buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
-  askPeople, asksWho, doneCredit, hasPeople, mayTick, NOT_LISTED, personName,
+  askPeople, asksWho, doneCredit, hasPeople, mayTick, NOT_LISTED, personName, streakLines,
   type ChorePerson, type ChoreVM, type ImportPlan, type PlaceCard, type RowDraft,
 } from '../chores';
 import {
@@ -391,6 +391,7 @@ export function renderAllChores(host: FamilyDashPanel): TemplateResult {
   const present = c.snap.categories.filter((k) => c.vms.some((v) => v.chore.category_id === k.id)).sort((a, b) => a.sort - b.sort);
   const cat = present.some((k) => k.id === u.cat) ? u.cat : 'all';
   const groups = allChoresGroups(c.vms, { cat, place: u.place, snoozed: u.snoozed, next30: u.next30 });
+  const streaks = streakLines(c.snap, listed(host));
   const tog = (label: string, on: boolean, fn: () => void) => html`<button aria-pressed=${on ? 'true' : 'false'} @click=${fn}>${label}</button>`;
   return html`${staleBanner(host)}${viewOnly(host)}
       <div class="ch-filters">
@@ -402,6 +403,7 @@ export function renderAllChores(host: FamilyDashPanel): TemplateResult {
         <div class="seg">${tog('Include snoozed', u.snoozed, () => ui(host, { snoozed: !u.snoozed }))}${tog('Next 30 days', u.next30, () => ui(host, { next30: !u.next30 }))}</div>
         ${host.canWrite ? html`<button class="ch-btn ch-manage" ?disabled=${off(host)} @click=${(e: Event) => host.openSheet({ kind: 'chores' }, e)}>Manage chores</button>` : nothing}
       </div>
+      ${streaks.length ? html`<ul class="ch-streaks" aria-label="On time in a row">${streaks.map((x) => html`<li class="num">${x.name} · ${x.words}</li>`)}</ul>` : nothing}
       ${groups.map((g) => html`<section class="card" aria-label=${g.title}>
         <div class="ch-gh"><h2>${g.title}</h2><span class="num muted">${g.rows.length}</span></div>${g.rows.map((v) => row(host, c, v, true))}</section>`)}
       ${groups.length ? nothing : html`<section class="card"><p class="muted">${c.vms.length ? 'Nothing due here. Try another room or turn on Next 30 days.' : 'No chores yet.'}</p></section>`}`;
@@ -480,6 +482,7 @@ export function renderReport(host: FamilyDashPanel): TemplateResult {
   const list = (title: string, items: TemplateResult[], none: string) => html`<section class="card" aria-label=${title}><h2 class="ch-h">${title}</h2>${items.length ? items : html`<p class="muted">${none}</p>`}</section>`;
   const li = (a: string, b: string, end: TemplateResult | string) => html`<div class="ch-li"><span><b>${a}</b>${b ? html` <span class="muted">· ${b}</span>` : nothing}</span>${end}</div>`;
   const rows = s.all ?? r.history;
+  const streaks = streakLines(c.snap, listed(host));
   return html`${staleBanner(host)}${bar}
       <div class="ch-tiles">${tiles.map(([l, v, n]) => html`<div class="card ch-tile"><p class="ch-tl">${l}</p><p class="ch-tv num">${v}</p><p class="ch-tl">${n}</p></div>`)}</div>
       <section class="card" aria-labelledby="ch-grid-h"><h2 id="ch-grid-h" class="ch-h">Done on time, by room and category</h2>
@@ -490,6 +493,8 @@ export function renderReport(host: FamilyDashPanel): TemplateResult {
         ${list('Most snoozed', r.most_snoozed.map((x) => li(name(x.chore_id), where(x.chore_id), html`<span class="ch-pill soon">${plural(x.count, 'snooze')}</span>`)), 'No snoozes in this period.')}
         ${list('Recently skipped', r.recent_skips.map((x) => li(name(x.chore_id), where(x.chore_id), html`<span class="muted">${dayText(x.closed_on)}</span>`)), 'Nothing skipped.')}
         ${list('Who did it', r.who.map((x) => li(x.by, '', html`<b class="num">${plural(x.done, 'chore')}</b>`)), 'Nobody yet.')}
+        ${streaks.length ? html`<section class="card" aria-label="On time in a row"><h2 class="ch-h">On time in a row</h2><p class="muted ch-note">Now, not only this period.</p>
+          ${streaks.map((x) => li(x.name, '', html`<span class="num">${x.words}</span>`))}</section>` : nothing}
       </div>
       <section class="card" aria-labelledby="ch-hist-h"><div class="ch-gh"><h2 id="ch-hist-h">History</h2>
         <button class="ch-btn" @click=${() => downloadCsv(host)}>Download CSV</button></div>

@@ -2,7 +2,7 @@
 // Archive's hold, All chores, the report, Manage chores, the Now chip, kid-safe (view only), the socket down, and the integration missing.
 // The harness flag ?chores=1 (src/dev/chores-mock.ts) gives about 20 made-up chores; ?chores=offline, empty and 0 are in the harness header.
 // v0.31.1 adds: the 30 s poll (quiet is not stale), First due on, several places at once, rows edited in place, export and import.
-// v0.36.0 adds (?chores=people, v35; &me=1): an assigned person, "Who did it?" and what a signed-in kid may tick.
+// v0.36.0 adds (?chores=people, v35; &me=1): an assigned person, "Who did it?", what a signed-in kid may tick, and streaks.
 // Run alone: npm run test:ui -- --only 49
 import { readFileSync } from 'node:fs';
 import { check, settled, open, panel, advance, hold, grownUp, until } from '../helpers.mjs';
@@ -619,5 +619,43 @@ export default async function () {
     await until(async () => /Added Sample wipe/.test(await toastText(p)));
     check('Old integration: the save sends no person', !('person' in (await sent(p, 'house_chores/chore/save'))[0]));
     await page.close();
+  }
+  {
+    // v0.36.0: streaks on All chores and the report, never on Now
+    const { page } = await rooms('people', { width: 1097, height: 900 }, '&me=1&kids=1');
+    const p = panel(page);
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    const lines = async () => (await p.locator('.ch-streaks li').allTextContents()).map((t) => t.trim()).join('|');
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    check('Streaks: one line per person on All chores', (await lines()) === 'Robin · 5 on time in a row|Sam · none in a row yet|Kai · 12 on time in a row|Noor · none in a row yet'
+      || (await lines()) === 'Robin · 5 on time in a row|Sam · none in a row yet|Kai · 12 on time in a row', await lines());
+    await press(page, p.getByRole('button', { name: 'Mark Fridge clean-out done' }));
+    await until(async () => /Robin · 6 /.test(await lines()));
+    check('Streaks: a tick on time raises my line by one', /Robin · 6 on time in a row/.test(await lines()), await lines());
+    await press(page, p.locator('.ch-toast .ch-un'));
+    await until(async () => /Robin · 5 /.test(await lines()));
+    check('Streaks: Undo lowers it again', /Robin · 5 on time in a row/.test(await lines()));
+    await press(page, p.getByRole('button', { name: 'Mark Toilet done' }));
+    await until(async () => /Robin · none/.test(await lines()));
+    check('Streaks: ticking an overdue one sets it to none', /Robin · none in a row yet/.test(await lines()), await lines());
+    await press(page, p.getByRole('button', { name: 'Mark Vacuum done' }));
+    await press(page, p.locator('dash-modal .ch-wholist button', { hasText: 'Kai' }));
+    await until(async () => /Kai · 13/.test(await lines()));
+    check('Streaks: crediting Kai raises Kai\u2019s line, not mine', /Robin · none in a row yet/.test(await lines()) && /Kai · 13 on time in a row/.test(await lines()), await lines());
+    await press(page, p.getByRole('tab', { name: /Chore report/ }));
+    await until(async () => (await p.locator('.ch-tile').count()) === 6);
+    const card = p.locator('section[aria-label="On time in a row"]');
+    check('Streaks: the report has the same list, and says it is not only this period', /Kai13 on time in a row/.test((await card.textContent()).replace(/\s*\n\s*/g, '')) && /Now, not only this period\./.test(await card.textContent()));
+    await press(page, p.getByRole('tab').first());
+    await page.close();
+    const now = await open('?sun=up&chores=people', T, { fixtures: 'sample' });
+    check('Streaks: Now shows none', !/in a row/.test(await panel(now.page).textContent()));
+    await now.page.close();
+    for (const flag of ['1', 'v35']) {
+      const old = await rooms(flag);
+      await press(old.page, panel(old.page).getByRole('tab', { name: /All chores/ }));
+      check(`Streaks (chores=${flag}): no streak lines`, (await panel(old.page).locator('.ch-streaks').count()) === 0);
+      await old.page.close();
+    }
   }
 }

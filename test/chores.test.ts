@@ -5,7 +5,7 @@ import {
   defaultHouseArea, defaultSnoozeDays, everyText, extraCards, extraFloorTabs, formError, hiddenUntilText, historyCsv, historyOutcome,
   isVisible, makePlaceOf, nextDue, pctText, pickCategory, placeKey, placeName, resolveHouseArea, roomCategories, showFrom, snoozeError,
   snoozeUntil, sortVMs, stripText, whereFromValue, whereOptions, whereValue,
-  SOMEONE_ELSE, askPeople, asksWho, doneCredit, hasPeople, mayTick, personName,
+  SOMEONE_ELSE, askPeople, asksWho, doneCredit, hasPeople, mayTick, personName, streakLines,
   buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
 } from '../src/chores.ts';
 import type { ChorePerson, ChoreVM } from '../src/chores.ts';
@@ -901,4 +901,30 @@ test('mock: the integration from before v0.36 has no person and no streaks, and 
   }
   assert.deepEqual(mock('1').peek().streaks, {});
   assert.ok(mock('1').peek().chores.every((c) => c.person === null));
+});
+
+test('streakLines: people with an entry or an assigned chore, in the order of Now; the words for none, 0, 1 and 5', () => {
+  const chores = [chore('a', { person: 'name:noor' }), chore('b', { person: 'person.gone' })];
+  const lines = streakLines({ chores, streaks: { 'name:kai': 5, 'person.sam': 1, 'person.robin': 0, 'person.gone': 3 } }, FOLK);
+  assert.deepEqual(lines.map((l) => `${l.name} · ${l.words}`), ['Robin · none in a row yet', 'Sam · 1 on time', 'Kai · 5 on time in a row', 'Noor · none in a row yet']);
+  assert.deepEqual(streakLines({ chores: [], streaks: {} }, FOLK), []);
+  assert.deepEqual(streakLines({ chores }, FOLK), [], 'an older integration');
+});
+
+test('mock: a Done on time raises the streak, a late one ends it, Undo takes it back; skip and an uncredited Done change nothing', async () => {
+  const m = mock('people');
+  m.assign(['person.robin', 'person.sam', 'name:kai']);
+  const streak = () => m.peek().streaks!;
+  assert.deepEqual([streak()['person.robin'], streak()['person.sam'], streak()['name:kai']], [5, 0, 12]);
+  const occOf = (name: string) => { const c = m.peek().chores.find((x) => x.name === name)!; return m.peek().open.find((o) => o.chore_id === c.id)!.id; };
+  const tick = (name: string, o: Record<string, unknown> = {}) => ws(m, { type: 'house_chores/act', occurrence_id: occOf(name), action: 'done', ...o });
+  const onTime = await tick('Fridge clean-out', { person: 'person.robin' });
+  assert.equal(streak()['person.robin'], 6);
+  await ws(m, { type: 'house_chores/undo', action_id: onTime.action_id });
+  assert.equal(streak()['person.robin'], 5);
+  await tick('Test smoke alarms');
+  await ws(m, { type: 'house_chores/act', occurrence_id: occOf('Gutters'), action: 'skip' });
+  assert.deepEqual([streak()['person.robin'], streak()['name:kai']], [5, 12]);
+  await tick('Toilet', { person: 'person.robin' }); // two days overdue
+  assert.equal(streak()['person.robin'], 0);
 });

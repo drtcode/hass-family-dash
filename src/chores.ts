@@ -41,6 +41,7 @@
 //     mayTick(chore, who)          may this screen tick it      asksWho(chore, me)   must it ask "Who did it?"
 //     askPeople(people, assigned, me)   the question's buttons, in order      doneCredit(...)   the `person` and `by` of a Done
 //     personName(people, key)      a row's words for the assigned person
+//     streakLines(snap, people)    who has an "on time in a row" line, and its words
 //     band(ok, total)              'hi' | 'mid' | 'lo' | 'none'           completion(report)   done / (done + skipped + overdue in period)
 //     historyOutcome(item)         text and tone for a history row       historyCsv(items, names)   the Download CSV text
 
@@ -214,6 +215,16 @@ export function doneCredit(s: Pick<ChoresSnapshot, 'streaks'>, c: Pick<Chore, 'p
 /** The assigned person's first name; '' for a chore for anyone. A key is never shown (D22). */
 export const personName = (people: ChorePerson[], key: string | null | undefined): string =>
   (key ? people.find((p) => p.key === key)?.name ?? NOT_LISTED : '');
+
+/** "5 on time in a row". The integration works the number out; 0 and no entry read the same. */
+const streakWords = (n: number | undefined): string => (!n ? 'none in a row yet' : n === 1 ? '1 on time' : `${n} on time in a row`);
+/** One line for each person with a streak entry or an assigned chore, in the order of `people` (the order of Now). */
+export function streakLines(s: Pick<ChoresSnapshot, 'streaks' | 'chores'>, people: ChorePerson[]): Array<{ key: string; name: string; words: string }> {
+  const n = s.streaks;
+  if (!n) return [];
+  return people.filter((p) => n[p.key] !== undefined || s.chores.some((c) => c.person === p.key))
+    .map((p) => ({ key: p.key, name: p.name, words: streakWords(n[p.key]) }));
+}
 
 // ---------- places (decision 8) ----------
 

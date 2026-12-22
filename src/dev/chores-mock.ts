@@ -3,7 +3,8 @@
 //                   (area, floor, whole house, a room that no longer exists -> "Other rooms")
 //   ?chores=empty   the integration, no chores
 //   ?chores=old     like 1, from before v0.31.1: its snapshot has no `boot` (and none of v0.36's fields)
-//   ?chores=people  like 1, with v0.36's integration in use: some chores assigned to the first two people with logins, and to Kai with &kids=1
+//   ?chores=people  like 1, with v0.36's integration in use: some chores assigned to the first two people with logins, and to Kai with &kids=1;
+//                   streaks of 5 (the first), 0 (the second) and 12 (Kai)
 //   ?chores=v35     like 1, from before v0.36: no `person` or `streaks`, and a message that has `person` is refused
 //   ?chores=many    80 chores (scrolling, the report)
 //   ?chores=offline like 1, but the socket drops 1.5 s after the first snapshot: every later command fails
@@ -120,11 +121,25 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     seed(SAMPLES[18], 80);
   } else if (mode !== 'empty') SAMPLES.forEach(seed);
 
+  /** Every Done with a credited person, in the order it was ticked: what the streaks are worked out from, as report.py does. */
+  const credited: Array<{ person: string; onTime: boolean }> = [];
+  const streaks = (): Record<string, number> => {
+    const out: Record<string, number> = {}, ended = new Set<string>();
+    for (let i = credited.length - 1; i >= 0; i--) {
+      const x = credited[i];
+      out[x.person] ??= 0;
+      if (!x.onTime) ended.add(x.person);
+      else if (!ended.has(x.person)) out[x.person]++;
+    }
+    return out;
+  };
+
   /** ?chores=people: whose chore is whose, once the harness knows who is in the house. Keys: the first login, the second, Kai. */
   function assign(keys: Array<string | undefined>) {
     if (mode !== 'people') return;
     [['Fridge clean-out', 'Toilet'], ['Dishwasher filter', 'Range hood filter', 'Change sheets'], ['Vacuum', 'Wipe the doormat']].forEach((names, i) => {
       for (const c of chores) if (keys[i] && names.includes(c.name)) c.person = keys[i];
+      for (let n = 0; keys[i] && n < [5, 1, 12][i]; n++) credited.push({ person: keys[i], onTime: i !== 1 }); // the second one's last was late
     });
   }
 
@@ -133,7 +148,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
   const snapshot = (): ChoresSnapshot => ({
     today: todayKey, categories: categories.map((c) => ({ ...c })), chores: chores.filter((c) => c.active).map(sent),
     open: open.map((o) => ({ ...o })), settings: { ...settings, summary_targets: [...settings.summary_targets] }, rev, ...(mode === 'old' ? {} : { boot }),
-    ...(legacy ? {} : { streaks: {} }),
+    ...(legacy ? {} : { streaks: streaks() }),
   });
   let pushTimer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
@@ -184,7 +199,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     const o = openOf(msg.occurrence_id);
     const c = choreOf(o.chore_id);
     const by = who(msg);
-    if (msg.person !== undefined) personOf(msg.person);
+    const person = msg.person === undefined ? null : personOf(msg.person);
     const action = msg.action;
     if (action === 'snooze') {
       const days = msg.days;
@@ -206,9 +221,11 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     if (action !== 'done' && action !== 'skip') throw fail('invalid', 'That is not something a chore can do.');
     o.state = action === 'done' ? 'done' : 'skipped';
     const rec = record(c, o, o.state, by);
+    const credit = action === 'done' && person ? { person, onTime: todayKey <= o.due } : null;
+    if (credit) credited.push(credit);
     const next: Occurrence = { id: id('occ'), chore_id: c.id, due: action === 'done' ? nextDue(todayKey, o.due, c.reset_days, c.fixed_schedule) : addDays(todayKey, c.reset_days), state: 'open', snoozed_until: null, snooze_count: 0 };
     replaceOpen(o, next);
-    return log(action, c.id, () => { hist.splice(hist.indexOf(rec), 1); o.state = 'open'; replaceOpen(next, o); });
+    return log(action, c.id, () => { hist.splice(hist.indexOf(rec), 1); if (credit) credited.splice(credited.indexOf(credit), 1); o.state = 'open'; replaceOpen(next, o); });
   }
 
   function checkWhere(kind: unknown, wid: unknown) {

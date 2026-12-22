@@ -159,6 +159,7 @@ export const choresStyles = css`
   .ch-notick { width: 56px; height: 56px; flex: none; }
   .ch-whodid { display: flex; flex-direction: column; align-items: center; gap: var(--s4); text-align: center; }
   .ch-wholist { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s3); }
+  .ch-streaks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
   .ch-av { width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-weight: 700; flex: none; }
 
   /* A phone: 44 px taps, the icon buttons under the text, the table and the filters wrap */
