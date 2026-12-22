@@ -527,9 +527,10 @@ export function openArrPop(host: FamilyDashPanel, tab: ArrTab, f: FoundVM, e: Ev
   const app = appOf(tab);
   const cfg = config.arr?.[app];
   const m = host.arrAddOpt;
-  const opt = addDefaults(cfg, namedTags(cfg, host.arrTags[app]), { person: arrDefaultPerson(host), quality: config.arr?.quality },
+  const start = arrDefaultPerson(host);
+  const opt = addDefaults(cfg, namedTags(cfg, host.arrTags[app]), { person: start, quality: config.arr?.quality },
     people(host.hass!).map(personKey), { person: m.person, monitor: m.monitor, when: m.when, quality: m.quality, tags: m.tags[tab] });
-  host.arrPop = { tab, f, opt, btn: e.currentTarget as HTMLElement };
+  host.arrPop = { tab, f, opt, start, btn: e.currentTarget as HTMLElement };
 }
 
 /** Close the popover (Cancel, a tap outside, Esc, a scroll). Cancel never changes what's remembered. */
@@ -585,8 +586,9 @@ export function popAdd(host: FamilyDashPanel, e: Event) {
   const cfg = config.arr?.[appOf(tab)];
   const dflt = defaultTier(config.arr?.quality, cfg);
   const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: host.kidsNow, quality: opt.quality, dflt });
-  // The default is not remembered as a pick: Family shown before a kid signs in must not stick after they do (I-066).
-  const person = opt.person === arrDefaultPerson(host) ? null : opt.person;
+  // The default is not remembered as a pick: Family shown before a kid signs in must not stick after they do, nor a kid after
+  // idle ends their sign-in under the open popover. So compare with the default it opened with, not today's (I-066).
+  const person = opt.person === pop.start ? null : opt.person;
   host.arrAddOpt = { monitor: opt.monitor, when: opt.when, quality: opt.quality, person, tags: { ...host.arrAddOpt.tags, [tab]: opt.tags } };
   closePop(host, false);
   gate(host, locked, (pinned) => { if (pinned) openArrAdd(host, tab, undefined, true); arrAddOne(host, tab, f, opt); }, e, (key) => kidMayAdd(key, f.cert, opt.quality, dflt));

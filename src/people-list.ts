@@ -34,7 +34,7 @@ export function addedNote(h: Hass, entity: string): string {
   if (config.adults?.includes(entity)) return 'Grown-up: `adults` in the YAML settings names them.';
   // A key in pinKids only says they were picked: the phone can't know whether they have chosen a PIN.
   if (personKeys(config.pinKids).includes(entity)) return 'Picked for a kid PIN.';
-  if (config.adults) return 'Not a grown-up: `adults` in the YAML settings doesn’t name them. Give a kid PIN is under PINs, after you save.';
-  if (h.states[entity]?.attributes.user_id) return 'Counts as a grown-up, because they have a Home Assistant login. To change that, save, then tap Make this a kid PIN under PINs.';
-  return 'No Home Assistant login, so no grown-up PIN. Give a kid PIN is under PINs, after you save.';
+  if (config.adults) return 'Not a grown-up: `adults` in the YAML settings doesn’t name them. “Give a kid PIN” is under PINs, after you save.';
+  if (h.states[entity]?.attributes.user_id) return 'Counts as a grown-up, because they have a Home Assistant login. To change that, save, then tap “Make this a kid PIN” under PINs.';
+  return 'No Home Assistant login, so no grown-up PIN. “Give a kid PIN” is under PINs, after you save.';
 }

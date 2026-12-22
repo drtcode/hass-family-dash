@@ -219,8 +219,8 @@ export class FamilyDashPanel extends LitElement {
   @state() arrAdded: Record<string, { state: 'adding' | 'added' | 'err'; msg?: string }> = {};
   @state() arrAddOpt: { monitor: Monitor; when: When; quality: Quality | null; person: string | null; tags: Partial<Record<ArrTab, number[]>> } =
     { monitor: 'firstSeason', when: 'released', quality: null, person: null, tags: {} };
-  /** Add's popover: the result it's for, its picks, and the button it came from (focus goes back there). */
-  @state() arrPop: { tab: ArrTab; f: FoundVM; opt: AddOpt; btn: HTMLElement } | null = null;
+  /** Add's popover: the result it's for, its picks, the person it started on, and the button it came from (focus goes back there). */
+  @state() arrPop: { tab: ArrTab; f: FoundVM; opt: AddOpt; start: string; btn: HTMLElement } | null = null;
   /** A Watching toggle while its calls run: which show, which season (0: the movie). */
   @state() arrWatchBusy: { key: string; n: number } | null = null;
   /** The show sheet's HD/4K change. */

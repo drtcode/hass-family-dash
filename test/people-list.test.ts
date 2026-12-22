@@ -40,9 +40,9 @@ test('addedNote: the YAML adults, a picked kid, a YAML list without them, a logi
   applyConfig({ adults: ['person.sam'], pinKids: ['person.sam', 'person.kai'] });
   assert.equal(addedNote(h, 'person.sam'), 'Grown-up: `adults` in the YAML settings names them.');
   assert.equal(addedNote(h, 'person.kai'), 'Picked for a kid PIN.');
-  assert.match(addedNote(h, 'person.ari'), /^Not a grown-up: `adults` in the YAML settings doesn’t name them\. Give a kid PIN is under PINs, after you save\.$/);
+  assert.match(addedNote(h, 'person.ari'), /^Not a grown-up: `adults` in the YAML settings doesn’t name them\. “Give a kid PIN” is under PINs, after you save\.$/);
   applyConfig({});
-  assert.equal(addedNote(h, 'person.sam'), 'Counts as a grown-up, because they have a Home Assistant login. To change that, save, then tap Make this a kid PIN under PINs.');
-  assert.equal(addedNote(h, 'person.kai'), 'No Home Assistant login, so no grown-up PIN. Give a kid PIN is under PINs, after you save.');
+  assert.equal(addedNote(h, 'person.sam'), 'Counts as a grown-up, because they have a Home Assistant login. To change that, save, then tap “Make this a kid PIN” under PINs.');
+  assert.equal(addedNote(h, 'person.kai'), 'No Home Assistant login, so no grown-up PIN. “Give a kid PIN” is under PINs, after you save.');
   applyConfig(undefined);
 });

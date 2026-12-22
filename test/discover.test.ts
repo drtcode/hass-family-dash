@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
-import { areaLookup, hiddenRows, house, sentence } from '../src/discover.ts';
+import { areaLookup, hiddenRows, house, houseEntry, sentence } from '../src/discover.ts';
 import { eventShown } from '../src/model.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
 
@@ -392,5 +392,18 @@ test('a hidden person is not an adult, with and without the YAML adults; a table
     assert.ok(people(h).some((p) => p.entity === 'person.alex'), 'still on Now');
     assert.ok(adults(h).some((a) => a.id === 'person.alex'), 'still an adult');
   }
+  applyConfig(undefined);
+});
+
+test('houseEntry: a person’s id and a house pattern that reaches a person are not a tablet’s to change', async () => {
+  const { effective } = await import('../src/settings.ts');
+  const h = famHass();
+  applyConfig(effective({}, { hide: ['*.sam', 'lock.*', 'person.alex'] }, {}));
+  assert.equal(houseEntry(h, 'person.alex'), true);
+  assert.equal(houseEntry(h, 'person.gone'), true, 'also someone removed from Home Assistant');
+  assert.equal(houseEntry(h, '*.sam'), true);
+  assert.equal(houseEntry(h, 'lock.*'), false, 'it reaches no person');
+  applyConfig(effective({}, {}, { hide: ['*.sam'] }));
+  assert.equal(houseEntry(h, '*.sam'), false, 'a tablet’s own pattern hides nobody, so the tablet may untick it');
   applyConfig(undefined);
 });

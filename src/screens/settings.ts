@@ -5,7 +5,7 @@ import { adults } from '../model';
 import { html, nothing, type TemplateResult } from 'lit';
 import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
 import { config, type DashConfig } from '../config';
-import { areaLookup, hiddenRows, house, isHidden } from '../discover';
+import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
 import { addable, addedNote, nextColor, PEOPLE_MAX } from '../people-list';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
@@ -407,8 +407,8 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
   // People are hidden for the whole house (effective()), so their entries come from the house's list, not this login's.
   const isPerson = (key: string) => key.startsWith('person.');
   const hiddenNow = hiddenRows(h, [...config.hide.filter((x) => !isPerson(x)), ...(config.hidePeople ?? config.hide).filter(isPerson)], config.names, areaLookup(h));
-  const houseOnly = (key: string) => isPerson(key) && mode !== 'house';
-  const showsPerson = hiddenNow.some((r) => isPerson(r.key)) || found.some((e) => isPerson(e.entity_id));
+  const houseOnly = (key: string) => mode !== 'house' && houseEntry(h, key);
+  const showsPerson = hiddenNow.some((r) => houseEntry(h, r.key)) || found.some((e) => isPerson(e.entity_id));
 
   // People: order, colour, and adding someone (who is an adult stays in the YAML).
   const ppl = d.people ?? [];

@@ -5,7 +5,8 @@
 - **Add a person from Settings:** ⚙ Settings → **People** → **Add a person** lists who in Home Assistant isn't on the list, and says what they will be before you save.
 - **Fixed:** on the wall tablet and other wide screens, Security shows the door and the leak sensors beside the cameras again.
 - **Fixed:** on a phone, the names at the top no longer run into the weather. When there isn't room, they go on a row of their own.
-- **Changed:** **Hide** now works on people and the front door. A hidden person is off every screen and can't unlock the tablet. A hidden front door lock takes its card and alerts away. **Check ⚙ Settings → Names and hiding → Hidden now:** an entry that did nothing before (a person, the lock, the lock's room, or a pattern that matches one) starts to work with this update.
+- **Changed:** **Hide** now works on people and the front door. A hidden person is off every screen and can't unlock the tablet. A hidden front door lock that your settings name (`frontDoor`) takes its card and alerts away. With no `frontDoor` set, the next lock becomes the front door. **Check ⚙ Settings → Names and hiding → Hidden now:** an entry that did nothing before (a person, the lock, the lock's room, or a pattern that matches one) starts to work with this update.
+- **Changed:** only the house settings hide a person. Someone a tablet's own settings hid shows on it again: hide them from your phone.
 - **Changed:** when a kid is signed in, Add (TV & Movies) starts on that kid. It no longer starts on the house default.
 - **No need to run `--arr` again.**
 

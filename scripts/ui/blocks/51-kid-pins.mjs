@@ -291,6 +291,25 @@ export default async function () {
     await page.close();
   }
 
+  // Idle ends the sign-in under an open popover: its untouched preselection is not remembered as a pick
+  for (const vp of sizes) {
+    const at = vp.width;
+    const { page } = await kiosk('&arr=1&arrfast=1&adultms=600000&sidebar=hidden', vp);
+    const p = panel(page);
+    const pressed = () => p.locator('#addpop .who button[aria-pressed="true"]').getAttribute('title');
+    await signInFromNow(page);
+    await addSheet(page);
+    await press(page, row(page, 'The Kite Festival').locator('.addbtn'));
+    const before = await pressed();
+    await page.evaluate(() => { window.__DASH_ADULT_MS__ = 1000; }); // only now: signing in and opening the sheet take longer
+    await advance(page, 6000);
+    const ended = (await state(page)).kid;
+    await press(page, p.locator('#addpop button.popadd'));
+    await press(page, row(page, 'Owl Post').locator('.addbtn'));
+    check(`For (${at}): idle ends the sign-in under an open popover; the next popover starts on Family, not the kid`, before === 'Kai' && ended === null && (await state(page)).kid === null && (await pressed()) === 'Family', `${before} / ${ended} → ${(await state(page)).kid} / ${await pressed()}`);
+    await page.close();
+  }
+
   // ---------- I-067: a kid changes their own PIN ----------
   const kidRecord = (page) => page.evaluate(() => { const r = JSON.parse(sessionStorage.getItem('mock-user-data'))['family-dash-pins']; return { pin: r.kidPins?.['name:kai'] ?? '', lock: r.kidLocks?.['name:kai'] ?? { fails: 0, until: 0 }, adults: r.lock }; });
   const opens = (page, pin) => page.evaluate(async (tried) => {

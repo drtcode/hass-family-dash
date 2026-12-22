@@ -81,6 +81,17 @@ export function isHidden(h: Hass, id: string): boolean {
   return list.some((p) => hiddenBy(p, id, area));
 }
 
+/**
+ * Is this hide list entry the house's alone to change? A person's id, or an entry the house holds that reaches a person (a
+ * pattern such as *sam*): a tablet that unticked it would not show them again.
+ */
+export function houseEntry(h: Hass, key: string): boolean {
+  if (key.startsWith('person.')) return true;
+  if (!(config.hidePeople ?? config.hide).includes(key)) return false;
+  const area = areaLookup(h);
+  return Object.keys(h.states).some((id) => id.startsWith('person.') && hiddenBy(key, id, area(id)));
+}
+
 /** One entry of the hide list as Settings shows it. `key` is the entry as stored in `config.hide`. */
 export interface HiddenRow { key: string; label: string; sub: string; kind: 'entity' | 'room' | 'pattern' | 'gone' }
 

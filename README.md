@@ -95,8 +95,9 @@ Also built in:
   **Hiding a person** removes them everywhere: Now, Add, PINs and the PIN pad. They can’t unlock the tablet until you show
   them again, and Settings → People marks them **Hidden**. Their PIN, limit and folders are kept. Only the house settings
   (or the YAML) hide a person: a tablet’s own hide list can’t hide or show anyone. A person listed by name only can’t be
-  hidden. **Hiding the front door lock** (or its room) removes the Security card and the unlocked, open and jammed alerts,
-  on Now and on the night clock. Hiding only the door or jam sensor keeps the card and its alerts.
+  hidden. **Hiding the front door lock** that `frontDoor` names (or its room) removes the Security card and the unlocked, open
+  and jammed alerts, on Now and on the night clock. Hiding only the door or jam sensor keeps the card and its alerts. With no
+  `frontDoor` set, a hidden lock is passed over and the next lock becomes the front door.
   **Settings → People → Add a person** lists the people in Home Assistant who are not on the list, with **Add** beside each.
   It says what they will be (a grown-up, or not) before you press **Save**, and **Remove** takes them off until then. It is
   for admins: on the kid-safe tablet, add people from the admin’s phone. A tablet that saved its own People list keeps it,
@@ -338,7 +339,7 @@ own limit (`arr.limits`) can be saved for the house by an admin, never by the ta
 | `calendars` | every `calendar.*`; garbage/recycling calendars become reminders | which calendars, with label, colour, `chore` |
 | `lights` | lights that are in a room and online | the Lights card on Now (ids, in order) |
 | `scenes`, `climate`, `cameras`, `media`, `leaks` | all, ordered by floor and room | which ones, in order |
-| `frontDoor` | the first lock, plus its device's door and jam sensors | `{ lock, contact, jammed, battery }`. When `hide` matches the lock, there is no door card and no door alert, and no other lock takes its place |
+| `frontDoor` | the first lock, plus its device's door and jam sensors | `{ lock, contact, jammed, battery }`. When `hide` matches the lock named here, there is no door card and no door alert, and no other lock takes its place. Unset, a hidden lock is passed over and the next one is the front door |
 | `weather` | the first `weather.*` | an entity id |
 | `names` | HA's names in sentence case; room names dropped inside rooms ("Lamp") | `{ "entity_or_area_id": "Name" }` |
 | `hide` | entities HA hides, plus config and diagnostic entities | ids, area ids or patterns like `media_player.*_group`. Wins over every list, also lists you name; a hidden leak sensor raises no Water detected alert. Also people (`person.*` ids, from the YAML or the house settings only) and the front door’s lock |

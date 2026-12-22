@@ -216,5 +216,14 @@ async function people() {
   await until(async () => (await t.locator('.sgrid.one').count()) === 1);
   const fill = await t.locator('.sgrid').evaluate((g) => ({ cols: g.querySelectorAll(':scope > .col').length, grid: g.getBoundingClientRect().width, cams: g.querySelector('section[aria-labelledby="cm"]').getBoundingClientRect().width }));
   check('No door, no leaks: one column and the cameras fill the width', fill.cols === 0 && Math.abs(fill.grid - fill.cams) <= 1, JSON.stringify(fill));
+
+  // A house pattern that reaches a person: the tablet's box for it is disabled, as a person's own row is
+  await admin.evaluate(() => window.dash.sysSet('family-dash-settings', { hide: ['*.sam_*'] }));
+  await tab.evaluate(() => window.dash.adult(0)); await settled(tab);
+  await go('now');
+  await t.locator('nav.rail button.gear').click(); await settled(tab);
+  const pbox = t.locator('.setsheet .hidrow[data-kind=pattern] input');
+  check('Tablet mode: a house pattern that matches a person has a checked, disabled Hide box', await pbox.isChecked() && await pbox.isDisabled());
+  check('Tablet mode: the pattern row says people are hidden for the whole house', /People are hidden for the whole house\./.test(await t.locator('.setsheet').textContent()));
   await ctx.close();
 }
