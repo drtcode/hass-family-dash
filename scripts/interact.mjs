@@ -46,7 +46,9 @@ if (flag('--list')) {
   try { jobs = pickShard(pickJobs(loaded, only), shard, times); } catch (e) { console.error(`test:ui: ${e.message}`); process.exit(2); }
   const require = createRequire(import.meta.url);
   const { chromium } = require('playwright');
-  const browser = await chromium.launch();
+  // Chromium takes font hinting from the machine, and GitHub's runners draw text a little wider than a cloud session does: a label could fit
+  // here and spill out in the PR check. Full hinting gives the runner's widths on every machine.
+  const browser = await chromium.launch({ args: ['--font-render-hinting=full'] });
   useBrowser(browser);
   // Which fixtures the dev server answers from (vite.config.ts sets x-dash-fixtures on every answer). Read once, asking for the set
   // that was picked, so a set that isn't there stops the run before the first block, as in shots.mjs.
