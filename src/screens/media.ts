@@ -10,7 +10,7 @@ import { config } from '../config';
 import { mediaKind, media, type MediaKind, type MediaVM } from '../model';
 import { openSettings } from './settings';
 import {
-  isDown, namedTags, appOf, arrCanAdd, qualityOf, tiersFor, ARR, arrCall, arrMessage, arrSetup, arrTabs, chipOf, queueVMs,
+  isDown, namedTags, appOf, arrCanAdd, qualityOf, tiersFor, ARR, arrCall, arrMessage, arrSetup, arrTabs, chipOf, queueVMs, queueSummary, queueActive,
   records, seasonsVM, sortShows, airMeta, arrCanWatch, chunks, itemTags, movieMeta, ownerOf, arrCanDelete, AZ, bucket,
   filterShows, letters, addOff, arrCanReplace, sameDownload, hiddenMatches, downloadsOf, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
 } from '../arr';
@@ -70,7 +70,6 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
   const list = filterShows(sortShows(all, lv.missOnly, mode, lv.watching), term);
   const strip = all.length >= 20;
   const q = queueVMs(a.sQueue ?? [], a.mQueue ?? []);
-  const waiting = q.filter((x) => x.waiting).length;
   const miss = arrMissing(host);
   const marked = host.arrMarked.tv.length + host.arrMarked.mv.length; // both apps together
   const seen = new Set<string>();
@@ -120,7 +119,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
         <aside class="libside">
           ${marked ? html`<button class="markedbtn num" @click=${(e: Event) => openMarked(host, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}${marked} marked for delete</button>` : nothing}
           <section class="card dlq" aria-labelledby="dlq">
-            <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${q.length ? `${q.length - waiting} active${waiting ? ` · ${waiting} waiting` : ''}` : ''}</span></div>
+            <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${queueSummary(q)}</span></div>
             ${host.arrRep?.state === 'done' ? html`<p class="repdone" role="status">Looking for another copy of ${host.arrRep.title}.</p>` : nothing}
             ${q.length ? q.map((x) => queueRow(host, x, q, { place: 'card', first: x.title })) : html`<p class="muted">Nothing downloading.</p>`}
           </section>
@@ -169,7 +168,7 @@ function queueRow(host: FamilyDashPanel, x: QueueVM, all: QueueVM[], o: { place:
   const held = host.arrRep?.state === 'busy' || (place === 'sheet' && host.arrShow?.del === 'busy');
   return html`<div class="qrow ${canReplace ? 'hasrep' : ''}">
       <b>${first}</b>${place === 'card' ? html`<span class="muted">${x.what}</span>` : nothing}
-      <div class="qbar"><span class="prog" role="progressbar" aria-valuenow=${x.pct} aria-valuemin="0" aria-valuemax="100" aria-label=${`${x.title} downloaded`}><i style="width:${x.pct}%" class=${x.pct >= 100 ? 'done' : ''}></i></span><small class="num">${x.left}</small></div>
+      <div class="qbar"><span class="prog" role="progressbar" aria-valuenow=${x.pct} aria-valuemin="0" aria-valuemax="100" aria-label=${`${x.title} downloaded`}><i style="width:${x.pct}%" class=${x.pct >= 100 || !queueActive(x.state) ? 'done' : ''}></i></span><small class="num">${x.left}</small></div>
       ${rep?.state === 'err' ? html`<small class="repmsg" role="status">${rep.msg}</small>` : nothing}
       ${canReplace ? html`<button class="qrepl" data-rep=${x.key} aria-label=${`Replace ${name}`} ?disabled=${off || held}
         @click=${(e: Event) => gate(host, true, (pinned) => { o.reopen?.(pinned); setRep('confirm', '.repcancel'); }, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiFindReplace)}</button>` : nothing}

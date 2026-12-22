@@ -135,6 +135,13 @@ export function arrMock(mode: string, now: Date) {
     ...(title === 'Under the Old Oak' ? { certification: 'PG-13' } : {}), // above the kids' default limit: the kid-safe lock on Preview
   }));
   const mQueue: QRec[] = [{ id: 7, movieId: 2, status: 'downloading', trackedDownloadState: 'downloading', size: 1000, sizeleft: 690, timeleft: '00:38:00', movie: { title: 'Clockwork Fox' }, downloadId: 'dl-ma' }];
+  // &arrqueue=states: one download of each kind that isn't moving, with titles of their own (no show or movie in the library).
+  if (new URLSearchParams(location.search).get('arrqueue') === 'states') {
+    const rec = (id: number, status: string, sizeleft: number, title: string) => ({ id, status, size: 1000, sizeleft, downloadId: `dl-st${id}`, trackedDownloadState: 'downloading', title });
+    sQueue.push({ ...rec(21, 'paused', 600, 'Lantern Lane'), series: { title: 'Lantern Lane' }, episode: { seasonNumber: 2, episodeNumber: 4, title: 'Low Tide' } },
+      { ...rec(22, 'warning', 750, 'Copper Kettle Club'), series: { title: 'Copper Kettle Club' }, episode: { seasonNumber: 1, episodeNumber: 6, title: 'Steam' } });
+    mQueue.push({ ...rec(23, 'failed', 900, 'The Tin Whistle'), movie: { title: 'The Tin Whistle' } }, { ...rec(24, 'downloadClientUnavailable', 1000, 'Moss and Button'), movie: { title: 'Moss and Button' } });
+  }
   // Tag lists per app, so make_delete_tag can add to them. &arrdel=1: the "delete" tag exists and Backyard Rangers and Clockwork Fox carry it.
   const sTags: Array<{ id: number; label: string }> = [{ id: 1, label: 'autostart' }, { id: 2, label: 'kids' }, { id: 5, label: 'upgrade-4k' }];
   const mTags: Array<{ id: number; label: string }> = [{ id: 1, label: 'autostart' }, { id: 3, label: 'kids' }];

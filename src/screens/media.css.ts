@@ -163,6 +163,7 @@ export const mediaStyles = css`
   /* The column scrolls by itself (v0.32: the "marked for delete" button takes room at its top). The 4 px of padding keeps focus outlines unclipped. */
   .libside { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 8px; margin: -4px; padding: 4px; max-height: calc(100dvh - 16px); overflow-y: auto; }
   .libside > * { flex: none; }
+  .dlq .hd { flex-wrap: wrap; } /* the count names each state, so it can be long */
   .qrow { padding: 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
   .qrow:first-of-type { border-top: 0; }
   .qrow b, .qrow > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

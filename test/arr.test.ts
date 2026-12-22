@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -226,6 +226,31 @@ test('queue: progress, time left, waiting, adding', () => {
   ], [{ id: 4, status: 'downloading', size: 100, sizeleft: 50, timeleft: '00:38:00', movie: { title: 'M' } }]);
   assert.deepEqual(q.map((x) => [x.title, x.what, x.pct, x.left]), [
     ['C', '', 100, 'Adding…'], ['A', 'S4 E9 · Dig', 64, '12 min'], ['M', 'Movie', 50, '38 min'], ['B', '', 0, 'Waiting']]);
+});
+
+test('queueState: what each status of Sonarr and Radarr means', () => {
+  const of = (status: string | undefined, more: object = {}) => queueState({ id: 1, status, size: 100, sizeleft: 50, ...more });
+  for (const [status, want] of [['paused', 'paused'], ['Paused', 'paused'], ['stopped', 'paused'], ['warning', 'stuck'], ['failed', 'failed'],
+    ['downloadClientUnavailable', 'offline'], ['queued', 'waiting'], ['delay', 'waiting'], ['downloading', 'downloading'], ['fallback', 'downloading'], [undefined, 'downloading']] as const) {
+    assert.equal(of(status), want, String(status));
+  }
+  assert.equal(of('paused', { trackedDownloadState: 'importPending' }), 'adding', 'done and being imported');
+  assert.equal(of('completed', { sizeleft: 0 }), 'adding', 'nothing left');
+});
+
+test('queue: a paused download keeps its percent and says Paused', () => {
+  const [row] = queueVMs([{ id: 1, status: 'paused', size: 100, sizeleft: 60, timeleft: '00:12:00', series: { title: 'A' } }], []);
+  assert.deepEqual([row.left, row.pct, row.state], ['Paused', 40, 'paused']);
+});
+
+test('queueSummary and the order: active first, then the rest, each by percent', () => {
+  const rec = (id: number, status: string, sizeleft: number) => ({ id, status, size: 100, sizeleft, series: { title: `T${id}` } });
+  const q = queueVMs([rec(1, 'paused', 10), rec(2, 'downloading', 80), rec(3, 'queued', 100), rec(4, 'downloading', 30), rec(5, 'completed', 0), rec(6, 'warning', 50),
+    rec(7, 'failed', 90), rec(8, 'downloadClientUnavailable', 100)], []);
+  assert.deepEqual(q.map((x) => x.id), [5, 4, 2, 1, 6, 7, 3, 8]);
+  assert.equal(queueSummary(q), '3 active · 1 paused · 1 waiting · 1 stuck · 1 failed · 1 offline');
+  assert.equal(queueSummary(queueVMs([rec(1, 'paused', 10), rec(2, 'stopped', 20)], [])), '2 paused', 'no part with a count of 0');
+  assert.equal(queueSummary([]), '');
 });
 
 test('seasons: have/total, aired only counts as missing, next episode', () => {
