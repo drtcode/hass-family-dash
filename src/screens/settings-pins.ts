@@ -17,10 +17,10 @@ function say(host: FamilyDashPanel, key: string, msg: string) {
   host.requestUpdate();
 }
 
-/** "Set now": PIN setup for that one person, and what to do at the tablet. */
-async function setNow(host: FamilyDashPanel, r: PinRow, again: boolean) {
+/** "Set now": PIN setup for that one person, and what to do at the tablet. `after`: one more thing to say, saved or not. */
+async function setNow(host: FamilyDashPanel, r: PinRow, again: boolean, after = '') {
   const ok = await pinAdminWrite(host, 'open', r.key);
-  say(host, r.key, ok ? `On the tablet, in the next 10 minutes: tap ${r.onNow ? `${r.name} on Now` : `PIN, then ${r.name},`} and choose a PIN.${again ? ' If they already have a PIN, the tablet asks for it.' : ''}` : host.setMsg);
+  say(host, r.key, ok ? `On the tablet, in the next 10 minutes: tap ${r.onNow ? `${r.name} on Now` : `PIN, then ${r.name},`} and choose a PIN.${again ? ' If they already have a PIN, the tablet asks for it.' : ''}${after}` : `${host.setMsg}${after}`);
 }
 
 /** Saves the PIN kids for the house. Says so under the person's row when it can't. */
@@ -36,7 +36,8 @@ async function savePinKids(host: FamilyDashPanel, key: string, on: boolean): Pro
 
 /** One tap: the kid is saved, then setup opens for them. A save that fails opens nothing. */
 async function giveKidPin(host: FamilyDashPanel, r: PinRow) {
-  if (await savePinKids(host, r.key, true)) await setNow(host, r, false);
+  const lost = r.kind === 'adult' ? ` ${r.name} no longer counts as a grown-up on the tablet.` : '';
+  if (await savePinKids(host, r.key, true)) await setNow(host, r, false, lost);
 }
 
 async function removeKidPin(host: FamilyDashPanel, r: PinRow) {

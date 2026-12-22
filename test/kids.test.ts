@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
-import { kidMayAdd, kidMayPreview, kidsFor, NO_KEY, offDashboard, pinKids, pinRows, pinWhy } from '../src/kids.ts';
+import { kidMayAdd, kidMayPreview, kidsFor, NO_KEY, offDashboard, padFits, pinKids, pinRole, pinRows, pinWhy } from '../src/kids.ts';
 import { adults } from '../src/model.ts';
 import { hashPin, parseRecord, verifyPin } from '../src/pin.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
@@ -42,6 +42,22 @@ test('a removed kid gains a login: they are on the default adults list with no P
   assert.equal(rec.pins['person.kai'], undefined);
   assert.ok(!verifyPin('1470', rec.pins['person.kai'], 50), 'the adult check reads pins only');
   assert.ok(verifyPin('1470', rec.kidPins?.['person.kai'], 50), 'the hash is kept for when the kid PIN comes back');
+  applyConfig(undefined);
+});
+
+test('pinRole and padFits: a pad that picked a grown-up no longer fits once they are a PIN kid, and the other way round', () => {
+  const h = hass();
+  const pad = (kid: boolean, may = true) => ({ person: 'person.kai', kid, may: () => may });
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE });
+  assert.equal(pinRole(h, 'person.kai'), 'adult');
+  assert.equal(padFits(h, pad(false)), true);
+  assert.equal(padFits(h, pad(true)), false);
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE, pinKids: ['person.kai'] });
+  assert.equal(pinRole(h, 'person.kai'), 'kid');
+  assert.equal(padFits(h, pad(false)), false);
+  assert.equal(padFits(h, pad(true)), true);
+  assert.equal(padFits(h, pad(true, false)), false, 'a kid this pad does not take');
+  assert.equal(pinRole(h, 'name:noor-example'), undefined);
   applyConfig(undefined);
 });
 

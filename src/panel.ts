@@ -38,7 +38,7 @@ import { styles } from './styles';
 import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
 import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser } from './screens/shared';
-import { loadPins, onPinAdmin, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
+import { loadPins, onPinAdmin, padKids, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
 import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
@@ -462,6 +462,7 @@ export class FamilyDashPanel extends LitElement {
     // Someone made a PIN kid while adult mode is on in their name, or a signed-in kid taken off: that ends now.
     const h = this.hass;
     if (h && ((this.adultBy && !adults(h).some((a) => a.id === this.adultBy)) || (this.kidBy && !pinKids(h).some((k) => k.id === this.kidBy)))) this.lock();
+    if (h) recheckPad(this); // an open PIN pad may have picked its person in a role they no longer have
     this.requestUpdate();
   }
 
@@ -992,7 +993,7 @@ export class FamilyDashPanel extends LitElement {
         if (!a) return nothing;
         label = a.name; body = sheetAppliance(this, a); break;
       }
-      case 'pin': label = this.pad?.step === 'manage' ? 'PINs' : this.pad?.kids.length ? 'PIN' : 'Adult mode'; body = sheetPin(this); break;
+      case 'pin': label = this.pad?.step === 'manage' ? 'PINs' : this.pad && padKids(this, this.pad).length ? 'PIN' : 'Adult mode'; body = sheetPin(this); break;
       case 'device': label = s.name; body = sheetDevice(this, s.id, s.name); break;
       case 'room': {
         const r = house(this.hass).floors.flatMap((f) => f.rooms).find((x) => x.area === s.area);

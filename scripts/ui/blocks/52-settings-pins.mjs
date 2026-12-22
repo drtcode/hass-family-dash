@@ -113,9 +113,74 @@ export default async function () {
     // A grown-up from the default list made a kid, and back
     const [first] = (await summary(admin)).map((r) => r[0]);
     await press(admin, rowOf(admin, first).locator('.mkkid'));
+    check('Make this a kid PIN: says they no longer count as a grown-up', (await rowOf(admin, first).locator('.pinmsg').textContent()).trim().endsWith(`${first} no longer counts as a grown-up on the tablet.`),
+      await rowOf(admin, first).textContent());
     check('Make this a kid PIN: the grown-up becomes a PIN kid', await until(async () => (await rowOf(admin, first).locator('small').textContent()) === 'Kid PIN'));
     await press(admin, rowOf(admin, first).locator('.unkid'));
     check('Remove kid PIN with a login: "counts as a grown-up again"', /counts as a grown-up again, because they have a Home Assistant login\./.test(await rowOf(admin, first).locator('.pinmsg').textContent()), await rowOf(admin, first).textContent());
+    await h.ctx.close();
+  }
+
+  // A pad left open while the admin makes its person a PIN kid: it decides their role again, so no grown-up PIN is set or used.
+  const open = async (extra = '') => {
+    const h = await house();
+    const admin = await h.page(`?sun=up&kids=setup${extra}`);
+    await openSettings(admin);
+    const [first, second] = (await summary(admin)).map((r) => r[0]);
+    const tab = await h.page(`?sun=up&user=kiosk&kids=setup${extra}`, { width: 1097, height: 617 });
+    const tap = async (name) => {
+      await press(tab, panel(tab).locator('button.person', { hasText: name }));
+      await panel(tab).locator('dash-modal .pad').waitFor();
+    };
+    const who = () => tab.evaluate(() => {
+      const d = window.dash.el, rec = JSON.parse(sessionStorage.getItem('mock-user-data') ?? '{}')['family-dash-pins'] ?? {};
+      return { adult: d.adultBy, kid: d.kidBy, safe: d.kidSafe, pins: Object.keys(rec.pins ?? {}), kidPins: Object.keys(rec.kidPins ?? {}) };
+    });
+    const shows = (re) => until(async () => re.test(await padText(tab)));
+    return { h, admin, tab, tap, who, shows, first, second };
+  };
+
+  {
+    const { h, admin, tab, tap, who, shows, second } = await open();
+    await tap(second);
+    check('Pad open: a grown-up with no PIN waits for an admin', /An admin can allow PIN setup/.test(await padText(tab)), await padText(tab));
+    await press(admin, rowOf(admin, second).locator('.mkkid'));
+    check('Pad open: made a kid, the same pad asks for their new PIN', await shows(new RegExp(`New PIN for ${second}`)), await padText(tab));
+    await typePad(tab, '1111'); await typePad(tab, '1111');
+    const s = await who();
+    check('Pad open: it saves a kid PIN and signs in a kid, never adult mode', !!s.kid && s.adult === null && s.safe && s.kidPins.includes(s.kid) && !s.pins.includes(s.kid), JSON.stringify(s));
+    await h.ctx.close();
+  }
+
+  {
+    const { h, admin, tab, tap, who, shows, first } = await open('&pins=1');
+    await tap(first);
+    check('Pad at "Enter your PIN": a grown-up with a PIN', /Enter your PIN/.test(await padText(tab)), await padText(tab));
+    await press(admin, rowOf(admin, first).locator('.mkkid'));
+    check('Pad at "Enter your PIN": made a kid, it asks for a new kid PIN', await shows(new RegExp(`New PIN for ${first}`)), await padText(tab));
+    await typePad(tab, PIN);
+    const s = await who();
+    check('Pad at "Enter your PIN": the old grown-up PIN opens nothing', s.adult === null && s.safe && (await panel(tab).locator('.adultbar').count()) === 0, JSON.stringify(s));
+    await h.ctx.close();
+  }
+
+  {
+    // The role can also change in Home Assistant (no settings change): the pad checks again before it saves
+    const { h, admin, tab, tap, who, shows, second } = await open();
+    await press(admin, rowOf(admin, second).locator('.setnow'));
+    await tap(second);
+    check('Pad open: Set now lets a grown-up choose a PIN', await shows(new RegExp(`New PIN for ${second}`)), await padText(tab));
+    await typePad(tab, '1111');
+    await tab.evaluate((name) => {
+      const [id, e] = Object.entries(window.dash.el.hass.states).find(([k, v]) => k.startsWith('person.') && String(v.attributes.friendly_name).startsWith(name));
+      const { user_id: _u, ...attributes } = e.attributes;
+      window.dash.set({ [id]: { attributes } });
+    }, second);
+    await settled(tab);
+    await typePad(tab, '1111');
+    const s = await who();
+    check('Pad open: the login is gone before the PIN is done → nothing saved, nobody in', s.adult === null && s.kid === null && !s.pins.length && !s.kidPins.length, JSON.stringify(s));
+    check('Pad open: back to the names', /Who’s unlocking\?/.test(await padText(tab)), await padText(tab));
     await h.ctx.close();
   }
 

@@ -8,7 +8,7 @@ import {
   PIN_KEY, PIN_LEN, setKidPin, setPin, setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord,
 } from '../pin';
 import { adults, people, type AdultVM } from '../model';
-import { pinKids } from '../kids';
+import { padFits, pinKids, pinRole } from '../kids';
 import { personKey } from '../arr';
 import { isPersonKey } from '../settings';
 import { icon, kidUser, type Pad } from './shared';
@@ -88,7 +88,9 @@ export async function pinAdminWrite(host: FamilyDashPanel, change: 'open' | 'clo
 const hashFor = (r: PinRecord, id: string, kid: boolean) => (kid ? r.kidPins?.[id] : r.pins[id]);
 /** A grown-up or a PIN kid, for the pad's head and messages. */
 const whoIs = (host: FamilyDashPanel, id: string): AdultVM | undefined => [...adults(host.hass!), ...pinKids(host.hass!)].find((a) => a.id === id);
-const BLANK = { person: '', digits: '', first: '', busy: false, kids: [] as string[], kid: false };
+const BLANK = { person: '', digits: '', first: '', busy: false, may: (_key: string) => false, kid: false };
+/** The PIN kids an open pad takes. */
+export const padKids = (host: FamilyDashPanel, p: Pad) => pinKids(host.hass!).filter((k) => p.may(k.id));
 
 /** A name on Now: that person's PIN pad; otherwise say why not, never nothing. */
 export function tapPerson(host: FamilyDashPanel, e: Event, entity: string | undefined, name: string) {
@@ -107,15 +109,15 @@ export function tapPerson(host: FamilyDashPanel, e: Event, entity: string | unde
 }
 
 /**
- * The PIN pad; `person` (a tapped name on Now) skips the "who's unlocking?" step. `kids` are the PIN kids it may sign in: all of them
- * from a name or the PIN button; gate() passes only those whose own limit allows what was tapped.
+ * The PIN pad; `person` (a tapped name on Now) skips the "who's unlocking?" step. `may` says which PIN kids it takes: all of them
+ * from a name or the PIN button; gate() takes only those whose own limit allows what was tapped.
  */
-export function openPad(host: FamilyDashPanel, e?: Event, person?: string, kids: string[] = pinKids(host.hass!).map((k) => k.id)) {
-  const all = [...adults(host.hass!).map((a) => a.id), ...kids];
+export function openPad(host: FamilyDashPanel, e?: Event, person?: string, may: Pad['may'] = () => true) {
+  const all = [...adults(host.hass!), ...pinKids(host.hass!).filter((k) => may(k.id))].map((a) => a.id);
   const manage = !host.kidSafe;
   host.padThen = null;
   const one = person && all.includes(person) ? person : all.length === 1 ? all[0] : '';
-  host.pad = { ...BLANK, kids, step: manage ? 'manage' : one ? 'enter' : 'pick', msg: '' };
+  host.pad = { ...BLANK, may, step: manage ? 'manage' : one ? 'enter' : 'pick', msg: '' };
   if (!manage && one) pickAdult(host, one);
   host.openSheet({ kind: 'pin' }, e);
   loadPins(host); // another tablet may have changed them
@@ -138,19 +140,39 @@ export function padKey(host: FamilyDashPanel, k: string) {
   if (digits.length === PIN_LEN) window.setTimeout(() => padDone(host, digits), 120); // let the last dot show
 }
 
-/** The right PIN: an adult starts adult mode, a kid is signed in (only one this pad offered), and what was tapped carries on. */
+/**
+ * Settings changed under an open pad, or it is about to check, save or sign in: the role it picked its person with may be old (a
+ * grown-up just made a PIN kid must neither set nor use a grown-up PIN). Then it starts that person again in the role they have now,
+ * or goes back to the names (in adult mode: to the list of PINs). True when it did.
+ */
+export function recheckPad(host: FamilyDashPanel): boolean {
+  const p = host.pad;
+  if (!p?.person || padFits(host.hass!, p)) return false;
+  host.pad = { ...p, step: host.kidSafe ? 'pick' : 'manage', person: '', kid: false, digits: '', first: '', busy: false, msg: '' };
+  const role = pinRole(host.hass!, p.person);
+  if (host.kidSafe && (role === 'adult' || (role === 'kid' && p.may(p.person)))) pickAdult(host, p.person);
+  return true;
+}
+
+/** After a save, which takes a moment: is `p`, the pad as it was, out of date? The open pad is put right if so. */
+function stale(host: FamilyDashPanel, p: Pad): boolean {
+  recheckPad(host);
+  return !padFits(host.hass!, p);
+}
+
+/** The right PIN: an adult starts adult mode, a kid is signed in, and what was tapped carries on. */
 function signIn(host: FamilyDashPanel, p: Pad) {
-  const ok = !p.kid || (p.kids.includes(p.person) && pinKids(host.hass!).some((k) => k.id === p.person));
+  if (stale(host, p)) return;
   host.pad = null;
   const then = host.padThen;
-  if (ok) host.signIn(p.person, p.kid);
+  host.signIn(p.person, p.kid);
   host.closeSheet();
-  if (ok) then?.(true);
+  then?.(true);
 }
 
 export async function padDone(host: FamilyDashPanel, digits: string) {
   const p = host.pad;
-  if (!p) return;
+  if (!p || p.digits !== digits || recheckPad(host)) return; // the pad started again under these digits, or does so now
   const rec = host.pins ?? emptyRecord();
   const kid = p.kid ? p.person : undefined;
   if (p.step === 'enter') {
@@ -162,6 +184,7 @@ export async function padDone(host: FamilyDashPanel, digits: string) {
     }
     const next = failed(rec, Date.now(), kid);
     await host.savePins(next);
+    if (stale(host, p)) return;
     const wait = lockedFor(next, Date.now(), kid);
     host.pad = { ...p, digits: '', busy: false, msg: wait ? '' : 'Wrong PIN. Try again.' };
   } else if (p.step === 'new') {
@@ -170,9 +193,9 @@ export async function padDone(host: FamilyDashPanel, digits: string) {
     if (digits !== p.first) { host.pad = { ...p, step: 'new', first: '', digits: '', msg: 'Those didn’t match. Start again.' }; return; }
     host.pad = { ...p, busy: true };
     const ok = await host.savePins(succeeded((p.kid ? setKidPin : setPin)(rec, p.person, hashPin(digits)), kid));
-    if (!ok) { host.pad = { ...p, step: 'new', first: '', digits: '', busy: false, msg: 'Couldn’t save the PIN. Try again.' }; return; }
+    if (!ok) { if (!stale(host, p)) host.pad = { ...p, step: 'new', first: '', digits: '', busy: false, msg: 'Couldn’t save the PIN. Try again.' }; return; }
     if (host.kidSafe) signIn(host, p);
-    else host.pad = { ...BLANK, step: 'manage', msg: `PIN saved for ${whoIs(host, p.person)?.name ?? ''}.` };
+    else host.pad = { ...BLANK, may: p.may, step: 'manage', msg: `PIN saved for ${whoIs(host, p.person)?.name ?? ''}.` };
   }
 }
 
@@ -232,7 +255,7 @@ export function sheetPin(host: FamilyDashPanel): TemplateResult {
   if (!p) return html``;
   const list = adults(h);
   const allKids = pinKids(h);
-  const kids = p.step === 'manage' ? allKids : allKids.filter((k) => p.kids.includes(k.id));
+  const kids = p.step === 'manage' ? allKids : padKids(host, p);
   const who = [...list, ...allKids].find((a) => a.id === p.person);
   const rec = host.pins ?? emptyRecord();
   const stuck = !list.length && !kids.length ? html`No family member with a Home Assistant login found. Set <code>adults</code> in the dashboard settings.`

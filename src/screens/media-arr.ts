@@ -344,7 +344,7 @@ export async function arrReplace(host: FamilyDashPanel, row: QueueVM, place: 'ca
 /** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */
 export function gate(host: FamilyDashPanel, locked: boolean, then: (pinned: boolean) => void, e?: Event, kidMay?: (key: string) => boolean) {
   if (!locked || !host.kidSafe) { then(false); return; }
-  openPad(host, e, undefined, kidMay ? pinKids(host.hass!).map((k) => k.id).filter(kidMay) : []); // no kidMay: grown-ups only
+  openPad(host, e, undefined, kidMay ?? (() => false)); // no kidMay: grown-ups only
   host.padThen = then;
 }
 

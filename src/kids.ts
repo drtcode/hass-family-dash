@@ -37,6 +37,19 @@ export function pinKids(h: Hass): AdultVM[] {
   });
 }
 
+/** What someone is now: a PIN kid, a grown-up, or neither. Never both: pinKids() and model.ts adults() leave each other out. */
+export function pinRole(h: Hass, key: string): 'kid' | 'adult' | undefined {
+  return adults(h).some((a) => a.id === key) ? 'adult' : pinKids(h).some((k) => k.id === key) ? 'kid' : undefined;
+}
+
+/**
+ * Is an open PIN pad still right about the person it picked? Settings or Home Assistant may have changed their role under it, and then
+ * it must not check, save or sign in. `may`: the PIN kids this pad takes.
+ */
+export function padFits(h: Hass, p: { person: string; kid: boolean; may: (key: string) => boolean }): boolean {
+  return pinRole(h, p.person) === (p.kid ? 'kid' : 'adult') && (!p.kid || p.may(p.person));
+}
+
 /** Why someone on Now has no grown-up PIN. For the admin in Settings only: the tablet says one plain line (kidsafe.ts tapPerson). */
 export function pinWhy(h: Hass, entity: string | undefined, name: string): string {
   if (isKidSafePerson(h, entity, name)) return 'This is the tablet’s own login.';
