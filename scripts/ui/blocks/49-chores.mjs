@@ -502,6 +502,8 @@ export default async function () {
     await press(page, m.getByRole('button', { name: 'Save Gutters' }));
     await until(async () => (await sent(p, 'house_chores/chore/save')).length === 2);
     check('People: the Who cell is saved in place', (await sent(p, 'house_chores/chore/save'))[1].person === SAM && (await cell.inputValue()) === SAM);
+    // The message is kept when it is sent; wait for the answer too (the row drops its Save), or Edit opens on the chore as it was.
+    await until(async () => (await m.getByRole('button', { name: 'Save Gutters' }).count()) === 0);
     await press(page, m.getByRole('button', { name: 'Edit Gutters' }));
     check('People: Edit shows the stored person', (await who.inputValue()) === SAM);
     await who.selectOption({ label: 'Anyone' });
