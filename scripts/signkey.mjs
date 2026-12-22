@@ -15,12 +15,17 @@ export function keyFromPassphrase(passphrase) {
   return { privateKey, publicKey: raw.toString('base64') };
 }
 
-/** What gets signed: the version and the file's SHA-256, so a signature can't be reused for another version. */
-export const message = (version, sha256hex) => Buffer.from(`family-dash\n${version}\n${sha256hex}\n`);
+/** The two signed files. Each has its own kind, so neither signature can stand in for the other. */
+export const DASH = 'family-dash';
+export const HA_FILES = 'family-dash-ha';
 
-export const signRelease = (privateKey, version, sha) => sign(null, message(version, sha), privateKey).toString('base64');
+/** What gets signed: the kind, the version and the file's SHA-256, so a signature can't be reused for another version.
+ *  deploy/update.py builds the same text. dash.js keeps the kind that updaters already installed expect. */
+export const message = (version, sha256hex, kind = DASH) => Buffer.from(`${kind}\n${version}\n${sha256hex}\n`);
 
-export function verifyRelease(publicKeyB64, version, sha, sigB64) {
+export const signRelease = (privateKey, version, sha, kind = DASH) => sign(null, message(version, sha, kind), privateKey).toString('base64');
+
+export function verifyRelease(publicKeyB64, version, sha, sigB64, kind = DASH) {
   const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(publicKeyB64, 'base64')]);
-  return verify(null, message(version, sha), { key: spki, format: 'der', type: 'spki' }, Buffer.from(sigB64, 'base64'));
+  return verify(null, message(version, sha, kind), { key: spki, format: 'der', type: 'spki' }, Buffer.from(sigB64, 'base64'));
 }

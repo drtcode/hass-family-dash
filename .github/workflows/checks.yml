@@ -47,7 +47,7 @@ jobs:
       - name: test:ui
         run: npm run test:ui
 
-  # The House chores integration (custom_components/house_chores/): pytest on Home Assistant's own test package.
+  # The House chores integration (custom_components/house_chores/) and the two packages in deploy/: pytest on Home Assistant's own test package.
   # Python 3.14 because the Home Assistant version pinned in requirements_test.txt needs it.
   integration-tests:
     name: integration tests
@@ -63,4 +63,4 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt
-      - run: pytest tests/house_chores -q
+      - run: pytest -q  # pytest.ini names both folders: tests/house_chores has its own conftest
