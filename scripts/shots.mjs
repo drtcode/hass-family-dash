@@ -229,6 +229,23 @@ const shots = [
       [`${vp}-v35-kid-add${grade}`, w, h, `${kid}&arr=1&view=media`, 'kidAddPop'],
     ];
   })),
+  // v0.36: a name on a room card, who a chore is for and "Who did it?", streak lines, a photo on its row and in its sheet, the form's Who and photo,
+  // Manage chores with Who and an import preview, and a signed-in kid's All chores; tablet and phone, day and evening
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden&view=rooms&chores=people&kids=1`;
+    const me = `${q}&me=1`;
+    return [
+      [`${vp}-v36-card${grade}`, w, h, me, 'cardName'],
+      [`${vp}-v36-all${grade}`, w, h, me, 'allChores'],
+      [`${vp}-v36-who${grade}`, w, h, me, 'whoDid'],
+      [`${vp}-v36-photo-row${grade}`, w, h, me, 'photoRow'],
+      [`${vp}-v36-photo${grade}`, w, h, me, 'photoSheet'],
+      [`${vp}-v36-edit${grade}`, w, h, me, 'choreEdit'],
+      [`${vp}-v36-manage${grade}`, w, h, me, 'manageImport'],
+      [`${vp}-v36-report${grade}`, w, h, me, 'reportStreaks'],
+      [`${vp}-v36-kid${grade}`, w, h, `${q}&user=kiosk&kid=1`, 'allChores'],
+    ];
+  })),
 ];
 
 // Open a detail sheet before the shot.
@@ -254,6 +271,31 @@ const sheets = {
     await sheets.tv(p, page); await p.locator('button.arradd').click(); await page.waitForTimeout(500);
     await p.locator('dash-modal input.arrq').fill('*'); await p.locator('dash-modal .addsearch button').click(); await page.waitForTimeout(800);
     await p.locator('dash-modal .frow button.addbtn', { hasText: /^\s*Add\s*$/ }).first().click(); await page.waitForTimeout(500);
+  },
+  // v0.36: the first room card whose chore line names a person
+  cardName: (p) => p.locator('section.room .ch-pn').first().evaluate((el) => el.scrollIntoView({ block: 'center' })),
+  // v0.36: All chores, with the chores due later and the snoozed ones, so the made-up assigned chores are all on it.
+  allChores: async (p, page) => {
+    await p.getByRole('tab', { name: /All chores/ }).click(); await page.waitForTimeout(300);
+    for (const n of ['Include snoozed', 'Next 30 days']) await p.getByRole('button', { name: n }).click();
+    await page.waitForTimeout(300);
+  },
+  whoDid: async (p, page) => { await sheets.allChores(p, page); await p.locator('[aria-label="Mark Vacuum done"]').first().click(); await page.waitForTimeout(400); },
+  photoRow: async (p, page) => { await sheets.allChores(p, page); await p.locator('[aria-label="See how Toilet should look"]').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
+  photoSheet: async (p, page) => { await sheets.allChores(p, page); await p.locator('[aria-label="See how Toilet should look"]').click(); await page.waitForTimeout(600); },
+  choreEdit: async (p, page) => {
+    await sheets.allChores(p, page); await p.locator('[aria-label="Edit Toilet"]').click(); await page.waitForTimeout(600);
+    await p.locator('dash-modal .ch-photof').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  },
+  manageImport: async (p, page) => {
+    await sheets.allChores(p, page); await p.getByRole('button', { name: 'Manage chores' }).click(); await page.waitForTimeout(400);
+    const csv = 'Chore,Category,Where,Who,Every (days)\nWater the fern,Cleaning,Whole house,Kai,7\nSweep the porch,Outside,,Nobody Known,14\nBroken row,,,,3\n';
+    await p.locator('dash-modal input[aria-label="Import chores"]').setInputFiles({ name: 'chores.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.waitForTimeout(500);
+  },
+  reportStreaks: async (p, page) => {
+    await p.getByRole('tab', { name: /Chore report/ }).click(); await page.waitForTimeout(600);
+    await p.locator('section[aria-label="On time in a row"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   },
   dishwasher: (p) => p.locator('button.tile.appl', { hasText: 'Dishwasher' }).first().click(),
   notices: (p) => p.locator('.strip .smore').click(),

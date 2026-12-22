@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
-from custom_components.house_chores.store import ChoreStore, StoreError
+from custom_components.house_chores import store as store_module
+from custom_components.house_chores.store import SCHEMA_V1, ChoreStore, StoreError
 
 TODAY = date(2026, 1, 5)  # a Monday
 NOW = datetime(2026, 1, 5, 20, 0, tzinfo=timezone.utc)
@@ -49,10 +51,10 @@ def test_migration_from_empty_seeds_once(store):
     assert snap["chores"] == [] and snap["open"] == []
     assert snap["settings"] == {"summary_enabled": False, "summary_time": "08:00", "summary_targets": []}
     assert snap["today"] == "2026-01-05"
-    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}]
+    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}, {"version": 2}]
     store.init(NOW)  # a second start changes nothing
     assert len(store.snapshot(TODAY)["categories"]) == 3
-    assert rows(store, "SELECT COUNT(*) AS n FROM schema_version") == [{"n": 1}]
+    assert rows(store, "SELECT COUNT(*) AS n FROM schema_version") == [{"n": 2}]
 
 
 def test_database_uses_wal_and_foreign_keys(store):
@@ -313,3 +315,239 @@ def test_new_chore_with_first_due_opens_there_and_edit_keeps_it(store):
     # an edit never moves the open date, and a first_due passed with it is ignored
     store.save_chore({**FIELDS, "name": "Renamed"}, cid, TODAY, NOW, None, None, date(2030, 1, 1))
     assert open_of(store, cid)["due"] == first.isoformat()
+
+
+# ---- version 2: the upgrade ------------------------------------------------------------------
+
+
+def v1_file(path):
+    """A version 1 database as v0.35.0 leaves it: a chore with a Done behind it and a snooze open."""
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA_V1)
+    con.executescript("""
+        INSERT INTO schema_version (version) VALUES (1);
+        INSERT INTO categories (id, name, icon, sort) VALUES ('pets', 'Pets', 'paw', 0);
+        INSERT INTO chores (id, category_id, where_kind, where_id, name, reset_days, created_at, updated_at)
+          VALUES ('c1', 'pets', 'house', NULL, 'Brush the cat', 7, 't', 't');
+        INSERT INTO occurrences (id, chore_id, due, state, created_at, closed_at, closed_on, closed_by)
+          VALUES ('o1', 'c1', '2026-01-04', 'done', 't', '2026-01-04T10:00:00+00:00', '2026-01-04', 'Robin');
+        INSERT INTO occurrences (id, chore_id, due, state, snoozed_until, snooze_count, created_at)
+          VALUES ('o2', 'c1', '2026-01-11', 'open', '2026-01-13', 2, 't');
+        INSERT INTO events (at, kind, chore_id, occurrence_id, by) VALUES ('2026-01-04T10:00:00+00:00', 'done', 'c1', 'o1', 'Robin');
+        INSERT INTO settings (key, value) VALUES ('summary_time', '19:00');
+    """)
+    con.commit()
+    con.close()
+
+
+def test_a_version_1_file_upgrades_with_nothing_lost(tmp_path):
+    path = str(tmp_path / "chores.db")
+    v1_file(path)
+    store = ChoreStore(path)
+    store.init(NOW)
+    snap = store.snapshot(TODAY)
+    assert [c["name"] for c in snap["categories"]] == ["Pets"]  # not seeded again
+    assert [(c["id"], c["name"], c["person"], c["photo"]) for c in snap["chores"]] == [
+        ("c1", "Brush the cat", None, None)]
+    assert snap["open"] == [{"id": "o2", "chore_id": "c1", "due": "2026-01-11", "state": "open",
+                             "snoozed_until": "2026-01-13", "snooze_count": 2}]
+    assert [(h["state"], h["by"]) for h in store.history("2026-01-01")] == [("done", "Robin")]
+    assert snap["streaks"] == {}  # an old Done has a name only, so it counts for nobody
+    assert snap["settings"]["summary_time"] == "19:00"
+    store.init(NOW)  # a second start changes nothing
+    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}, {"version": 2}]
+
+
+def test_a_failure_half_way_leaves_version_1_whole(tmp_path, monkeypatch):
+    path = str(tmp_path / "chores.db")
+    v1_file(path)
+    store = ChoreStore(path)
+    schema = "SELECT type, name, sql FROM sqlite_master ORDER BY type, name"
+    before = rows(store, schema)
+    monkeypatch.setattr(store_module, "SCHEMA_V2", store_module.SCHEMA_V2 + "CREATE TABLE nonsense (;\n")
+    with pytest.raises(StoreError) as err:
+        store.init(NOW)
+    assert err.value.code == "storage"
+    assert rows(store, schema) == before
+    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}]
+    monkeypatch.undo()
+    store.init(NOW)  # and the next start finishes the job
+    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}, {"version": 2}]
+
+
+# ---- assigned person -------------------------------------------------------------------------
+
+
+def person_of(store, chore_id):
+    return next(c for c in store.snapshot(TODAY)["chores"] if c["id"] == chore_id)["person"]
+
+
+def test_person_is_saved_kept_and_cleared(store):
+    cid = add(store, person="person.robin")
+    assert person_of(store, cid) == "person.robin"
+    store.save_chore({**FIELDS, "name": "Renamed"}, cid, TODAY, NOW, None, None)  # an older dash: no key
+    assert person_of(store, cid) == "person.robin"
+    store.save_chore({**FIELDS, "person": "name:sam"}, cid, TODAY, NOW, None, None)
+    assert person_of(store, cid) == "name:sam"
+    store.save_chore({**FIELDS, "person": None}, cid, TODAY, NOW, None, None)
+    assert person_of(store, cid) is None
+    assert person_of(store, add(store, name="Oven")) is None
+
+
+def test_done_credits_a_person_and_undo_takes_it_back(store):
+    cid = add(store)
+    aid = store.act(open_of(store, cid)["id"], "done", TODAY, NOW, "Robin", None, person="person.robin")
+    assert rows(store, "SELECT done_person FROM occurrences WHERE state = 'done'") == [{"done_person": "person.robin"}]
+    store.undo(aid, NOW, None, None)
+    assert rows(store, "SELECT done_person FROM occurrences") == [{"done_person": None}]
+    assert store.snapshot(TODAY)["streaks"] == {}
+    store.act(open_of(store, cid)["id"], "done", TODAY, NOW, None, None)  # nobody credited
+    assert rows(store, "SELECT COUNT(*) AS n FROM occurrences WHERE done_person IS NOT NULL") == [{"n": 0}]
+
+
+def test_skip_ignores_a_person(store):
+    cid = add(store)
+    store.act(open_of(store, cid)["id"], "skip", TODAY, NOW, None, None, person="person.robin")
+    assert rows(store, "SELECT COUNT(*) AS n FROM occurrences WHERE done_person IS NOT NULL") == [{"n": 0}]
+
+
+# ---- streaks ---------------------------------------------------------------------------------
+
+
+def done(store, chore_id, on, person="person.robin"):
+    return store.act(open_of(store, chore_id)["id"], "done", on, NOW, None, None, person=person)
+
+
+def test_streaks_count_credited_dones_only_and_skip_and_snooze_change_nothing(store):
+    a = add(store)  # due 01-12
+    done(store, a, TODAY)
+    assert store.snapshot(TODAY)["streaks"] == {"person.robin": 1}
+    store.act(open_of(store, a)["id"], "snooze", TODAY, NOW, None, None, 2)
+    store.act(open_of(store, a)["id"], "skip", date(2026, 3, 1), NOW, None, None)  # long overdue, skipped
+    done(store, add(store, name="Oven"), date(2026, 3, 1), person=None)  # late, but nobody's
+    assert store.snapshot(TODAY)["streaks"] == {"person.robin": 1}
+
+
+def test_a_late_done_ends_the_streak_and_undo_restores_it(store):
+    a, b = add(store), add(store, name="Oven")  # both due 01-12
+    done(store, a, TODAY)
+    late = done(store, b, date(2026, 1, 13))
+    assert store.snapshot(TODAY)["streaks"] == {"person.robin": 0}
+    store.undo(late, NOW, None, None)
+    assert store.snapshot(TODAY)["streaks"] == {"person.robin": 1}
+
+
+def test_archived_chores_still_count(store):
+    cid = add(store)
+    done(store, cid, TODAY)
+    store.archive_chore(cid, TODAY, NOW, None, None)
+    assert store.snapshot(TODAY)["streaks"] == {"person.robin": 1}
+
+
+@pytest.mark.parametrize("late_one_created_first", [True, False])
+def test_two_ticks_in_one_second_are_ordered_by_the_event(store, late_one_created_first):
+    # The late one is ticked first and the on-time one last, with the same closed_at: the streak is 1.
+    if late_one_created_first:
+        late = add(store, reset_days=1)  # due 01-06
+        ok = add(store, name="Oven", reset_days=30)
+    else:
+        ok = add(store, name="Oven", reset_days=30)
+        late = add(store, reset_days=1)
+    on = date(2026, 1, 8)
+    done(store, late, on)
+    done(store, ok, on)
+    assert store.snapshot(TODAY)["streaks"] == {"person.robin": 1}
+
+
+def test_a_done_again_after_undo_takes_its_new_place_in_the_order(store):
+    ok, late = add(store, name="Oven", reset_days=30), add(store, reset_days=1)
+    on = date(2026, 1, 8)
+    first = done(store, ok, on)
+    store.undo(first, NOW, None, None)
+    done(store, late, on)
+    done(store, ok, on)
+    assert store.snapshot(TODAY)["streaks"] == {"person.robin": 1}
+
+
+# ---- photos ----------------------------------------------------------------------------------
+
+JPEG = b"\xff\xd8\xff\xe0" + b"made-up picture"
+
+
+def photo_of(store, chore_id):
+    return next(c for c in store.snapshot(TODAY)["chores"] if c["id"] == chore_id)["photo"]
+
+
+def test_photo_save_read_replace_and_remove(store):
+    cid = add(store)
+    assert photo_of(store, cid) is None
+    first = store.save_photo(cid, JPEG, NOW, "Robin", "user1")
+    assert photo_of(store, cid) == first and store.photo(cid) == (first, JPEG)
+    second = store.save_photo(cid, JPEG + b"2", NOW, None, None)
+    assert second != first and store.photo(cid) == (second, JPEG + b"2")
+    assert store.save_photo(cid, None, NOW, None, None) is None
+    assert photo_of(store, cid) is None
+    with pytest.raises(StoreError) as err:
+        store.photo(cid)
+    assert err.value.code == "not_found"
+    before = rows(store, "SELECT COUNT(*) AS n FROM events")
+    store.save_photo(cid, None, NOW, None, None)  # nothing to remove: nothing logged
+    assert rows(store, "SELECT COUNT(*) AS n FROM events") == before
+
+
+def test_the_snapshot_and_the_events_never_hold_the_picture(store):
+    cid = add(store)
+    store.save_photo(cid, JPEG, NOW, None, None)
+    assert "made-up picture" not in str(store.snapshot(TODAY))
+    assert "made-up picture" not in str(rows(store, "SELECT * FROM events"))
+
+
+def test_archive_deletes_the_photo_and_unknown_chores_are_not_found(store):
+    cid = add(store)
+    store.save_photo(cid, JPEG, NOW, None, None)
+    store.archive_chore(cid, TODAY, NOW, None, None)
+    assert rows(store, "SELECT COUNT(*) AS n FROM photos") == [{"n": 0}]
+    for chore_id in (cid, "nope"):
+        for call in (lambda: store.photo(chore_id), lambda: store.save_photo(chore_id, JPEG, NOW, None, None),
+                     lambda: store.save_photo(chore_id, None, NOW, None, None)):
+            with pytest.raises(StoreError) as err:
+                call()
+            assert err.value.code == "not_found"
+
+MARKER = b"made-up-photo-marker;"
+
+
+def marked(n=5000):
+    return b"\xff\xd8\xff" + MARKER * n
+
+
+def bytes_on_disk(store):
+    """Everything SQLite keeps for the store: the file and, when it is there, its write-ahead log."""
+    base = Path(store.path)
+    return b"".join(p.read_bytes() for p in (base, base.with_name(base.name + "-wal")) if p.exists())
+
+
+@pytest.mark.parametrize("how", ["remove", "replace", "archive"])
+def test_a_photo_that_leaves_leaves_no_bytes_in_the_file(store, how):
+    cid = add(store)
+    store.save_photo(cid, marked(), NOW, None, None)
+    assert MARKER in bytes_on_disk(store)
+    if how == "archive":
+        store.archive_chore(cid, TODAY, NOW, None, None)
+    else:
+        store.save_photo(cid, None if how == "remove" else b"\xff\xd8\xff small", NOW, None, None)
+    assert MARKER not in bytes_on_disk(store)
+
+
+def test_start_up_deletes_the_photo_of_an_archived_chore(store):
+    """v0.35.0, after an install is taken back, archives a chore without knowing the photos table."""
+    gone, kept = add(store), add(store, name="Sink")
+    store.save_photo(gone, marked(), NOW, None, None)
+    store.save_photo(kept, JPEG, NOW, None, None)
+    con = sqlite3.connect(store.path)
+    with con:
+        con.execute("UPDATE chores SET active = 0 WHERE id = ?", (gone,))
+    con.close()
+    store.init(NOW)
+    assert rows(store, "SELECT chore_id FROM photos") == [{"chore_id": kept}]
+    assert MARKER not in bytes_on_disk(store)

@@ -31,6 +31,7 @@ from .const import (
     UNDO_SECONDS,
 )
 from .logic import next_due, parse_date, snooze_until
+from .report import streaks
 
 SCHEMA_V1 = """
 CREATE TABLE schema_version (version INTEGER NOT NULL);
@@ -55,9 +56,20 @@ CREATE TABLE events (
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# Version 2: assigned people, who a Done counts for, and photos. Only additions, because the updater
+# can take an install back: the version 1 code must still read and write this file.
+# ev_occ serves the streak order, which is read for every snapshot.
+SCHEMA_V2 = """
+ALTER TABLE chores ADD COLUMN person TEXT;
+ALTER TABLE occurrences ADD COLUMN done_person TEXT;
+CREATE TABLE photos (chore_id TEXT PRIMARY KEY REFERENCES chores(id), ver TEXT NOT NULL, data BLOB NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX occ_done_person ON occurrences(done_person) WHERE done_person IS NOT NULL;
+CREATE INDEX ev_occ ON events(occurrence_id);
+"""
+
 CHORE_FIELDS = (
     "id", "category_id", "where_kind", "where_id", "name", "description", "reset_days",
-    "show_before_days", "snooze_days", "fixed_schedule", "active",
+    "show_before_days", "snooze_days", "fixed_schedule", "active", "person",
 )
 UNDOABLE = ("done", "skip", "snooze", "restart")
 
@@ -77,6 +89,17 @@ def _id() -> str:
 
 def _ts(now: datetime) -> str:
     return now.isoformat(timespec="seconds")
+
+
+def _statements(script: str) -> list[str]:
+    """One statement each, so a migration runs inside our transaction (executescript would commit)."""
+    return [s for s in script.split(";\n") if s.strip()]
+
+
+def _version(conn: sqlite3.Connection) -> int:
+    """The schema version of the file; 0 when it is empty."""
+    has = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'").fetchone()
+    return conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] if has else 0
 
 
 def _chore_dict(row: sqlite3.Row) -> dict:
@@ -106,6 +129,8 @@ class ChoreStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
+        # A removed photo's bytes are overwritten, so later backups don't hold the picture.
+        conn.execute("PRAGMA secure_delete=ON")
         return conn
 
     @contextmanager
@@ -142,16 +167,21 @@ class ChoreStore:
     # ---- schema --------------------------------------------------------------------------
 
     def init(self, now: datetime) -> None:
-        """Create or migrate the file, and seed the first run."""
+        """Create or migrate the file, one version at a time, and seed the first run."""
         with self._read() as conn:
-            has = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version'"
-            ).fetchone()
-            version = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0] if has else 0
-        if version:
-            return  # later versions migrate here, one `if version < N` block each
+            version = _version(conn)
+        if version < 1:
+            self._create_v1()
+        if version < 2:
+            self._migrate_v2()
+        with self._tx() as conn:  # v0.35.0, after an install is taken back, archives without knowing the photos table
+            conn.execute("DELETE FROM photos WHERE chore_id IN (SELECT id FROM chores WHERE active = 0)")
+
+    def _create_v1(self) -> None:
         with self._tx() as conn:
-            for statement in [s for s in SCHEMA_V1.split(";\n") if s.strip()]:
+            if _version(conn) >= 1:  # read again now that we hold the write lock
+                return
+            for statement in _statements(SCHEMA_V1):
                 conn.execute(statement)
             conn.execute("INSERT INTO schema_version (version) VALUES (1)")
             for i, (name, icon) in enumerate(SEED_CATEGORIES):
@@ -165,6 +195,14 @@ class ChoreStore:
                 ("summary_targets", "[]"),
             ):
                 conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)", (key, value))
+
+    def _migrate_v2(self) -> None:
+        with self._tx() as conn:
+            if _version(conn) >= 2:
+                return
+            for statement in _statements(SCHEMA_V2):
+                conn.execute(statement)
+            conn.execute("INSERT INTO schema_version (version) VALUES (2)")
 
     # ---- reads ---------------------------------------------------------------------------
 
@@ -188,8 +226,11 @@ class ChoreStore:
                 for r in conn.execute("SELECT * FROM categories WHERE archived = 0 ORDER BY sort, name, id")
             ]
             chores = [
-                _chore_dict(r)
-                for r in conn.execute("SELECT * FROM chores WHERE active = 1 ORDER BY created_at, name, id")
+                {**_chore_dict(r), "photo": r["photo"]}  # a version id, never the picture
+                for r in conn.execute(
+                    "SELECT c.*, p.ver AS photo FROM chores c LEFT JOIN photos p ON p.chore_id = c.id "
+                    "WHERE c.active = 1 ORDER BY c.created_at, c.name, c.id"
+                )
             ]
             opens = [
                 _occ_dict(r)
@@ -203,8 +244,29 @@ class ChoreStore:
                 "categories": categories,
                 "chores": chores,
                 "open": opens,
+                "streaks": self._streaks(conn),
                 "settings": self._settings(conn),
             }
+
+    def _streaks(self, conn: sqlite3.Connection) -> dict[str, int]:
+        # Newest first by the newest `done` event: closed_at has whole seconds only. Archived chores count.
+        return streaks([
+            dict(r) for r in conn.execute(
+                "SELECT o.done_person AS person, o.due, o.closed_on FROM occurrences o "
+                "WHERE o.done_person IS NOT NULL AND o.state = 'done' "
+                "ORDER BY (SELECT MAX(e.id) FROM events e WHERE e.occurrence_id = o.id AND e.kind = 'done') DESC"
+            )
+        ])
+
+    def photo(self, chore_id: str) -> tuple[str, bytes]:
+        """(version id, JPEG bytes) of a chore's photo."""
+        with self._read() as conn:
+            row = conn.execute(
+                "SELECT p.ver, p.data FROM photos p JOIN chores c ON c.id = p.chore_id "
+                "WHERE p.chore_id = ? AND c.active = 1", (chore_id,)).fetchone()
+        if row is None:
+            raise StoreError(ERR_NOT_FOUND, "That chore has no photo.")
+        return row["ver"], bytes(row["data"])
 
     def open_occurrence_id(self, chore_id: str) -> str | None:
         """The open occurrence of a chore, for services that name the chore."""
@@ -295,8 +357,10 @@ class ChoreStore:
         return int(cur.lastrowid)
 
     def act(self, occurrence_id: str, action: str, today: date, now: datetime, by: str | None,
-            user_id: str | None, days: int | None = None) -> int:
-        """done, skip, snooze or restart the open occurrence. Returns the action id (the event id)."""
+            user_id: str | None, days: int | None = None, person: str | None = None) -> int:
+        """done, skip, snooze or restart the open occurrence. Returns the action id (the event id).
+
+        person is who a done counts for (a person key, already checked); the other actions ignore it."""
         with self._tx() as conn:
             occ = conn.execute("SELECT * FROM occurrences WHERE id = ?", (occurrence_id,)).fetchone()
             if occ is None:
@@ -309,8 +373,9 @@ class ChoreStore:
             if action in ("done", "skip"):
                 state = "done" if action == "done" else "skipped"
                 conn.execute(
-                    "UPDATE occurrences SET state = ?, closed_at = ?, closed_on = ?, closed_by = ?, closed_user = ? "
-                    "WHERE id = ?", (state, _ts(now), on, by, user_id, occurrence_id))
+                    "UPDATE occurrences SET state = ?, closed_at = ?, closed_on = ?, closed_by = ?, closed_user = ?, "
+                    "done_person = ? WHERE id = ?",
+                    (state, _ts(now), on, by, user_id, person if action == "done" else None, occurrence_id))
                 new_due = next_due(today, due, chore["reset_days"], bool(chore["fixed_schedule"]) and action == "done")
                 new_id = _id()
                 conn.execute(
@@ -364,7 +429,7 @@ class ChoreStore:
                 conn.execute("DELETE FROM occurrences WHERE id = ? AND state = 'open'", (data["new_occurrence_id"],))
                 conn.execute(
                     "UPDATE occurrences SET state = 'open', closed_at = NULL, closed_on = NULL, closed_by = NULL, "
-                    "closed_user = NULL WHERE id = ?", (ev["occurrence_id"],))
+                    "closed_user = NULL, done_person = NULL WHERE id = ?", (ev["occurrence_id"],))
             else:  # snooze and restart change the open occurrence in place
                 conn.execute(
                     "UPDATE occurrences SET due = ?, snoozed_until = ?, snooze_count = ? WHERE id = ?",
@@ -382,7 +447,9 @@ class ChoreStore:
 
         first_due is for a new chore only and is already validated; an edit ignores it. next_due is for an
         edit only: it moves the open occurrence's due date and clears its snooze, logged as a restart (never
-        counted as done or skipped), so Undo and the history treat it like Restart schedule."""
+        counted as done or skipped), so Undo and the history treat it like Restart schedule.
+
+        fields["person"] is written only when it is there, so an edit without it keeps the stored one."""
         with self._tx() as conn:
             if conn.execute(
                 "SELECT 1 FROM categories WHERE id = ? AND archived = 0", (fields["category_id"],)
@@ -403,6 +470,7 @@ class ChoreStore:
                 conn.execute(
                     "INSERT INTO occurrences (id, chore_id, due, state, created_at) VALUES (?, ?, ?, 'open', ?)",
                     (_id(), chore_id, due.isoformat(), _ts(now)))
+                self._save_person(conn, chore_id, fields)
                 self._log(conn, now, "create", chore_id, None, by, user_id, {"after": fields})
                 return chore_id
             before = conn.execute("SELECT * FROM chores WHERE id = ? AND active = 1", (chore_id,)).fetchone()
@@ -412,6 +480,7 @@ class ChoreStore:
                 "UPDATE chores SET category_id = ?, where_kind = ?, where_id = ?, name = ?, description = ?, "
                 "reset_days = ?, show_before_days = ?, snooze_days = ?, fixed_schedule = ?, updated_at = ? "
                 "WHERE id = ?", (*args, _ts(now), chore_id))
+            self._save_person(conn, chore_id, fields)
             self._log(conn, now, "edit", chore_id, None, by, user_id, {"before": _chore_dict(before), "after": fields})
             if next_due is not None:
                 occ = conn.execute(
@@ -428,6 +497,32 @@ class ChoreStore:
                     })
             return chore_id
 
+    @staticmethod
+    def _save_person(conn: sqlite3.Connection, chore_id: str, fields: dict) -> None:
+        if "person" in fields:
+            conn.execute("UPDATE chores SET person = ? WHERE id = ?", (fields["person"], chore_id))
+
+    def save_photo(self, chore_id: str, data: bytes | None, now: datetime,
+                   by: str | None, user_id: str | None) -> str | None:
+        """Set (or, with None, remove) a chore's photo. Returns the new version id, or None.
+
+        data is already checked. The event never holds the picture."""
+        with self._tx() as conn:
+            if conn.execute("SELECT 1 FROM chores WHERE id = ? AND active = 1", (chore_id,)).fetchone() is None:
+                raise StoreError(ERR_NOT_FOUND, "That chore is no longer there.")
+            if data is None:
+                if not conn.execute("DELETE FROM photos WHERE chore_id = ?", (chore_id,)).rowcount:
+                    return None  # nothing to remove, nothing to log
+                ver = None
+            else:
+                ver = _id()
+                conn.execute(
+                    "INSERT INTO photos (chore_id, ver, data, updated_at) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(chore_id) DO UPDATE SET ver = excluded.ver, data = excluded.data, "
+                    "updated_at = excluded.updated_at", (chore_id, ver, data, _ts(now)))
+            self._log(conn, now, "photo", chore_id, None, by, user_id, {"photo": ver})
+            return ver
+
     def archive_chore(self, chore_id: str, today: date, now: datetime, by: str | None, user_id: str | None) -> None:
         """Retire a chore: its open occurrence closes as replaced and the chore leaves the lists."""
         with self._tx() as conn:
@@ -441,6 +536,7 @@ class ChoreStore:
                     "UPDATE occurrences SET state = 'replaced', closed_at = ?, closed_on = ?, closed_by = ?, "
                     "closed_user = ? WHERE id = ?", (_ts(now), today.isoformat(), by, user_id, occ["id"]))
             conn.execute("UPDATE chores SET active = 0, updated_at = ? WHERE id = ?", (_ts(now), chore_id))
+            conn.execute("DELETE FROM photos WHERE chore_id = ?", (chore_id,))  # it can't come back
             self._log(conn, now, "archive", chore_id, occ["id"] if occ else None, by, user_id, {})
 
     def save_category(self, fields: dict, category_id: str | None, now: datetime,

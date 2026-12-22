@@ -31,6 +31,8 @@ ACTION_FOR = {SERVICE_COMPLETE: "done", SERVICE_SKIP: "skip", SERVICE_SNOOZE: "s
 
 CHORE_ID = {vol.Required("chore_id"): cv.string, vol.Optional("by"): cv.string}
 ACT_SCHEMA = vol.Schema(CHORE_ID)
+PERSON = {vol.Optional("person"): vol.Any(None, cv.string)}
+COMPLETE_SCHEMA = vol.Schema({**CHORE_ID, **PERSON})
 SNOOZE_SCHEMA = vol.Schema({**CHORE_ID, vol.Required("days"): vol.Coerce(int)})
 ADD_SCHEMA = vol.Schema({
     vol.Required("category_id"): cv.string,
@@ -43,6 +45,7 @@ ADD_SCHEMA = vol.Schema({
     vol.Optional("snooze_days"): vol.Coerce(int),
     vol.Optional("fixed_schedule"): cv.boolean,
     vol.Optional("first_due"): vol.Any(None, cv.string),
+    **PERSON,
     vol.Optional("by"): cv.string,
 })
 
@@ -73,7 +76,8 @@ def async_register_services(hass: HomeAssistant) -> None:
         by, user_id = await _identity(hass, call)
         try:
             await runtime.act_on_chore(
-                call.data["chore_id"], ACTION_FOR[call.service], by, user_id, call.data.get("days"))
+                call.data["chore_id"], ACTION_FOR[call.service], by, user_id, call.data.get("days"),
+                call.data.get("person"))
         except StoreError as err:
             raise _fail(err) from err
 
@@ -86,9 +90,9 @@ def async_register_services(hass: HomeAssistant) -> None:
             raise _fail(err) from err
         return {"id": chore_id}
 
+    schemas = {SERVICE_SNOOZE: SNOOZE_SCHEMA, SERVICE_COMPLETE: COMPLETE_SCHEMA}
     for name in ACTION_FOR:
-        hass.services.async_register(
-            DOMAIN, name, handle_act, schema=SNOOZE_SCHEMA if name == SERVICE_SNOOZE else ACT_SCHEMA)
+        hass.services.async_register(DOMAIN, name, handle_act, schema=schemas.get(name, ACT_SCHEMA))
     hass.services.async_register(
         DOMAIN, SERVICE_ADD_CHORE, handle_add, schema=ADD_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
 

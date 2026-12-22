@@ -2,7 +2,10 @@
 //   ?chores=1       the integration with about 20 made-up chores in every bucket and every where kind
 //                   (area, floor, whole house, a room that no longer exists -> "Other rooms")
 //   ?chores=empty   the integration, no chores
-//   ?chores=old     like 1, from before v0.31.1: its snapshot has no `boot`
+//   ?chores=old     like 1, from before v0.31.1: its snapshot has no `boot` (and none of v0.36's fields)
+//   ?chores=people  like 1, with v0.36's integration in use: some chores assigned to the first two people with logins, and to Kai with &kids=1;
+//                   streaks of 5 (the first), 0 (the second) and 12 (Kai); Toilet has a made-up photo
+//   ?chores=v35     like 1, from before v0.36: no `person`, `photo` or `streaks`; photo commands are unknown, and `person` is refused
 //   ?chores=many    80 chores (scrolling, the report)
 //   ?chores=offline like 1, but the socket drops 1.5 s after the first snapshot: every later command fails
 //   ?chores=0       the integration is missing (no `house_chores` in config.components), same as no flag
@@ -14,6 +17,10 @@
 import type { Chore, ChoreCategory, ChoreInput, ChoreReport, ChoresSettings, ChoresSnapshot, HistoryItem, Occurrence, ReportCell, WhereKind } from '../chores-types.ts';
 import { addDays, dayKey } from '../time.ts';
 import { ICON_KEYS, daysBetween, firstDueError, formError, nextDue, snoozeUntil } from '../chores.ts';
+
+/** A made-up drawing of a toilet, as a small JPEG in base64: the photo ?chores=people starts with. */
+export const SAMPLE_PHOTO = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCABIAGADASIAAhEBAxEB/8QAGQABAQEBAQEAAAAAAAAAAAAAAAQFAwIG/8QAMRAAAQQBAQMHDQAAAAAAAAAAAAECAwQRBRITURUhMTN0gcEGFBYiQVNVcpKTsdHh/8QAFwEBAQEBAAAAAAAAAAAAAAAAAAIBA//EABcRAQEBAQAAAAAAAAAAAAAAAAABETH/2gAMAwEAAhEDEQA/APsQAc1AAAAh5TRZJGx07cu7erHOji2kyneOUX/DtQ+x/QLgQ8ov+Hah9j+jlNEkjbJTtxbx6Ma6SLZTK94FwAAAAAAAAAA4aB1d7tkngaxk6B1d7tkngXvuVY1xJZhYvB0iIXOJdzJ1/q6PbI/EvZcqyLiOzC9eDXopBr/V0e2R+Io7gAhQAAAAAElm29s7atSLfWXJnHsYnFVKyfRFatrUNrrt9z8dnHq+JsHGPycR8b/O7kyukcr3NiXZZlenmXI9FKPvbP1N/RugrEsL0Uo+9s/U39CTycRkbPNLkyOjcj2tlXaZlOjmTBugYMWtbe6d1W3FubLUzj2PTiilZNratS1p+z12+5uOzj1vApJqgAGAAABJYqvWdLVSTdWWpjKplr04KhWAJ2a0sCY1CrJCqdMjE22L3p0FUer6fImW3IU+Z2z+TyUPp1ZFzJWhevF0aKVKxwk1fT40y65Cvyu2vwTP1pZ0xp9WSZV6JHpsMTvXpNBlOrGuY60LF4tjRCcWiSvVek62rcm9suTGUTDWJwRCsAloAAAAAAAAAAAAAAAAAAP/2Q==';
+const PHOTO_B64 = 400 * 1024, BAD_PHOTO = "That photo can't be used. Pick another.";
 
 interface AreaLike { area_id: string; name: string; floor_id?: string | null }
 interface FloorLike { floor_id: string; name: string; level?: number | null }
@@ -74,6 +81,9 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
   const boot = 'mock-boot';
   const snapSubs = new Set<(s: ChoresSnapshot) => void>();
   let down = false;
+  const photos = new Map<string, string>(); // chore id -> base64 JPEG
+  let photoSeq = 0;
+  const legacy = mode === 'old' || mode === 'v35'; // an integration from before people (v0.36)
 
   // ----- sample data -----
   const hint = (kind: 'area' | 'floor', h: string, i: number): string | null => {
@@ -90,7 +100,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     let wid: string | null = kind === 'house' ? null : hint(kind, s.where[1], i);
     if (kind !== 'house' && !wid) { kind = 'house'; wid = null; } // no registries: everything is whole-house
     const chore: Chore = { id: `chore_${i + 1}`, category_id: categories[s.cat].id, where_kind: kind, where_id: wid, name: s.name, description: s.desc,
-      reset_days: s.reset, show_before_days: s.show, snooze_days: s.snooze, fixed_schedule: !!s.fixed, active: true };
+      reset_days: s.reset, show_before_days: s.show, snooze_days: s.snooze, fixed_schedule: !!s.fixed, active: true, person: null, photo: null };
     chores.push(chore);
     const o: Occurrence = { id: `occ_${i + 1}`, chore_id: chore.id, due: addDays(todayKey, s.due), state: 'open',
       snoozed_until: s.snoozed !== undefined ? addDays(todayKey, s.snoozed) : null, snooze_count: s.snoozed !== undefined ? 1 : 0 };
@@ -117,10 +127,49 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     seed(SAMPLES[18], 80);
   } else if (mode !== 'empty') SAMPLES.forEach(seed);
 
+  /** Every Done with a credited person, in the order it was ticked: what the streaks are worked out from, as report.py does. */
+  const credited: Array<{ person: string; onTime: boolean }> = [];
+  const streaks = (): Record<string, number> => {
+    const out: Record<string, number> = {}, ended = new Set<string>();
+    for (let i = credited.length - 1; i >= 0; i--) {
+      const x = credited[i];
+      out[x.person] ??= 0;
+      if (!x.onTime) ended.add(x.person);
+      else if (!ended.has(x.person)) out[x.person]++;
+    }
+    return out;
+  };
+
+  /** ?chores=people: whose chore is whose, once the harness knows who is in the house. Keys: the first login, the second, Kai. */
+  function assign(keys: Array<string | undefined>) {
+    if (mode !== 'people') return;
+    for (const c of chores) if (c.name === 'Toilet') putPhoto(c, SAMPLE_PHOTO);
+    [['Fridge clean-out', 'Toilet'], ['Dishwasher filter', 'Range hood filter', 'Change sheets'], ['Vacuum', 'Wipe the doormat']].forEach((names, i) => {
+      for (const c of chores) if (keys[i] && names.includes(c.name)) c.person = keys[i];
+      for (let n = 0; keys[i] && n < [5, 1, 12][i]; n++) credited.push({ person: keys[i], onTime: i !== 1 }); // the second one's last was late
+    });
+  }
+
+  /** Stores (or with null removes) a chore's photo; a new one gets a new version id. */
+  function putPhoto(c: Chore, data: string | null): string | null {
+    if (data === null) photos.delete(c.id); else photos.set(c.id, data);
+    return (c.photo = data === null ? null : `ph_${++photoSeq}`);
+  }
+  /** `photo/save`'s data, held to the integration's limits: the text's length first, then strict base64 and the JPEG start. */
+  const photoOf = (v: unknown): string | null => {
+    if (v === null) return null;
+    if (typeof v !== 'string' || v.length > Math.ceil(PHOTO_B64 / 3) * 4 || v.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(v)) throw fail('invalid', BAD_PHOTO);
+    const bin = atob(v);
+    if (bin.length > PHOTO_B64 || !bin.startsWith('\xff\xd8\xff')) throw fail('invalid', BAD_PHOTO);
+    return v;
+  };
+
   // ----- snapshot and push -----
+  const sent = ({ person, photo, ...c }: Chore): Chore => (legacy ? c : { ...c, person: person ?? null, photo: photo ?? null });
   const snapshot = (): ChoresSnapshot => ({
-    today: todayKey, categories: categories.map((c) => ({ ...c })), chores: chores.filter((c) => c.active).map((c) => ({ ...c })),
+    today: todayKey, categories: categories.map((c) => ({ ...c })), chores: chores.filter((c) => c.active).map(sent),
     open: open.map((o) => ({ ...o })), settings: { ...settings, summary_targets: [...settings.summary_targets] }, rev, ...(mode === 'old' ? {} : { boot }),
+    ...(legacy ? {} : { streaks: streaks() }),
   });
   let pushTimer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
@@ -138,6 +187,13 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
   const who = (msg: Record<string, unknown>): string => {
     if (msg.by !== undefined && (typeof msg.by !== 'string' || msg.by.length > 60)) throw fail('invalid', 'The name of who did it is too long.');
     return (msg.by as string | undefined) || user()?.name || '';
+  };
+  /** A person key or null, checked by shape only, as the integration does. An older one refuses the field, as Home Assistant does. */
+  const personOf = (v: unknown): string | null => {
+    if (legacy) throw fail('invalid', 'extra keys not allowed: person');
+    if (v === null) return null;
+    if (typeof v !== 'string' || !/^(person\.[a-z0-9_]{1,100}|name:[a-z0-9-]{1,40})$/.test(v)) throw fail('invalid', 'Pick a person from the list.');
+    return v;
   };
   const openOf = (occId: unknown): Occurrence => {
     const o = open.find((x) => x.id === occId);
@@ -164,6 +220,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     const o = openOf(msg.occurrence_id);
     const c = choreOf(o.chore_id);
     const by = who(msg);
+    const person = msg.action === 'done' && msg.person !== undefined ? personOf(msg.person) : null; // only a done counts for someone
     const action = msg.action;
     if (action === 'snooze') {
       const days = msg.days;
@@ -185,9 +242,11 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     if (action !== 'done' && action !== 'skip') throw fail('invalid', 'That is not something a chore can do.');
     o.state = action === 'done' ? 'done' : 'skipped';
     const rec = record(c, o, o.state, by);
+    const credit = action === 'done' && person ? { person, onTime: todayKey <= o.due } : null;
+    if (credit) credited.push(credit);
     const next: Occurrence = { id: id('occ'), chore_id: c.id, due: action === 'done' ? nextDue(todayKey, o.due, c.reset_days, c.fixed_schedule) : addDays(todayKey, c.reset_days), state: 'open', snoozed_until: null, snooze_count: 0 };
     replaceOpen(o, next);
-    return log(action, c.id, () => { hist.splice(hist.indexOf(rec), 1); o.state = 'open'; replaceOpen(next, o); });
+    return log(action, c.id, () => { hist.splice(hist.indexOf(rec), 1); if (credit) credited.splice(credited.indexOf(credit), 1); o.state = 'open'; replaceOpen(next, o); });
   }
 
   function checkWhere(kind: unknown, wid: unknown) {
@@ -207,6 +266,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
     if (!categories.some((c) => c.id === input.category_id)) throw fail('invalid', 'Pick a category.');
     checkWhere(input.where_kind, input.where_id);
     who(msg);
+    if (msg.person !== undefined) input.person = personOf(msg.person); // absent on an edit: the stored one stays
     // first_due: a new chore's first due day (the server ignores it on an edit)
     const fd = msg.first_due;
     if (msg.chore_id === undefined && fd !== undefined && fd !== null) {
@@ -227,7 +287,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
       }
       return c.id;
     }
-    const c: Chore = { ...input, id: id('chore'), active: true };
+    const c: Chore = { person: null, ...input, id: id('chore'), active: true, photo: null };
     chores.push(c);
     open.push({ id: id('occ'), chore_id: c.id, due: typeof fd === 'string' ? fd : addDays(todayKey, c.reset_days), state: 'open', snoozed_until: null, snooze_count: 0 });
     log('create', c.id);
@@ -305,11 +365,27 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
         const c = choreOf(String(msg.chore_id));
         who(msg);
         c.active = false;
+        putPhoto(c, null); // an archived chore can't come back
         const i = open.findIndex((o) => o.chore_id === c.id);
         if (i >= 0) { const o = open[i]; o.state = 'replaced'; record(c, o, 'replaced', who(msg)); open.splice(i, 1); }
         log('archive', c.id);
         changed();
         return { snapshot: snapshot() };
+      }
+      case 'house_chores/photo':
+      case 'house_chores/photo/save': {
+        if (legacy) throw fail('unknown_command', 'Unknown command.');
+        const c = choreOf(String(msg.chore_id));
+        if (msg.type === 'house_chores/photo') {
+          const data = photos.get(c.id);
+          if (!data) throw fail('not_found', 'That chore has no photo.');
+          return { photo: c.photo, data };
+        }
+        who(msg);
+        const photo = putPhoto(c, photoOf(msg.data));
+        log('photo', c.id);
+        changed();
+        return { photo, snapshot: snapshot() };
       }
       case 'house_chores/category/save': {
         const name = String(msg.name ?? '').trim();
@@ -354,6 +430,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
       if (mode === 'offline') drop = setTimeout(() => { down = true; cb({ error: 'Connection lost' }); }, 1500);
       return async () => { snapSubs.delete(push); clearTimeout(drop); };
     },
+    assign,
     /** For tests: the current state without the round trip. */
     peek: snapshot,
   };

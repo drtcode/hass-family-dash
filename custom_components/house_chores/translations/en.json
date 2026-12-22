@@ -28,7 +28,8 @@
       "description": "Marks a chore done and schedules the next time.",
       "fields": {
         "chore_id": { "name": "Chore", "description": "The chore's id, from the chores attribute of the House chores sensors." },
-        "by": { "name": "Done by", "description": "Who did it. Defaults to the person who made the call." }
+        "by": { "name": "Done by", "description": "Who did it. Defaults to the person who made the call." },
+        "person": { "name": "Person", "description": "The person it counts for, such as person.robin, or name:robin for someone listed by name only. Leave empty for nobody." }
       }
     },
     "skip": {
@@ -70,6 +71,7 @@
         "snooze_days": { "name": "Snooze default", "description": "The snooze length the dash suggests. 0 to 365." },
         "fixed_schedule": { "name": "Fixed schedule", "description": "Count the next time from the old due date, not from when it was done." },
         "first_due": { "name": "First due on", "description": "The first due date, like 2026-10-02. A past date starts the chore overdue. Leave empty for today plus every N days." },
+        "person": { "name": "Person", "description": "The person the chore belongs to, such as person.robin, or name:robin for someone listed by name only. Leave empty for anyone." },
         "by": { "name": "Added by", "description": "Who added it. Defaults to the person who made the call." }
       }
     }

@@ -5,11 +5,12 @@ import {
   defaultHouseArea, defaultSnoozeDays, everyText, extraCards, extraFloorTabs, formError, hiddenUntilText, historyCsv, historyOutcome,
   isVisible, makePlaceOf, nextDue, pctText, pickCategory, placeKey, placeName, resolveHouseArea, roomCategories, showFrom, snoozeError,
   snoozeUntil, sortVMs, stripText, whereFromValue, whereOptions, whereValue,
+  SOMEONE_ELSE, askPeople, asksWho, doneCredit, hasPeople, mayTick, personName, streakLines,
   buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
 } from '../src/chores.ts';
-import type { ChoreVM } from '../src/chores.ts';
+import type { ChorePerson, ChoreVM } from '../src/chores.ts';
 import type { Chore, ChoreCategory, ChoresSnapshot, HistoryItem, Occurrence } from '../src/chores-types.ts';
-import { choresAvailable, choresStale, listChores, plainError, saveChore, socketUp, staleLine, subscribeChores } from '../src/chores-api.ts';
+import { act, choresAvailable, choresStale, listChores, plainError, saveChore, socketUp, staleLine, subscribeChores } from '../src/chores-api.ts';
 import { choresMock } from '../src/dev/chores-mock.ts';
 import type { Hass } from '../src/types.ts';
 
@@ -802,4 +803,157 @@ test('a Manage row: Next due is a date cell; only a moved day is sent, and a bad
   assert.match(rowDueError({ ...d, due: '2026-02-30' }, TODAY, '2026-01-20')!, /Pick the day/);
   assert.match(rowDueError({ ...d, due: '2037-01-01' }, TODAY, '2026-01-20')!, /within 10 years/);
   assert.equal(rowDueError({ ...d, due: '' }, TODAY, ''), null); // a chore with no open day has no cell to check
+});
+
+// ---------- v0.36.0: people ----------
+
+const PERSON = (key: string, name: string): ChorePerson => ({ key, name, full: `${name} Example`, initial: name[0], color: '#000' });
+const FOLK = [PERSON('person.robin', 'Robin'), PERSON('person.sam', 'Sam'), PERSON('name:kai', 'Kai'), PERSON('name:noor', 'Noor')];
+
+test('mayTick: a grown-up always; a PIN kid their own and the ones for anyone; nobody else', () => {
+  const grown = { canWrite: true, kid: null }, kai = { canWrite: false, kid: 'name:kai' }, nobody = { canWrite: false, kid: null };
+  for (const c of [{ person: null }, { person: 'name:kai' }, { person: 'name:noor' }, {}]) assert.equal(mayTick(c, grown), true);
+  assert.equal(mayTick({ person: null }, kai), true);
+  assert.equal(mayTick({}, kai), true, 'an older integration: nothing is assigned');
+  assert.equal(mayTick({ person: 'name:kai' }, kai), true);
+  assert.equal(mayTick({ person: 'name:noor' }, kai), false);
+  for (const c of [{ person: null }, { person: 'name:kai' }]) assert.equal(mayTick(c, nobody), false);
+});
+
+test('asksWho: only for someone else\u2019s chore, also when nobody is known at this screen', () => {
+  assert.equal(asksWho({ person: null }, 'person.robin'), false);
+  assert.equal(asksWho({ person: null }, null), false);
+  assert.equal(asksWho({}, null), false);
+  assert.equal(asksWho({ person: 'person.robin' }, 'person.robin'), false);
+  assert.equal(asksWho({ person: 'name:kai' }, 'person.robin'), true);
+  assert.equal(asksWho({ person: 'name:kai' }, null), true);
+});
+
+test('askPeople: the assigned person, then me, then the others; an assigned person who is not listed has no button', () => {
+  const keys = (a: string | null, me: string | null) => askPeople(FOLK, a, me).map((p) => p.name);
+  assert.deepEqual(keys('name:kai', 'person.sam'), ['Kai', 'Sam', 'Robin', 'Noor']);
+  assert.deepEqual(keys('name:noor', null), ['Noor', 'Robin', 'Sam', 'Kai']);
+  assert.deepEqual(keys('person.gone', 'person.sam'), ['Sam', 'Robin', 'Kai', 'Noor']);
+  assert.deepEqual(FOLK.map((p) => p.name), ['Robin', 'Sam', 'Kai', 'Noor'], 'the list itself is not reordered');
+});
+
+test('doneCredit: the person and the first name of each Done; Someone else and nobody credit no one', () => {
+  const s = { streaks: {} };
+  const credit = (person: string | null, me: string | null, picked?: string | null) => doneCredit(s, { person }, FOLK, me, picked);
+  assert.deepEqual(credit(null, 'person.robin'), { person: 'person.robin', by: 'Robin' }, 'anyone\u2019s chore is mine');
+  assert.deepEqual(credit('name:kai', 'name:kai'), { person: 'name:kai', by: 'Kai' }, 'my own');
+  assert.deepEqual(credit(null, null), {}, 'nobody at this screen: `by` stays as before');
+  assert.deepEqual(credit('name:kai', 'person.robin'), {}, 'someone else\u2019s is never credited without an answer');
+  assert.deepEqual(credit('name:kai', 'person.robin', 'name:noor'), { person: 'name:noor', by: 'Noor' });
+  assert.deepEqual(credit('name:kai', 'person.robin', null), { by: SOMEONE_ELSE });
+  assert.deepEqual(credit(null, 'person.gone'), {}, 'someone not listed');
+  assert.deepEqual(doneCredit({}, { person: null }, FOLK, 'person.robin'), {}, 'no streaks in the snapshot: nothing new is sent');
+  assert.equal(hasPeople({}), false);
+  assert.equal(hasPeople(null), false);
+  assert.equal(hasPeople({ streaks: {} }), true);
+});
+
+test('personName: the first name, plain words for someone gone, nothing for anyone; a row draft carries the person', () => {
+  assert.equal(personName(FOLK, 'name:kai'), 'Kai');
+  assert.equal(personName(FOLK, 'person.gone'), 'Someone not on the dashboard');
+  assert.equal(personName(FOLK, null), '');
+  const c = chore('a', { person: 'name:kai' });
+  const d = rowDraft(c);
+  assert.equal(d.person, 'name:kai');
+  assert.equal(rowChanged(c, d), false);
+  assert.equal(rowChanged(c, { ...d, person: '' }), true);
+  assert.equal(rowInput(c, d).person, 'name:kai');
+  assert.equal(rowInput(c, { ...d, person: '' }).person, null, 'Anyone');
+  assert.equal('person' in rowInput(chore('a'), rowDraft(chore('a'))), false, 'an older integration');
+});
+
+test('act sends `person` only when someone is credited', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const h = { callWS: async (m: Record<string, unknown>) => { sent.push(m); return {}; } } as unknown as Hass;
+  await act(h, 'o1', 'done', { person: 'name:kai', by: 'Kai' });
+  await act(h, 'o2', 'done', {});
+  assert.deepEqual(sent[0], { type: 'house_chores/act', occurrence_id: 'o1', action: 'done', by: 'Kai', person: 'name:kai' });
+  assert.deepEqual(sent[1], { type: 'house_chores/act', occurrence_id: 'o2', action: 'done' });
+});
+
+test('mock: ?chores=people assigns chores; a person is kept on an edit that leaves it out, cleared by null, and checked', async () => {
+  const m = mock('people');
+  m.assign(['person.robin', 'person.sam', 'name:kai']);
+  const named = () => m.peek().chores.find((c) => c.name === 'Vacuum')!;
+  assert.equal(named().person, 'name:kai');
+  assert.deepEqual(m.peek().streaks && typeof m.peek().streaks, 'object');
+  const { person: _p, ...input } = named();
+  const save = (o: Record<string, unknown>) => ws(m, { type: 'house_chores/chore/save', ...input, chore_id: input.id, ...o });
+  await save({});
+  assert.equal(named().person, 'name:kai', 'absent: the stored one stays');
+  await save({ person: null });
+  assert.equal(named().person, null);
+  await assert.rejects(save({ person: 'Kai' }), /Pick a person from the list\./);
+  await assert.rejects(ws(m, { type: 'house_chores/act', occurrence_id: m.peek().open[0].id, action: 'done', person: 5 }), /Pick a person/);
+});
+
+test('mock: the integration from before v0.36 has no person and no streaks, and refuses `person`', async () => {
+  for (const mode of ['v35', 'old']) {
+    const m = mock(mode), s = m.peek();
+    assert.equal(s.streaks, undefined, mode);
+    assert.ok(s.chores.every((c) => !('person' in c)), mode);
+    await assert.rejects(ws(m, { type: 'house_chores/act', occurrence_id: s.open[0].id, action: 'done', person: 'name:kai' }), /extra keys/);
+  }
+  assert.deepEqual(mock('1').peek().streaks, {});
+  assert.ok(mock('1').peek().chores.every((c) => c.person === null));
+});
+
+test('streakLines: people with an entry or an assigned chore, in the order of Now; the words for none, 0, 1 and 5', () => {
+  const chores = [chore('a', { person: 'name:noor' }), chore('b', { person: 'person.gone' })];
+  const lines = streakLines({ chores, streaks: { 'name:kai': 5, 'person.sam': 1, 'person.robin': 0, 'person.gone': 3 } }, FOLK);
+  assert.deepEqual(lines.map((l) => `${l.name} · ${l.words}`), ['Robin · none in a row yet', 'Sam · 1 on time', 'Kai · 5 on time in a row', 'Noor · none in a row yet']);
+  assert.deepEqual(streakLines({ chores: [], streaks: {} }, FOLK), []);
+  assert.deepEqual(streakLines({ chores }, FOLK), [], 'an older integration');
+});
+
+test('mock: a Done on time raises the streak, a late one ends it, Undo takes it back; skip and an uncredited Done change nothing', async () => {
+  const m = mock('people');
+  m.assign(['person.robin', 'person.sam', 'name:kai']);
+  const streak = () => m.peek().streaks!;
+  assert.deepEqual([streak()['person.robin'], streak()['person.sam'], streak()['name:kai']], [5, 0, 12]);
+  const occOf = (name: string) => { const c = m.peek().chores.find((x) => x.name === name)!; return m.peek().open.find((o) => o.chore_id === c.id)!.id; };
+  const tick = (name: string, o: Record<string, unknown> = {}) => ws(m, { type: 'house_chores/act', occurrence_id: occOf(name), action: 'done', ...o });
+  const onTime = await tick('Fridge clean-out', { person: 'person.robin' });
+  assert.equal(streak()['person.robin'], 6);
+  await ws(m, { type: 'house_chores/undo', action_id: onTime.action_id });
+  assert.equal(streak()['person.robin'], 5);
+  await tick('Test smoke alarms');
+  await ws(m, { type: 'house_chores/act', occurrence_id: occOf('Gutters'), action: 'skip' });
+  assert.deepEqual([streak()['person.robin'], streak()['name:kai']], [5, 12]);
+  await tick('Toilet', { person: 'person.robin' }); // two days overdue
+  assert.equal(streak()['person.robin'], 0);
+});
+
+test('planImport with people: by key, then by first or full name; two by one name, or none, comes in for anyone', () => {
+  const s = { ...EXP, streaks: {} };
+  const f = parsed(file([
+    row({ name: 'By key', who_id: 'name:kai', who: 'Someone' }), row({ name: 'By first name', who_id: 'name:gone', who: 'sam' }), row({ name: 'By full name', who: 'Noor Example' }),
+    row({ name: 'No match', who: 'Zed' }), row({ name: 'Nobody', who: '' }),
+  ]));
+  const p = planImport(f, s, PLACES, FOLK);
+  assert.deepEqual(p.add.map((a) => a.input.person), ['name:kai', 'person.sam', 'name:noor', undefined, undefined]);
+  assert.equal(p.noWho, 1);
+  assert.equal(planImport(parsed(file([row({ name: 'Two', who: 'Sam' })])), s, PLACES, [...FOLK, PERSON('person.sam_2', 'Sam')]).noWho, 1);
+  assert.equal(previewText(planImport(parsed(file([row({ name: 'X', who: 'Zed' }), row({ name: 'Y', who: 'Zee' })])), s, PLACES, FOLK)), '2 chores: 2 new, 0 already there. 2 come in for anyone (Who isn’t on the dashboard)');
+});
+
+test('export then import keeps the person; an export from before v0.36 still imports', () => {
+  const s: ChoresSnapshot = { ...EXP, streaks: {}, chores: EXP.chores.map((c, i) => (i === 0 ? { ...c, person: 'name:kai' } : i === 1 ? { ...c, person: 'person.gone' } : c)) };
+  const out = buildExport(s, nameOf, FOLK);
+  assert.equal(out.version, 1);
+  assert.deepEqual([out.chores[0].who_id, out.chores[0].who], ['name:kai', 'Kai Example']);
+  assert.deepEqual([out.chores[1].who_id, 'who' in out.chores[1]], ['person.gone', false]);
+  const empty = { ...s, chores: [], open: [] };
+  const back = planImport(parsed(JSON.stringify(out)), empty, PLACES, FOLK);
+  assert.equal(back.add[0].input.person, 'name:kai');
+  assert.equal(back.noWho, 1, 'the person who is gone');
+  const old = buildExport(EXP, nameOf);
+  assert.ok(old.chores.every((c) => !('who' in c) && !('who_id' in c)));
+  const again = planImport(parsed(JSON.stringify(old)), empty, PLACES, FOLK);
+  assert.deepEqual([again.add.length > 0, again.noWho, again.whoLater], [true, 0, false]);
 });

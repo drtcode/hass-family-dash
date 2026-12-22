@@ -17,6 +17,8 @@ WS_CHORE_SAVE = f"{DOMAIN}/chore/save"
 WS_CHORE_ARCHIVE = f"{DOMAIN}/chore/archive"
 WS_CATEGORY_SAVE = f"{DOMAIN}/category/save"
 WS_SETTINGS_UPDATE = f"{DOMAIN}/settings/update"
+WS_PHOTO = f"{DOMAIN}/photo"
+WS_PHOTO_SAVE = f"{DOMAIN}/photo/save"
 
 # Error codes for connection.send_error.
 ERR_NOT_FOUND = "not_found"
@@ -49,6 +51,13 @@ CATEGORY_NAME_MIN, CATEGORY_NAME_MAX = 1, 40
 CATEGORIES_MAX = 20
 HISTORY_LIMIT_MAX = 2000
 REPORT_DAYS = (30, 90, 365)
+
+# A person key is a person entity id, or name:<name> for someone listed by name only. The same
+# rule as isPersonKey in the dash's settings.ts. The integration can't know name-only people.
+PERSON_KEY = r"person\.[a-z0-9_]{1,100}|name:[a-z0-9-]{1,40}"
+
+# A chore photo: a JPEG of at most this many bytes (the dash sends 300 KB or less).
+PHOTO_MAX = 400 * 1024
 
 # Undo works for this many seconds after an action, while it is still the newest event for the chore.
 UNDO_SECONDS = 120

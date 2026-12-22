@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.36.0
+- **Chores can belong to someone:** a grown-up picks **Who** when adding or editing a chore, or in Manage chores. A tick on someone else's chore asks **Who did it?**
+- **Photos on chores:** add a picture of how it should look. **Photo** on the chore's row shows it, on the wall tablet too.
+- **On time in a row:** All chores and the chore report count each person's chores done on time in a row. A late one starts again at none. Everyone starts at none.
+- **Import chores from a spreadsheet:** Manage chores has a blank **CSV template**, and **Import chores** takes the filled-in CSV.
+- **Changed:** a signed-in kid no longer has a tick on a chore that belongs to someone else.
+- **Changed:** when a chore is ticked and the dashboard knows who did it, the report shows that person's first name, on phones too.
+- **Hold to restart after this update** (House chores changed). Names, photos and streaks appear after that restart.
+- **No need to run `--arr` again.**
+
 ## v0.35.0
 - **Kids change their own PIN:** a signed-in kid taps **Change PIN** in the amber bar, then enters the current PIN and the new one twice. No grown-up needed.
 - **Add a person from Settings:** ⚙ Settings → **People** → **Add a person** lists who in Home Assistant isn't on the list, and says what they will be before you save.

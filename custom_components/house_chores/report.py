@@ -8,6 +8,8 @@ Definitions (plan section 5.7), so the dash and the tests mean the same thing:
 - completion = done / (done + skipped + overdue in period).
 - average lateness: mean days late of the done occurrences that were late; None when none were.
 - grid cell: ok = on-time done, total = done + skipped + overdue in period, per place and category.
+- streak: how many chores credited to a person in a row, newest first, were done on time. A late
+  one starts it again at 0. Not tied to a period.
 """
 from __future__ import annotations
 
@@ -96,6 +98,25 @@ def build_report(days: int, today: date, closed: list[dict], opened: list[dict],
         ],
         "history": history[:HISTORY_ROWS],
     }
+
+
+def streaks(rows: list[dict]) -> dict[str, int]:
+    """{person key: n} from the credited Dones ({person, due, closed_on}), newest first.
+
+    Everyone with a row has an entry, 0 when their newest one was late.
+    """
+    out: dict[str, int] = {}
+    ended: set[str] = set()
+    for r in rows:
+        person = r["person"]
+        out.setdefault(person, 0)
+        if person in ended:
+            continue
+        if r["closed_on"] <= r["due"]:
+            out[person] += 1
+        else:
+            ended.add(person)
+    return out
 
 
 def classify(snapshot: dict) -> list[dict]:

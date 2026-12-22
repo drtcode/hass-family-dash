@@ -10,6 +10,7 @@ the dash, the sensors and the summary all agree on the date.
 """
 from __future__ import annotations
 
+import base64
 import logging
 import uuid
 from datetime import date, datetime
@@ -36,7 +37,16 @@ from .const import (
     PUSH_DEBOUNCE,
     REPORT_DAYS,
 )
-from .logic import clean_by, validate_category, validate_first_due, validate_input, validate_snooze_days, validate_time
+from .logic import (
+    clean_by,
+    validate_category,
+    validate_first_due,
+    validate_input,
+    validate_person,
+    validate_photo,
+    validate_snooze_days,
+    validate_time,
+)
 from .report import build_report, classify, period_start, summary_message
 from .store import ChoreStore, StoreError
 
@@ -164,7 +174,7 @@ class ChoresRuntime:
         return await self.hass.async_add_executor_job(func, *args)
 
     async def act(self, occurrence_id: str, action: str, by: str | None, user_id: str | None,
-                  days: Any = None) -> int:
+                  days: Any = None, person: Any = None) -> int:
         if action not in ACTIONS:
             raise StoreError(ERR_INVALID, "That action is not known.")
         if days is not None and action == "snooze":
@@ -172,18 +182,22 @@ class ChoresRuntime:
                 days = validate_snooze_days(days)
             except ValueError as err:
                 raise invalid(err) from None
+        try:  # only a done counts for someone; the other actions ignore `person`, even a bad one
+            person = validate_person(person) if action == "done" else None
+        except ValueError as err:
+            raise invalid(err) from None
         action_id = await self._run(
             self.store.act, occurrence_id, action, self.today(), dt_util.utcnow(), by, user_id,
-            days if action == "snooze" else None)
+            days if action == "snooze" else None, person)
         await self._changed()
         return action_id
 
     async def act_on_chore(self, chore_id: str, action: str, by: str | None, user_id: str | None,
-                           days: Any = None) -> int:
+                           days: Any = None, person: Any = None) -> int:
         occ_id = await self._run(self.store.open_occurrence_id, chore_id)
         if occ_id is None:
             raise StoreError(ERR_NOT_FOUND, "That chore is no longer there.")
-        return await self.act(occ_id, action, by, user_id, days)
+        return await self.act(occ_id, action, by, user_id, days, person)
 
     async def undo(self, action_id: int, by: str | None, user_id: str | None) -> None:
         await self._run(self.store.undo, action_id, dt_util.utcnow(), by, user_id)
@@ -212,6 +226,20 @@ class ChoresRuntime:
     async def archive_chore(self, chore_id: str, by: str | None, user_id: str | None) -> None:
         await self._run(self.store.archive_chore, chore_id, self.today(), dt_util.utcnow(), by, user_id)
         await self._changed()
+
+    async def photo(self, chore_id: str) -> dict:
+        """The one way the picture leaves the database: asked for by a signed-in user."""
+        ver, data = await self._run(self.store.photo, chore_id)
+        return {"photo": ver, "data": base64.b64encode(data).decode("ascii")}
+
+    async def save_photo(self, chore_id: str, data: Any, by: str | None, user_id: str | None) -> str | None:
+        try:
+            raw = validate_photo(data)
+        except ValueError as err:
+            raise invalid(err) from None
+        ver = await self._run(self.store.save_photo, chore_id, raw, dt_util.utcnow(), by, user_id)
+        await self._changed()
+        return ver
 
     async def save_category(self, raw: dict, category_id: str | None, by: str | None,
                             user_id: str | None) -> str:

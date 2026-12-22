@@ -38,7 +38,7 @@ export const pinPadStyles = css`
   /* PIN pad */
   .pad { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
   .pad p { margin: 0; }
-  .pad .av, .pins .av { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; font-weight: 700; flex: none; }
+  .pad .av, .pins .av, .ch-wholist .av { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; font-weight: 700; flex: none; }
   .pad-who { display: flex; align-items: center; gap: 10px; font-size: 20px; }
   .prompt { font-size: 17px; }
   .dots { display: flex; gap: 16px; padding: 4px 0; }
