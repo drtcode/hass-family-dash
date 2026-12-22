@@ -60,7 +60,7 @@ test('lost: a dropped socket, or an error that is not Home Assistant’s { code,
 });
 
 test('Hold to update: a passed check reloads and never restarts', () => {
-  assert.deepEqual(step('update', 'check'), { end: 'reload', msg: 'Installed v9.9.9. Reloading…', keep: false });
+  assert.deepEqual(step('update', 'check'), { end: 'reload', msg: 'Installed v9.9.9. Reloading…' });
 });
 
 test('a check that says no: undo, check again, and say whose fault it was', () => {
@@ -73,7 +73,7 @@ test('a check that says no: undo, check again, and say whose fault it was', () =
 });
 
 test('an undo that fails: nothing more, and no restart', () => {
-  assert.deepEqual(step('update', 'undo', { code: 'undo', message: '10' }), { end: 'stay', msg: 'Home Assistant can’t restart: its configuration has a problem. See its logs.', onReady: false });
+  assert.deepEqual(step('update', 'undo', { code: 'undo', message: '10' }), { end: 'stay', msg: 'Home Assistant can’t restart: its configuration has a problem. See its logs.' });
 });
 
 test('a lost connection is no verdict on the configuration: no undo, no restart, reload when it is back', () => {
@@ -90,7 +90,7 @@ test('Hold to restart: check, then restart; a refusal stays; a lost connection c
   assert.deepEqual(step('restart', 'restart'), restarting);
   assert.deepEqual(step('restart', 'restart', new Error('lost')), restarting);
   assert.deepEqual(step('restart', 'restart', HA_ERROR, false), restarting);
-  assert.deepEqual(step('restart', 'restart', HA_ERROR), { end: 'stay', msg: 'Home Assistant can’t restart right now. Try again in a few minutes.', onReady: false });
+  assert.deepEqual(step('restart', 'restart', HA_ERROR), { end: 'stay', msg: 'Home Assistant can’t restart right now. Try again in a few minutes.' });
 });
 
 test('the installer line says why, and a waiting restart never asks for a run', () => {

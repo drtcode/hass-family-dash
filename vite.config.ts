@@ -24,6 +24,21 @@ export function dashCommit(v: string | undefined): string {
   return v;
 }
 
+/** The files whose HTML templates the template minifier leaves as written (see `plugins` below). */
+const AS_WRITTEN = /\/src\/(panel\.ts$|screens\/(?!.*\.css\.ts$))/;
+
+// Their source indentation would ship in dash.js (about 5 KB). A line break alone renders the same: no element of theirs keeps the
+// spaces of a template's own text (the installer line's <pre> holds one value and nothing else).
+function trimIndent(): Plugin {
+  return {
+    name: 'family-dash-indent',
+    enforce: 'pre',
+    transform(code, id) {
+      return AS_WRITTEN.test(id) ? { code: code.replace(/\n[ \t]+/g, '\n'), map: null } : undefined;
+    },
+  };
+}
+
 // Vite's ES library build keeps whitespace; this pass removes it. The banner
 // stays on line 1 (legal comments kept inline).
 function minifyChunk(): Plugin {
@@ -115,7 +130,7 @@ function fixtureSet(): Plugin {
 export default defineConfig({
   // The panel's and the screens' HTML stays as written: the template minifier gives up on the whole panel.ts (a placeholder error), so
   // those templates were never minified, and minifying them moves inline parts by a few pixels. Screen CSS (*.css.ts) is minified.
-  plugins: [minifyTemplateLiterals({ exclude: [/\/src\/(panel\.ts$|screens\/(?!.*\.css\.ts$))/] }), minifyChunk(), fixtureSet()],
+  plugins: [trimIndent(), minifyTemplateLiterals({ exclude: [AS_WRITTEN] }), minifyChunk(), fixtureSet()],
   define: { __DASH_VERSION__: JSON.stringify(version), __DASH_REPO__: JSON.stringify(upd.repo ?? ''), __DASH_PUBKEY__: JSON.stringify(upd.pubkey ?? ''), __DASH_COMMIT__: JSON.stringify(dashCommit(process.env.DASH_COMMIT)), __DASH_HA_FILES__: JSON.stringify(haFiles) },
   build: {
     lib: { entry: 'src/main.ts', formats: ['es'], fileName: () => 'dash.js' },

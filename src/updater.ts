@@ -66,9 +66,9 @@ export type Call = 'check' | 'undo' | 'recheck' | 'restart';
 export type Next =
   | { call: Call }
   /** Reload the page. `keep`: show the message once on the next page too. */
-  | { end: 'reload'; msg: string; keep: boolean }
+  | { end: 'reload'; msg: string; keep?: boolean }
   /** Say it and do nothing more. `onReady`: reload when the connection is back. */
-  | { end: 'stay'; msg: string; onReady: boolean }
+  | { end: 'stay'; msg: string; onReady?: boolean }
   /** Home Assistant is restarting: reload when the connection is back. */
   | { end: 'restarting'; msg: string };
 
@@ -86,14 +86,14 @@ export function nextStep(flow: Flow, call: Call, error: unknown, up: boolean, ve
   const ok = error === undefined;
   if (call === 'restart') {
     if (ok || lost(error, up)) return { end: 'restarting', msg: RESTARTING };
-    return { end: 'stay', msg: 'Home Assistant can’t restart right now. Try again in a few minutes.', onReady: false }; // the configuration is fine
+    return { end: 'stay', msg: 'Home Assistant can’t restart right now. Try again in a few minutes.' }; // the configuration is fine
   }
   if (!ok && lost(error, up)) return { end: 'stay', msg: 'Lost the connection. The update isn’t finished.', onReady: true };
   if (call === 'check') {
     if (!ok) return { call: 'undo' };
-    return flow === 'update' ? { end: 'reload', msg: `Installed ${version}. Reloading…`, keep: false } : { call: 'restart' };
+    return flow === 'update' ? { end: 'reload', msg: `Installed ${version}. Reloading…` } : { call: 'restart' };
   }
-  if (call === 'undo') return ok ? { call: 'recheck' } : { end: 'stay', msg: 'Home Assistant can’t restart: its configuration has a problem. See its logs.', onReady: false };
+  if (call === 'undo') return ok ? { call: 'recheck' } : { end: 'stay', msg: 'Home Assistant can’t restart: its configuration has a problem. See its logs.' };
   return {
     end: 'reload', keep: true,
     msg: ok ? 'Update taken back: Home Assistant found a problem in its configuration. The old version is back.'
