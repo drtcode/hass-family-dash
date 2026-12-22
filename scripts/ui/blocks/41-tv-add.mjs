@@ -1,6 +1,6 @@
 // test:ui block 41: TV & Movies: add, the kids' limit, quality (v0.19)
 // Run alone: npm run test:ui -- --only 41
-import { check, blockLogs, settled, open, panel, advance, postersLoaded, padKeys, lockDoor, PIN, type, until } from '../helpers.mjs';
+import { check, blockLogs, settled, open, panel, advance, ready, postersLoaded, padKeys, lockDoor, PIN, type, until } from '../helpers.mjs';
 export const title = '41. TV & Movies: add, the kids\' limit, quality (v0.19)';
 export default async function () {
   {
@@ -178,6 +178,47 @@ export default async function () {
       check('Settings: Movies & TV comes after Calendars', hs.indexOf('Movies & TV') === hs.indexOf('Calendars') + 1, hs.join('|'));
       await page.close();
     }
+    { // I-043: Folders → "Add or preview up to". A PIN kid picks their own limit; the others are told which rule covers them.
+      const { page } = await open('?sun=up&arr=1&kids=1', { width: 1280, height: 800 }, { fixtures: 'sample' });
+      const p = panel(page);
+      const table = 'dash-modal .foldtab:not(.qualtab)';
+      const openSettings = async () => { await p.locator('button.gear').click(); await p.locator(table).waitFor(); await settled(page); };
+      await openSettings();
+      const heads = (await p.locator(`${table} thead th`).allTextContents()).map((t) => t.trim());
+      check('Limits: the column comes first after the name', heads[1] === 'Add or preview up to' && heads.length === 5, heads.join('|'));
+      const cells = await p.locator(`${table} tbody tr`).evaluateAll((rows) => rows.map((r) => {
+        const td = r.cells[1];
+        return [r.cells[0].textContent.trim().replace(/^[A-Z](?=[A-Z])/, ''), td.querySelector('select') ? 'select' : td.textContent.trim()];
+      }));
+      check('Limits: Family shows the house limit, grown-ups no limit, and only PIN kids get a dropdown', cells[0][1] === 'PG · TV-PG' && cells.filter((c) => c[1] === 'select').length === 2
+        && cells.filter((c) => c[1] === 'No limit').length === 2, JSON.stringify(cells));
+      const kai = p.locator(`${table} select.arrlimit[data-person="name:kai"]`);
+      check('Limits: Kai’s dropdown is named, starts with "Same as the house" and holds Kai’s PG-13', await kai.getAttribute('aria-label') === 'Kai: add or preview up to'
+        && (await kai.locator('option').first().textContent()).trim() === 'Same as the house (PG · TV-PG)' && await kai.inputValue() === '3' && await kai.locator('option').count() === 6);
+      check('Limits: the house limit says it applies when no kid is signed in', /applies when no kid is signed in/.test(await p.locator('dash-modal .kidnone').textContent()));
+      check('Limits: no hint when everyone is a grown-up or a PIN kid', await p.locator('dash-modal .limhint').count() === 0);
+      const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data'))['family-dash-settings'].arr?.limits);
+      await kai.selectOption('1');
+      await p.locator('dash-modal button.save-arr').click(); await settled(page);
+      check('Limits: saved for the house', (await saved())?.['name:kai'] === 1 && (await saved())?.['name:noor'] === 1, JSON.stringify(await saved()));
+      await page.reload({ waitUntil: 'networkidle' }); await ready(page);
+      await openSettings();
+      check('Limits: still there after a reload', await kai.inputValue() === '1');
+      await kai.selectOption('');
+      await p.locator('dash-modal button.save-arr').click(); await settled(page);
+      check('Limits: "Same as the house" removes the key', !('name:kai' in ((await saved()) ?? {})) && (await saved())?.['name:noor'] === 1, JSON.stringify(await saved()));
+      await page.close();
+    }
+    {
+      const { page } = await open('?sun=up&arr=1&kids=setup', { width: 390, height: 844 }, { fixtures: 'sample' });
+      const p = panel(page);
+      await p.locator('button.setlink').click(); await p.locator('dash-modal .foldtab').first().waitFor(); await settled(page);
+      check('Limits: a kid without a PIN → "House limit" and a line on how to give one', (await p.locator('dash-modal .foldtab:not(.qualtab) td .limtext', { hasText: 'House limit' }).count()) === 2
+        && /give them a kid PIN first/.test(await p.locator('dash-modal .limhint').textContent()) && await p.locator('dash-modal .kidnone').count() === 0);
+      const wide = await page.evaluate(() => { const d = document.querySelector('family-dash-panel').shadowRoot.querySelector('dash-modal').shadowRoot.querySelector('dialog'); return [d.scrollWidth, d.clientWidth, document.documentElement.scrollWidth, innerWidth]; });
+      check('Limits (390): the table scrolls in its own box, the sheet and the page don’t', wide[0] <= wide[1] + 1 && wide[2] <= wide[3], `${wide}`);
+      await page.close();
+    }
     { // #52 person → folder, #53 named tags
       const { page } = await open('?sun=up&arr=1');
       const logs = blockLogs(); // the listener closes over this array: it fires outside the block's async context
@@ -186,7 +227,7 @@ export default async function () {
       const p = panel(page);
       await p.locator('button.gear').click(); await p.locator('dash-modal .foldtab').first().waitFor(); await settled(page);
       const who = await p.locator('dash-modal .foldtab:not(.qualtab) tbody th').evaluateAll((ts) => ts.map((t) => [...t.querySelector('.who1').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()));
-      check('Folders: a row for Family and each person (with their avatar), a column per app', who[0] === 'Family' && await p.locator('dash-modal .foldtab:not(.qualtab) tbody th .av').count() === who.length && who.length >= 3 && await p.locator('dash-modal .foldtab:not(.qualtab) thead th').count() === 4, who.join('|'));
+      check('Folders: a row for Family and each person (with their avatar), a column per app', who[0] === 'Family' && await p.locator('dash-modal .foldtab:not(.qualtab) tbody th .av').count() === who.length && who.length >= 3 && await p.locator('dash-modal .foldtab:not(.qualtab) thead th').count() === 5, who.join('|'));
       const g = p.locator('dash-modal select.arrfold.sonarr').nth(2);
       const gKey = await g.getAttribute('data-person');
       const gName = who[2];

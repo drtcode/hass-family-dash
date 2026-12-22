@@ -39,6 +39,7 @@ export const mediaStyles = css`
   .foldtab tbody th { font-weight: 600; white-space: nowrap; }
   .foldtab select { min-height: 44px; min-width: 160px; width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; padding: 0 10px; }
   .foldtab td:last-child { width: 1%; }
+  .limtext { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
   .who1 { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; }
   .av.wav { width: 28px; height: 28px; font-size: 13px; }
   .av.wav svg.i { width: 18px; height: 18px; }

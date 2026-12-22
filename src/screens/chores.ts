@@ -4,6 +4,7 @@
 // so a rule such as "view only on the kid-safe tablet" or "no action while the snapshot is stale" is written once.
 // The rules themselves are src/chores.ts (pure); the calls are src/chores-api.ts. Nothing here renders when choresOn() is false (HA5).
 import type { FamilyDashPanel } from '../panel';
+import { pinKids } from '../kids';
 import { html, nothing, type TemplateResult } from 'lit';
 import {
   mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver, mdiFormatListChecks,
@@ -54,7 +55,10 @@ const stale = (host: FamilyDashPanel) => choresStale(host.choresAt, Date.now(), 
 /** A button that writes is off while the snapshot is stale or a write is running. */
 const off = (host: FamilyDashPanel) => stale(host) || host.choresUi.busy;
 /** The adult's name for `by`: only when a grown-up unlocked the kid-safe tablet (else the server uses the login's name). */
-const byName = (host: FamilyDashPanel): string | undefined => (host.adultBy ? adults(host.hass!).find((a) => a.id === host.adultBy)?.name : undefined);
+const byName = (host: FamilyDashPanel): string | undefined => (host.adultBy ? adults(host.hass!).find((a) => a.id === host.adultBy)?.name
+  : host.kidActive ? pinKids(host.hass!).find((k) => k.id === host.kidBy)?.name : undefined);
+/** Done (and its Undo): grown-ups, and a signed-in PIN kid. Snooze, skip, edit and manage stay on canWrite. */
+export const canTick = (host: FamilyDashPanel): boolean => host.canWrite || host.kidActive;
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 let staleTimer = 0;
@@ -222,7 +226,7 @@ export function choresStrip(host: FamilyDashPanel): AlertVM | null {
 export async function doAct(host: FamilyDashPanel, occ: string, action: ChoreAction, o: { days?: number } = {}): Promise<boolean> {
   const c = ctx(host);
   const vm = c?.vms.find((v) => v.occ.id === occ);
-  if (!c || !vm || !host.canWrite || off(host)) return false;
+  if (!c || !vm || !(action === 'done' ? canTick(host) : host.canWrite) || off(host)) return false;
   ui(host, { busy: true });
   try {
     const r = await act(host.hass!, occ, action, { ...o, by: byName(host) });
@@ -270,7 +274,7 @@ export function choreLine(host: FamilyDashPanel, key: string): TemplateResult | 
   const { top, more, next } = cardLine(c.vms, key);
   const open = (e: Event) => openPlace(host, key, e);
   if (!top) return html`<div class="ch-line"><button class="ch-open none" @click=${open}>No chores due${next ? ` · ${next}` : ''}</button></div>`;
-  return html`<div class="ch-line">${host.canWrite ? tick(host, top) : nothing}
+  return html`<div class="ch-line">${canTick(host) ? tick(host, top) : nothing}
     <button class="ch-open" @click=${open}><b>${top.chore.name}</b><span class="ch-sum">${pill(top)}${more ? html`<span class="ch-more num">+${more} more</span>` : nothing}</span></button></div>`;
 }
 
@@ -289,11 +293,15 @@ export function renderChoreCard(host: FamilyDashPanel, card: PlaceCard): Templat
 const staleBanner = (host: FamilyDashPanel) => (host.chores || host.choresErr) && stale(host)
   ? html`<p class="ch-stale" role="status">${staleLine(host.choresAt, Date.now())}</p>` : nothing;
 
-const viewOnly = (host: FamilyDashPanel) => (!host.canWrite && kidUser(host.hass) ? html`<p class="ch-stale" role="status">View only. A grown-up’s PIN unlocks changing chores.</p>` : nothing);
+function viewOnly(host: FamilyDashPanel): TemplateResult | typeof nothing {
+  if (host.canWrite || !kidUser(host.hass)) return nothing;
+  return html`<p class="ch-stale" role="status">${host.kidActive ? 'You can tick chores done. Changing them needs a grown-up’s PIN.'
+    : pinKids(host.hass!).length ? 'View only. Enter your PIN to tick chores done.' : 'View only. A grown-up’s PIN unlocks changing chores.'}</p>`;
+}
 
 /** One chore row: tick, name and badge, what it is, and Snooze, Skip, Edit. The kid-safe tablet gets the words only. */
 function row(host: FamilyDashPanel, c: Ctx, vm: ChoreVM, withPlace = false): TemplateResult {
-  const ro = !host.canWrite;
+  const ro = !canTick(host);
   const n = vm.chore.name;
   const btn = (label: string, spoken: string, ic: string, fn: (e: Event) => void) => html`<button class="ch-ibtn" aria-label=${spoken} title=${label} ?disabled=${off(host)} @click=${fn}>${icon(ic)}</button>`;
   const hidden = vm.bucket === 'snoozed' || vm.bucket === 'later';
@@ -304,7 +312,7 @@ function row(host: FamilyDashPanel, c: Ctx, vm: ChoreVM, withPlace = false): Tem
         <div class="ch-meta">${icon(categoryIcon(vm.cat?.icon), 'i ch-ci')}${vm.cat?.name ?? ''} · ${withPlace
     ? html`<button class="ch-link" @click=${(e: Event) => openPlace(host, vm.place, e)}>${c.name(vm.place)}</button> · ` : nothing}${vm.every}${vm.chore.description ? ` · ${vm.chore.description}` : ''}</div>
       </div>
-      ${ro ? nothing : html`<div class="ch-acts">
+      ${!host.canWrite ? nothing : html`<div class="ch-acts">
         ${btn('Snooze', `Snooze ${n}`, mdiAlarmSnooze, (e) => openSnooze(host, e, vm))}
         ${btn('Skip this time', `Skip ${n} this time`, mdiDebugStepOver, () => doAct(host, vm.occ.id, 'skip'))}
         ${btn('Edit', `Edit ${n}`, mdiPencilOutline, (e) => openForm(host, e, { id: vm.chore.id }))}</div>`}

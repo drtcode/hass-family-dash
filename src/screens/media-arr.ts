@@ -1,5 +1,6 @@
 // Sonarr and Radarr from the media screen: loading and health, search, delete, the Add sheet, quality and the Add popover, as functions of the panel.
 import type { FamilyDashPanel } from '../panel';
+import { kidMayAdd, kidMayPreview, pinKids } from '../kids';
 import { html, nothing, type TemplateResult } from 'lit';
 import { mdiHomeOutline, mdiLockOutline, mdiCheck, mdiMagnify, mdiPlay } from '@mdi/js';
 import { config } from '../config';
@@ -341,11 +342,15 @@ export async function arrReplace(host: FamilyDashPanel, row: QueueVM, place: 'ca
 }
 
 /** Kid-safe and locked: a grown-up's PIN first, then carry on (pinned: the PIN pad replaced the sheet). Otherwise now. */
-export function gate(host: FamilyDashPanel, locked: boolean, then: (pinned: boolean) => void, e?: Event) {
+export function gate(host: FamilyDashPanel, locked: boolean, then: (pinned: boolean) => void, e?: Event, kidMay?: (key: string) => boolean) {
   if (!locked || !host.kidSafe) { then(false); return; }
-  openPad(host, e);
+  openPad(host, e, undefined, kidMay ? pinKids(host.hass!).map((k) => k.id).filter(kidMay) : []); // no kidMay: grown-ups only
   host.padThen = then;
 }
+
+/** A locked Add says "PIN" when some PIN kid's own limit allows it, else "Grown-up". */
+const lockWord = (host: FamilyDashPanel, cert: string | undefined, quality: Quality, dflt: Quality) =>
+  (pinKids(host.hass!).some((k) => kidMayAdd(k.id, cert, quality, dflt)) ? 'PIN' : 'Grown-up');
 
 /** Quality profiles and library folders, once a session. */
 export async function loadArrMeta(host: FamilyDashPanel, app: ArrApp) {
@@ -471,24 +476,25 @@ export function previewBtn(host: FamilyDashPanel, o: { key: string; title: strin
   if (config.arr?.preview === false) return nothing;
   const p = previewOf({ trailerId: o.trailerId, online: host.online, down: isDown(host.arrHealth.radarr), origin: location.origin, base: import.meta.env.DEV ? window.__DASH_PREVIEW_BASE__ : undefined });
   if (p.state !== 'ready') return nothing;
-  const locked = previewNeedsPin({ kidSafe: host.kidSafe, cert: o.cert, kids: config.kids });
+  const locked = previewNeedsPin({ kidSafe: host.kidSafe, cert: o.cert, kids: host.kidsNow });
   const tap = (e: Event) => {
     o.before?.();
     gate(host, locked, (pinned) => {
       o.reopen(pinned);
       host.preview = { key: o.key, src: p.src, title: o.title, since: host.now.getTime(), sinceReal: Date.now() };
-    }, e);
+    }, e, (key) => kidMayPreview(key, o.cert));
   };
   return html`<button class="previewbtn${locked ? ' locked' : ''}" data-pv=${o.key} @click=${tap}>${icon(locked ? mdiLockOutline : mdiPlay)}Preview</button>`;
 }
 
 export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): TemplateResult {
   const a = host.arrAdded[x.key];
-  const locked = host.kidSafe && !kidsMayAdd(x.cert, config.kids);
+  const locked = host.kidSafe && !kidsMayAdd(x.cert, host.kidsNow);
+  const dflt = defaultTier(config.arr?.quality, config.arr?.[appOf(tab)]);
   const act = x.inLib ? html`<span class="tag">In library</span>`
     : a?.state === 'added' ? html`<span class="tag added">Added ✓</span>`
     : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding' || addOff(host.arrHealth[appOf(tab)], host.online)} aria-haspopup="dialog"
-          @click=${(e: Event) => openArrPop(host, tab, x, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>`;
+          @click=${(e: Event) => openArrPop(host, tab, x, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}${lockWord(host, x.cert, dflt, dflt)}` : 'Add'}</button>`;
   return html`<div class="frow">
       <span class="pimg tiny">${posterImg(x)}</span>
       <div class="ftxt"><b>${x.title}</b><small class="muted">${[x.year, x.sub].filter(Boolean).join(' · ')}</small>
@@ -562,10 +568,11 @@ export function popAdd(host: FamilyDashPanel, e: Event) {
   if (!pop || addOff(host.arrHealth[appOf(pop.tab)], host.online)) return;
   const { tab, f, opt } = pop;
   const cfg = config.arr?.[appOf(tab)];
-  const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: config.kids, quality: opt.quality, dflt: defaultTier(config.arr?.quality, cfg) });
+  const dflt = defaultTier(config.arr?.quality, cfg);
+  const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: host.kidsNow, quality: opt.quality, dflt });
   host.arrAddOpt = { monitor: opt.monitor, when: opt.when, quality: opt.quality, person: opt.person, tags: { ...host.arrAddOpt.tags, [tab]: opt.tags } };
   closePop(host, false);
-  gate(host, locked, (pinned) => { if (pinned) openArrAdd(host, tab, undefined, true); arrAddOne(host, tab, f, opt); }, e);
+  gate(host, locked, (pinned) => { if (pinned) openArrAdd(host, tab, undefined, true); arrAddOne(host, tab, f, opt); }, e, (key) => kidMayAdd(key, f.cert, opt.quality, dflt));
 }
 
 export function addPop(host: FamilyDashPanel, pop: NonNullable<FamilyDashPanel['arrPop']>): TemplateResult {
@@ -574,7 +581,7 @@ export function addPop(host: FamilyDashPanel, pop: NonNullable<FamilyDashPanel['
   const cfg = config.arr?.[app];
   const dflt = defaultTier(config.arr?.quality, cfg);
   const set = (o: Partial<AddOpt>) => { if (host.arrPop) host.arrPop = { ...host.arrPop, opt: { ...host.arrPop.opt, ...o } }; };
-  const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: config.kids, quality: opt.quality, dflt });
+  const locked = addNeedsPin({ kidSafe: host.kidSafe, cert: f.cert, kids: host.kidsNow, quality: opt.quality, dflt });
   const who = host.whoList();
   const named = chipTags(namedTags(cfg, host.arrTags[app]));
   const on = new Set(opt.tags);
@@ -591,7 +598,7 @@ export function addPop(host: FamilyDashPanel, pop: NonNullable<FamilyDashPanel['
           @click=${() => set({ tags: on.has(t.id) ? opt.tags.filter((x) => x !== t.id) : [...opt.tags, t.id] })}>${on.has(t.id) ? icon(mdiCheck) : nothing}${t.name}</button>`)}</div>` : nothing}
         <div class="popfoot">
           <button class="popcancel" @click=${() => closePop(host, true)}>Cancel</button>
-          <button class="popadd ${locked ? 'locked' : ''}" ?disabled=${addOff(host.arrHealth[app], host.online)} @click=${(e: Event) => popAdd(host, e)}>${locked ? html`${icon(mdiLockOutline)}Grown-up` : 'Add'}</button>
+          <button class="popadd ${locked ? 'locked' : ''}" ?disabled=${addOff(host.arrHealth[app], host.online)} @click=${(e: Event) => popAdd(host, e)}>${locked ? html`${icon(mdiLockOutline)}${lockWord(host, f.cert, opt.quality, dflt)}` : 'Add'}</button>
         </div>
       </div>`;
 }

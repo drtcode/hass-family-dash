@@ -4,7 +4,8 @@
 //   tablet: the kid-safe login's own frontend user data (shared by every screen on that login)
 // Effective settings = defaults ← YAML ← house ← tablet.
 // Who is kid-safe, who is an adult, and the update sensor stay YAML-only: a stored
-// layer can never loosen the tablet's locks.
+// layer can never loosen the tablet's locks. One exception, house layer only: which
+// kids have a PIN (pinKids) and each kid's own limit (arr.limits).
 
 import { DEFAULT_STYLE, normalizeStyle } from './art-styles.ts';
 import type { DashConfig, CalendarCfg, PersonCfg } from './config.ts';
@@ -40,8 +41,14 @@ export interface TagCfg { name: string; mode: TagMode }
 export interface ArrAppCfg { sd?: number; hd?: number; uhd?: number; root?: string; folders?: Record<string, string>; tags?: Record<string, TagCfg> }
 export type QualityTier = 'sd' | 'hd' | '4k';
 /** person: the Add sheet's preselected person key ('' or unset: Family). preview: trailers from YouTube on a movie's sheet (unset: on). */
-export interface ArrCfg { quality: QualityTier; person?: string; preview?: boolean; sonarr: ArrAppCfg; radarr: ArrAppCfg }
+export interface ArrCfg { quality: QualityTier; person?: string; preview?: boolean; sonarr: ArrAppCfg; radarr: ArrAppCfg;
+  /** A PIN kid's own "Add or preview up to" (0…4, the LIMITS index) by person key; unset: the house's. */
+  limits?: Record<string, number> }
 const PERSON_KEY = /^(person\.[a-z0-9_]{1,100}|name:[a-z0-9-]{1,40})$/;
+/** A person key: `person.x`, or `name:kai` for someone listed by name only. A name with no a-z or digit gives `name:`, which is not one. */
+export const isPersonKey = (v: unknown): v is string => typeof v === 'string' && PERSON_KEY.test(v);
+/** A list of person keys, cleaned: good ones, no doubles, 30 at most. Anything but a list gives none (the YAML isn't checked on the way in). */
+export const personKeys = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter(isPersonKey))].slice(0, 30) : []);
 const ROOT_OK = (v: unknown): v is string => typeof v === 'string' && v.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v) && !/[\u0000-\u001f]/.test(v);
 export const ARR_DEFAULTS: ArrCfg = { quality: 'hd', preview: true, sonarr: {}, radarr: {} };
 
@@ -62,12 +69,14 @@ export interface Stored {
   kids?: Partial<KidsCfg>;
   /** House only. */
   arr?: ArrCfg;
+  /** House only: the PIN kids, by person key. */
+  pinKids?: string[];
   /** House only: where whole-house chores show: an area id, or 'none' for a Whole house card (unset: an area named General or Everywhere, if any). */
   choresHouseArea?: string;
 }
 
 /** House-only keys: the tablet layer can't change how long adult mode lasts. */
-const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr', 'choresHouseArea']);
+const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr', 'choresHouseArea', 'pinKids']);
 
 const int = (v: unknown, min: number, max: number): number | undefined =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
@@ -130,6 +139,7 @@ export function validate(raw: unknown, layer: Layer): Stored {
     }
     out.names = names;
   }
+  if (Array.isArray(r.pinKids)) out.pinKids = personKeys(r.pinKids);
   if (Array.isArray(r.hide)) out.hide = r.hide.slice(0, 500).filter((h): h is string => typeof h === 'string' && KEYLIKE.test(h));
   // An area id (the dash checks it still exists when it uses it) or 'none'.
   const ca = str(r.choresHouseArea, 100, /^(none|[a-z0-9_]{1,100})$/); if (ca) out.choresHouseArea = ca;
@@ -188,6 +198,10 @@ export function validate(raw: unknown, layer: Layer): Stored {
     out.arr = { quality: ar.quality === '4k' || ar.quality === 'sd' ? ar.quality : 'hd', sonarr: app(ar.sonarr), radarr: app(ar.radarr) };
     if (typeof ar.person === 'string' && PERSON_KEY.test(ar.person)) out.arr.person = ar.person;
     if (typeof ar.preview === 'boolean') out.arr.preview = ar.preview;
+    if (ar.limits && typeof ar.limits === 'object' && !Array.isArray(ar.limits)) {
+      const limits = Object.entries(ar.limits as Record<string, unknown>).filter(([k, v]) => isPersonKey(k) && int(v, 0, 4) !== undefined).slice(0, 30);
+      if (limits.length) out.arr.limits = Object.fromEntries(limits) as Record<string, number>;
+    }
   }
   if (layer === 'tablet') for (const k of HOUSE_ONLY) delete out[k];
   return out;

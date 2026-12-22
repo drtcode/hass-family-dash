@@ -13,7 +13,15 @@ export const TRIES = 5;
 export const COOL_MS = 60_000;
 export const COOL_MAX_MS = 15 * 60_000;
 
-export interface PinRecord { v: 1; pins: Record<string, string>; lock: { fails: number; until: number };
+export interface PinLock { fails: number; until: number }
+export interface PinRecord { v: 1; pins: Record<string, string>; lock: PinLock;
+  /**
+   * Kid PINs (I-059), by person key, apart from `pins`: the adult check reads `pins` only and the kid check `kidPins` only, so a kid's PIN
+   * can never open adult mode. Each kid also has their own wrong-try count: one shared count would let a kid try adult PINs, sign in as
+   * themselves and start again.
+   */
+  kidPins?: Record<string, string>;
+  kidLocks?: Record<string, PinLock>;
   /** The last admin "Reset tablet PINs" this tablet carried out (one-shot). */
   resetSeen?: string }
 
@@ -31,8 +39,19 @@ export function parseRecord(x: unknown): PinRecord {
   if (pins && typeof pins === 'object') {
     for (const [id, h] of Object.entries(pins)) if (typeof h === 'string' && HASH.test(h)) r.pins[id] = h;
   }
+  const goodLock = (l: any): l is PinLock => !!l && Number.isFinite(l.fails) && Number.isFinite(l.until);
   const lock = (x as any).lock;
-  if (lock && Number.isFinite(lock.fails) && Number.isFinite(lock.until)) r.lock = { fails: Math.max(0, lock.fails), until: Math.max(0, lock.until) };
+  if (goodLock(lock)) r.lock = { fails: Math.max(0, lock.fails), until: Math.max(0, lock.until) };
+  const kidPins = (x as any).kidPins;
+  if (kidPins && typeof kidPins === 'object') {
+    const good = Object.entries(kidPins).filter(([, h]) => typeof h === 'string' && HASH.test(h));
+    if (good.length) r.kidPins = Object.fromEntries(good) as Record<string, string>;
+  }
+  const kidLocks = (x as any).kidLocks;
+  if (kidLocks && typeof kidLocks === 'object') {
+    const good = Object.entries(kidLocks).flatMap(([k, l]) => (goodLock(l) ? [[k, { fails: Math.max(0, l.fails), until: Math.max(0, l.until) }]] : []));
+    if (good.length) r.kidLocks = Object.fromEntries(good);
+  }
   if (typeof (x as any).resetSeen === 'string' && (x as any).resetSeen.length <= 64) r.resetSeen = (x as any).resetSeen;
   return r;
 }
@@ -58,18 +77,34 @@ export function verifyPin(pin: string, stored: string | undefined, iterations = 
   return diff === 0;
 }
 
+const NO_LOCK: PinLock = { fails: 0, until: 0 };
+/** The wrong-try count behind one pad: a kid's own (`kid` is their person key), or the grown-ups' shared one. */
+export const lockOf = (r: PinRecord, kid?: string): PinLock => (kid === undefined ? r.lock : r.kidLocks?.[kid] ?? NO_LOCK);
+const withLock = (r: PinRecord, lock: PinLock, kid?: string): PinRecord => (kid === undefined ? { ...r, lock } : { ...r, kidLocks: { ...r.kidLocks, [kid]: lock } });
+
 /** How long until the pad takes tries again (0: now). */
-export const lockedFor = (r: PinRecord, now: number) => Math.max(0, r.lock.until - now);
+export const lockedFor = (r: PinRecord, now: number, kid?: string) => Math.max(0, lockOf(r, kid).until - now);
+/** Is any pad paused? (The open pad redraws its countdown while one is.) */
+export const anyPause = (r: PinRecord, now: number) => [r.lock, ...Object.values(r.kidLocks ?? {})].some((l) => l.until > now);
 
 /** A wrong try: every TRIES-th starts a cool-down, 60 s then doubling, at most 15 min. */
-export function failed(r: PinRecord, now: number): PinRecord {
-  const fails = r.lock.fails + 1;
-  let until = r.lock.until;
+export function failed(r: PinRecord, now: number, kid?: string): PinRecord {
+  const cur = lockOf(r, kid);
+  const fails = cur.fails + 1;
+  let until = cur.until;
   if (fails % TRIES === 0) until = now + Math.min(COOL_MS * 2 ** (fails / TRIES - 1), COOL_MAX_MS);
-  return { ...r, lock: { fails, until } };
+  return withLock(r, { fails, until }, kid);
 }
 
-export const succeeded = (r: PinRecord): PinRecord => ({ ...r, lock: { fails: 0, until: 0 } });
+/** A right PIN clears that pad's count only. */
+export const succeeded = (r: PinRecord, kid?: string): PinRecord => withLock(r, { ...NO_LOCK }, kid);
+
+/** "Reset tries" in adult mode: every pad's count. */
+export function clearTries(r: PinRecord): PinRecord {
+  const out: PinRecord = { ...r, lock: { ...NO_LOCK } };
+  delete out.kidLocks;
+  return out;
+}
 
 export const setPin = (r: PinRecord, person: string, hash: string): PinRecord => ({ ...r, pins: { ...r.pins, [person]: hash } });
 
@@ -77,6 +112,16 @@ export function clearPin(r: PinRecord, person: string): PinRecord {
   const pins = { ...r.pins };
   delete pins[person];
   return { ...r, pins };
+}
+
+/** A kid's PIN. An adult PIN from before the person was made a kid goes, so it can't come back later. */
+export const setKidPin = (r: PinRecord, kid: string, hash: string): PinRecord => ({ ...clearPin(r, kid), kidPins: { ...r.kidPins, [kid]: hash } });
+
+export function clearKidPin(r: PinRecord, kid: string): PinRecord {
+  const kidPins = { ...r.kidPins }, kidLocks = { ...r.kidLocks };
+  delete kidPins[kid];
+  delete kidLocks[kid];
+  return { ...r, kidPins, kidLocks };
 }
 
 // ---------- Admin control from a phone (system data: admins write, the tablet only reacts) ----------

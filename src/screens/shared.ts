@@ -18,8 +18,11 @@ export type Sheet =
   | { kind: 'add' } | { kind: 'pin' } | { kind: 'appliance'; id: string } | { kind: 'strip' }
   | { kind: 'scenes' } | { kind: 'lights' } | { kind: 'appliances' } | { kind: 'settings' } | { kind: 'show'; tab: ArrTab; id: number } | { kind: 'arradd'; tab: ArrTab } | { kind: 'marked' };
 
-/** The PIN pad: pick an adult, (first time) a grown-up's hold, then digits. */
-export interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean }
+/**
+ * The PIN pad: pick who, then digits. `kids`: the PIN kids this pad may sign in (by person key); `kid`: the picked person is one of the
+ * PIN kids, so their own hash and wrong-try count are read, never the grown-ups'.
+ */
+export interface Pad { step: 'info' | 'pick' | 'nopin' | 'enter' | 'new' | 'confirm' | 'manage'; person: string; digits: string; first: string; msg: string; busy: boolean; kids: string[]; kid: boolean }
 
 /** "3:12 PM": a moment as the house's clock shows it. */
 export const atTime = (ms: number, tz: string) => { const c = clock(new Date(ms), tz); return `${c.time}${c.ampm ? ` ${c.ampm}` : ''}`; };

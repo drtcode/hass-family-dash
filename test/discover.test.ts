@@ -303,3 +303,26 @@ test('calendarsAll keeps a hidden calendar and every calendar keeps its colour',
   assert.ok(!after.calendars.some((c) => c.entity === 'calendar.school_example'));
   applyConfig(undefined);
 });
+
+test('adults: a PIN kid with a login is not one, and stays a kid when a login arrives later; the YAML adults list wins', async () => {
+  const { adults } = await import('../src/model.ts');
+  const { pinKids } = await import('../src/kids.ts');
+  const { hashPin, parseRecord, setKidPin, emptyRecord, verifyPin } = await import('../src/pin.ts');
+  const h = hass();
+  h.states['person.alex'].attributes.user_id = 'u1';
+  h.states['person.kai'] = st('person.kai', 'home', { friendly_name: 'Kai' }); // no login yet
+  const rec = parseRecord(setKidPin(emptyRecord(), 'person.kai', hashPin('1470', 50)));
+  const cfg = { kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }, { entity: 'person.kai' }], pinKids: ['person.kai'] };
+  applyConfig(cfg);
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.alex']);
+  h.states['person.kai'].attributes.user_id = 'u4'; // a PIN kid gains a login
+  applyConfig(cfg);
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.alex']);
+  assert.deepEqual(pinKids(h).map((k) => k.id), ['person.kai']);
+  assert.ok(!verifyPin('1470', rec.pins['person.kai'], 50), 'their PIN never gives adult mode');
+  applyConfig({ ...cfg, adults: ['person.kai'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.kai']);
+  assert.deepEqual(pinKids(h), []);
+  assert.ok(!verifyPin('1470', rec.pins['person.kai'], 50), 'the kid hash does not verify as theirs');
+  applyConfig(undefined);
+});

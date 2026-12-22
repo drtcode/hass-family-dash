@@ -207,6 +207,41 @@ export default async function () {
     await page.close();
   }
   {
+    // I-059: a signed-in PIN kid ticks chores done, with Undo, and nothing else
+    const { page } = await rooms(1, T, '&user=kiosk&kids=1&kid=1');
+    const p = panel(page);
+    await until(async () => (await p.locator('.adultbar').count()) === 1);
+    check('Kid signed in: the cards have ticks', (await p.locator('.ch-line .ch-tick').count()) > 0);
+    await page.evaluate(() => { const h = window.dash.el.hass; const f = h.callWS.bind(h); window.__ws = []; h.callWS = (m) => { window.__ws.push(m); return f(m); }; });
+    await press(page, p.locator('section.room', { hasText: 'Vacuum' }).locator('.ch-tick'));
+    await advance(page, 400);
+    await until(async () => /Vacuum done/.test(await toastText(p)));
+    const sentBy = await page.evaluate(() => window.__ws.find((m) => m.type === 'house_chores/act'));
+    check('Kid signed in: Done is sent with the kid’s name as `by`', sentBy?.action === 'done' && sentBy?.by === 'Kai', JSON.stringify(sentBy));
+    await press(page, p.locator('.ch-toast .ch-un'));
+    await until(async () => (await toastText(p)) === 'Undone.');
+    check('Kid signed in: Undo works', /Vacuum/.test(await p.locator('section.room', { has: page.locator('h2:text-is("Lounge")') }).locator('.ch-line').textContent()));
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    check('Kid signed in: All chores has ticks and no Snooze, Skip, Edit or Manage', (await p.locator('.ch-row .ch-tick').count()) > 0 && (await p.locator('.ch-row.ro').count()) === 0
+      && (await p.locator('.ch-ibtn').count()) === 0 && (await p.getByRole('button', { name: 'Manage chores' }).count()) === 0);
+    check('Kid signed in: the words say what a kid may do', /You can tick chores done\. Changing them needs a grown-up’s PIN\./.test(await p.locator('.ch-stale').first().textContent()));
+    await press(page, p.getByRole('tab').first());
+    await press(page, p.locator('section.room .ch-open').first());
+    check('Kid signed in: the sheet has ticks and no + Add or icon buttons', (await p.locator('dash-modal .ch-tick').count()) > 0 && (await p.locator('dash-modal .ch-add, dash-modal .ch-ibtn').count()) === 0);
+    const hass = (connected) => p.evaluate((el, c) => { el.__h ??= el.hass; el.hass = { ...el.__h, connected: c }; }, connected);
+    await hass(false); await settled(page);
+    check('Kid signed in: the ticks are off while the list is stale', await p.locator('dash-modal .ch-tick').evaluateAll((els) => els.length > 0 && els.every((e) => e.disabled)));
+    await page.close();
+  }
+  {
+    // Nobody signed in, with PIN kids: the words say how to tick
+    const { page } = await rooms(1, T, '&user=kiosk&kids=1');
+    const p = panel(page);
+    await press(page, p.getByRole('tab', { name: /All chores/ }));
+    check('Kid-safe with PIN kids: no tick, and "Enter your PIN to tick chores done."', (await p.locator('.ch-tick').count()) === 0 && /View only\. Enter your PIN to tick chores done\./.test(await p.locator('.ch-stale').first().textContent()));
+    await page.close();
+  }
+  {
     // The socket drops: rows stay, actions are off, the stale line says so
     const { page } = await rooms('offline');
     const p = panel(page);
