@@ -21,6 +21,8 @@ const make = () => ({
   adults: undefined as string[] | undefined,
   /** Whose PIN lets them change settings on the kid-safe tablet (saved for that login). Unset: everyone in `adults`. YAML only. */
   settingsAdults: undefined as string[] | undefined,
+  /** Person keys (person.x, or name:kai for someone listed by name) of the older kids who sign in with their own PIN. Set in Settings → PINs. */
+  pinKids: [] as string[],
   /** Art mode: full-screen public-domain art after idle time, outside night hours (src/settings.ts ArtCfg). */
   art: undefined as import('./settings.ts').ArtCfg | undefined,
   /** TV & Movies: what kids may add and find (src/settings.ts KidsCfg). */

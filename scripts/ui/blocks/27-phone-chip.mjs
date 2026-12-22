@@ -20,7 +20,7 @@ export default async function () {
     check('Every name on Now is a button', await p.locator('header.top button.person').count() === await p.locator('header.top .person').count());
     await p.locator('header.top button.person').nth(1).click();
     await settled(page);
-    check('A name without a login: says so, offers the adults (no hold)', (await p.locator('dash-modal .pinhint').textContent()).includes('no Home Assistant login')
+    check('A name without a login: says so, offers the adults (no hold)', (await p.locator('dash-modal .pinhint').textContent()).includes('has no PIN here')
       && await p.locator('dash-modal .adult').count() >= 1 && await p.locator('dash-modal hold-button').count() === 0);
     { const nowNames = (await p.locator('header.top .person span').allTextContents()).map((t) => t.trim());
       const padName = (await p.locator('dash-modal .adult').first().textContent()).trim();

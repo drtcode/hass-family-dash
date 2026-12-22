@@ -125,7 +125,7 @@ export default async function () {
       }
       {
         const { page } = await settings('?sun=up');
-        const box = (await panel(page).locator('.cmdbox').textContent()) ?? '';
+        const box = (await panel(page).locator('.arrnone + .cmdwrap .cmdbox').textContent()) ?? '';
         check('Movies & TV settings: not installed → the --arr installer line to copy', /install\.sh \| bash -s -- --arr \S+\/\S+ \S{43}= v\d+\.\d+\.\d+$/.test(box.trim()), box);
         await page.close();
       }

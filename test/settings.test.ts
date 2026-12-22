@@ -144,3 +144,20 @@ test('choresHouseArea (v0.31): an area id or "none", house layer only, anything 
   assert.equal(effective(undefined, validate({ choresHouseArea: 'kitchen' }, 'house'), {}).choresHouseArea, 'kitchen');
   assert.equal(mergeSection({ choresHouseArea: 'kitchen', lowBattery: 30 }, { lowBattery: 20 }, 'house').choresHouseArea, 'kitchen', 'saving another section keeps it');
 });
+
+test('pinKids (I-059): person keys only, no doubles, 30 at most; house only, over the YAML', () => {
+  const many = Array.from({ length: 40 }, (_, i) => `name:kid-${i}`);
+  assert.deepEqual(validate({ pinKids: ['person.kai', 'name:noor', 'person.kai', 'name:', 'light.lamp', 7] }, 'house').pinKids, ['person.kai', 'name:noor']);
+  assert.equal(validate({ pinKids: many }, 'house').pinKids!.length, 30);
+  assert.equal(validate({ pinKids: 'person.kai' }, 'house').pinKids, undefined);
+  assert.equal(validate({ pinKids: ['person.kai'] }, 'tablet').pinKids, undefined, 'the tablet layer can not add a kid');
+  assert.deepEqual(effective({ pinKids: ['name:yaml'] }, validate({ pinKids: ['name:house'] }, 'house'), {}).pinKids, ['name:house']);
+});
+
+test('arr.limits (I-043): good keys and whole numbers 0 to 4, 30 at most; house only', () => {
+  const limits = (v: unknown, layer: 'house' | 'tablet' = 'house') => validate({ arr: { limits: v } }, layer).arr?.limits;
+  assert.deepEqual(limits({ 'person.kai': 0, 'name:noor': 4, 'light.x': 2, 'name:ari': 5, 'name:jules': 1.5, 'name:tess': '2' }), { 'person.kai': 0, 'name:noor': 4 });
+  assert.equal(limits({ 'name:ari': 5 }), undefined);
+  assert.equal(Object.keys(limits(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`name:kid-${i}`, 1])))!).length, 30);
+  assert.equal(limits({ 'person.kai': 2 }, 'tablet'), undefined);
+});

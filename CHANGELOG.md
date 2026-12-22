@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.33.0
+- **PIN for older kids:** pick them in ⚙ Settings → **PINs**, and each chooses their own PIN on the tablet. Signed in, a kid can add and preview up to their own rating limit and tick chores done (with Undo). Everything else stays grown-up only.
+- **A limit for each kid:** ⚙ Settings → Movies & TV → **Folders** has **Add or preview up to**.
+- **Easier PIN setup:** ⚙ Settings → **PINs** lists everyone, says what they are and why someone has no PIN, and **Set now** opens the tablet for just that person.
+- **Installer line:** under **Updates** in Settings, the line to run is ready with a **Copy** button, and the one that needs a run is picked.
+- **Changed:** **+N more** on Rooms cards is taller, easier to tap.
+- **Changed:** the installer lines now name the exact release by its commit instead of its version number.
+- **Changed:** tapping a name that has no PIN now says a grown-up can add one.
+- **Fixed:** the hold to reset tablet PINs no longer cancels itself while PIN setup is open.
+- **Fixed:** closing PIN setup, or opening it for one person, also stops a PIN pad that was already asking for a new PIN.
+- **Fixed:** **Undo** on a chore message goes away once you may no longer do what it takes back, such as after **Lock**.
+- **No need to run `--arr` again.**
+- **Run the `--chores` installer line again** (only its version number changed, so it can wait).
+
 ## v0.32.0
 - **Marked for delete:** Media > TV and Movies show **N marked for delete**. It lists what Delete hid, with **Undo** to bring a title back (a grown-up's PIN first on the kid-safe tablet). Nothing is deleted.
 - **Fixed:** **Missing only** now follows the **Watching** switch. With Watching off it lists the titles that aren't watched and have something out that isn't here.

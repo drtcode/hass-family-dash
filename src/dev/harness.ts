@@ -41,19 +41,28 @@
 //   ?adult=1           start in adult mode as the first adult (2 = second); window.dash.adult(i) does it later
 //   ?setadults=0       settingsAdults names nobody (adult mode, but read-only Settings)
 //   ?pins=1            the first adult already has a PIN (the test PIN below); user data persists per tab
+//   ?kids=1            kid PINs: the first two adults, then Kai and Noor by name only; both are PIN kids. Kai's limit is PG-13 and PIN 1470,
+//                      Noor's G and no PIN. Saved as house settings, once per browser context, so the real path runs
+//                      (&intl=1 renames those four; the third is Cyrillic, so it has no person key)
+//   ?kids=setup        the same people, no PIN kid yet; ?kids=login  the second adult (who has a login) is a PIN kid with PIN 1470
+//   &kid=1             start signed in as the first PIN kid; window.dash.kid(i) does it later
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
 //   ?appliances=1      synthetic appliances: dishwasher running, washer done, dryer idle, fridge door open, oven on
 import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
 import { adults, mediaKind } from '../model';
+import { pinKids } from '../kids';
 import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
 import { arrMock } from './arr-mock';
 import { choresMock } from './chores-mock';
 
-/** The harness's test PIN. Only here and in scripts/ui/ and scripts/shots.mjs; never logged. */
+/** The harness's test PINs (the adult's, a kid's). Only here and in scripts/ui/ and scripts/shots.mjs; never logged. */
 const TEST_PIN = '2580';
+const KID_PIN = '1470';
+/** Set once ?kids has written its house settings, so a reload keeps what was saved since. */
+const KIDS_SEEDED = 'mock-kids-seeded';
 /** Frontend user data, as HA keeps it per user: here, per browser tab (so it survives a reload). */
 const USER_DATA = 'mock-user-data';
 const userData = (): Record<string, unknown> => { try { return JSON.parse(sessionStorage.getItem(USER_DATA) ?? '{}'); } catch { return {}; } };
@@ -560,22 +569,44 @@ async function boot() {
   // ?people=4: that many invented people (by name, no login), whatever the house settings list (Add's For bar)
   if (cfg && q.get('people')) cfg.people = ['Robin', 'Kai', 'Noor', 'Jules', 'Ari', 'Tess'].slice(0, Math.min(6, Number(q.get('people')) || 0)).map((name) => ({ name }));
   // ?intl=1: names with accents (kept in the font) and in Cyrillic (the system font, letter by letter)
-  if (cfg && q.get('intl') === '1') cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
+  // With ?kids the names are changed on the seeded list below instead: here the list may still be unset (discovered).
+  if (cfg && q.get('intl') === '1' && !q.get('kids')) cfg.people = (cfg.people ?? []).map((p: { name?: string }, i: number) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren', 'Ana-Lucía'][i] ?? p.name })); // no one to unlock, whatever the settings say
   el.panel = { config: cfg };
-  if (q.get('pins') === '1' && !(PIN_KEY in userData())) {
-    applyConfig(el.panel.config);
-    const first = adults(hass)[0];
-    if (first) sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [PIN_KEY]: { v: 1, pins: { [first.id]: hashPin(TEST_PIN) }, lock: { fails: 0, until: 0 } } }));
+  applyConfig(el.panel.config);
+  const [first, second] = adults(hass); // as the YAML lists them, before any kid is picked
+  // ?kids (I-059): the people and the PIN kids go in as stored house data, so the panel reads them the way it reads a real save.
+  const kids = q.get('kids');
+  if (cfg && kids && !localStorage.getItem(KIDS_SEEDED)) {
+    const data = sysData();
+    const saved = (data['family-dash-settings'] ?? {}) as Record<string, unknown>;
+    const two = [first, second].flatMap((a) => (a ? [{ entity: a.id }] : []));
+    let list: Array<{ entity?: string; name?: string }> = [...two, { name: 'Kai' }, { name: 'Noor' }];
+    if (q.get('intl') === '1') list = list.map((p, i) => ({ ...p, name: ['Zoë', 'Łukasz', 'Дарья', 'Søren'][i] ?? p.name }));
+    const own = kids === 'login' ? { pinKids: second ? [second.id] : [] }
+      : kids === 'setup' ? { people: list }
+      : { people: list, pinKids: ['name:kai', 'name:noor'], arr: { ...(saved.arr as object | undefined), limits: { 'name:kai': 3, 'name:noor': 1 } } };
+    localStorage.setItem(SYS_DATA, JSON.stringify({ ...data, 'family-dash-settings': { ...saved, ...own } }));
+    localStorage.setItem(KIDS_SEEDED, '1');
+  }
+  const kidPinned = kids === '1' ? 'name:kai' : kids === 'login' ? second?.id : undefined;
+  if ((q.get('pins') === '1' || kidPinned) && !(PIN_KEY in userData())) {
+    sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [PIN_KEY]: { v: 1, lock: { fails: 0, until: 0 },
+      pins: q.get('pins') === '1' && first ? { [first.id]: hashPin(TEST_PIN) } : {}, ...(kidPinned ? { kidPins: { [kidPinned]: hashPin(KID_PIN) } } : {}) } }));
   }
   el.hass = hass;
   document.body.appendChild(el);
   if (q.get('view')) (el as any).view = q.get('view');
   /** Adult mode as if adult `i` (0 = first) had typed their PIN: tests use it instead of the pad. */
-  const adult = (i = 0) => { const a = adults(hass)[i]; if (!a) return false; (el as any).lastReal = Date.now(); (el as any).adultBy = a.id; return true; };
+  const adult = (i = 0) => { const a = adults(hass)[i]; if (!a) return false; (el as any).signIn(a.id, false); return true; };
   if (q.get('adult')) window.setTimeout(() => adult(Number(q.get('adult')) - 1 || 0), 0);
+  /** Signed in as PIN kid `i`, as if they had typed their PIN. */
+  const kid = (i = 0) => { const k = pinKids(hass)[i]; if (!k) return false; (el as any).signIn(k.id, true); return true; };
+  // &kid=1: once the stored settings have arrived (they name the PIN kids).
+  const kidNow = (tries = 50) => { if (!kid(Number(q.get('kid')) - 1 || 0) && tries > 0) window.setTimeout(() => kidNow(tries - 1), 20); };
+  if (q.get('kid')) window.setTimeout(kidNow, 0);
   /** System data as if an admin wrote it from their phone (tests). */
   const sysSet = (key: string, value: unknown) => { localStorage.setItem(SYS_DATA, JSON.stringify({ ...sysData(), [key]: value })); sysSubs.forEach((f) => f()); };
-  (window as any).dash = { el, set, states, adult, sysSet };
+  (window as any).dash = { el, set, states, adult, kid, sysSet };
 }
 
 boot();

@@ -94,6 +94,10 @@ from before v0.10.0 need the new `loader.js` once: re-run the installer, or copy
 - **Check sooner:** HA looks for releases every 6 hours. To look now: ⚙ Settings → **Updates** → **Check now**
   (admins). A newer release shows **Hold to update** right there. Fallback: Developer tools → Actions →
   `homeassistant.update_entity` with `sensor.family_dash_latest`.
+- **Run an installer line again** when the release notes say so: ⚙ Settings → **Updates** → **Installer line** → pick
+  the one, **Copy**, paste it into the Terminal & SSH add-on. (On plain http some browsers can't copy: press and hold
+  the line instead.) The line pins the commit of the release you are running, so install an update first. It is there
+  only when signed updates are set up.
 - **New devices** need nothing. The panel discovers lights, switches, thermostats, cameras, media, locks, leak
   sensors, calendars and people from Home Assistant's own areas and floors. Give a device a room in HA and it
   shows up in Rooms.
@@ -116,9 +120,9 @@ plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's 
 key field, and the browser never sees them.
 
 1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--arr` first. Settings → Movies & TV
-   shows this exact line with your repo, key and version filled in, ready to copy:
+   shows this exact line with your repo, key and the release's commit filled in, with **Copy**:
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/TAG/install.sh | bash -s -- --arr OWNER/REPO PUBKEY TAG
+   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- --arr OWNER/REPO PUBKEY COMMIT
    ```
    It backs up `configuration.yaml` and `secrets.yaml`, adds the package and its line under `packages:`, adds
    placeholder keys, runs `ha core check` (and puts everything back if that fails), then restarts HA.
@@ -154,11 +158,14 @@ run the same `--arr` line again with the new version.
 library folders); Settings → Movies & TV shows the line until you do. Then, in Settings → Movies & TV:
 - **What kids can do:** *Kids can add or preview up to* (Nothing · G/TV-Y, TV-G · PG/TV-PG (default) · PG-13/TV-14 · Anything),
   *Kids can find missing* (on) and *Kids can add or preview unrated* (off). Anything above asks for a grown-up's PIN.
+  The limit here applies when no PIN kid is signed in.
 - **Quality** (admins, SD v0.20+): a table of **4K · HD · SD** × Sonarr profile · Radarr profile. HD unset = the first
   profile (so HD is always offered); SD and 4K unset = *Not offered*. **Make default / ✓ Default** picks what new ones get;
   an app that doesn't offer that tier uses the nearest (HD, then SD, then 4K).
 - **Folders** (admins): a folder per app for **Family** (the shared folder) and for each person, picked from the app's own root folders,
   plus the default (✓ Default: who is preselected on Add). A person without one uses Family's; unset, the app's first root folder.
+  The column **Add or preview up to** gives each PIN kid their own limit (**Same as the house** leaves them on the house's);
+  give a kid a PIN first (Settings → PINs).
 - **Tags on Add** (admins, v0.19.1+): name any of the app's tags to use it on Add; unnamed tags stay hidden. Each named tag is
   **Optional** (a chip, starts off), **Pre-selected** (a chip, starts on) or **Always** (no chip, always sent) (v0.20+). These apply
   to kids' adds too; kids can untick a pre-selected tag. A tag Sonarr/Radarr no longer has is never sent.
@@ -203,7 +210,7 @@ shows a notice until it's back. Away from Media, the dashboard checks each app's
 is open to any user. Reading and searching are harmless, but the add and quality calls work too: someone who opens
 HA's developer tools (or its API) as the tablet user could add a show above the kids' limit. The limits, like hiding
 things on the tablet, are a choice the dashboard makes, not something HA enforces. Gated in the dashboard only:
-- adding a title above the kids' limit (or unrated, unless allowed);
+- adding a title above the kids' limit (or unrated, unless allowed); a signed-in PIN kid's own limit takes the house's place;
 - a quality other than the default, on Add and on a show's page;
 - **Find missing** / **Find all missing** when *Kids can find missing* is off;
 - **Watching / Not watching** (v0.22). Unwatching changes the episode flags in Sonarr, and the tablet user can call it
@@ -234,7 +241,8 @@ packages. It is not part of the signed release: the installer line pins one comm
 list in `deploy/chores.files` (`npm test` keeps that list current).
 
 1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--chores` first, with your repo, public key
-   and the full commit id of the release (a tag can be moved, a commit can't; the same values as the `--arr` line):
+   and the full commit id of the release (a tag can be moved, a commit can't; the same values as the `--arr` line;
+   Settings → Updates → **Installer line** → **House chores** shows it once the integration is loaded):
    ```bash
    curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- --chores OWNER/REPO PUBKEY COMMIT
    ```
@@ -254,7 +262,8 @@ list in `deploy/chores.files` (`npm test` keeps that list current).
 `restart_schedule` and `add_chore` for automations and voice (Developer tools → Actions lists them).
 
 **Know the limit.** Any signed-in HA user, the kid-safe tablet included, can change chores through HA's API, as they
-can switch a light. The wall tablet is view only until a PIN, but the PIN keeps small hands out; it is not a boundary.
+can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN allows Done and Undo), but the PIN keeps
+small hands out; it is not a boundary.
 Every change is logged with the HA user who made it.
 
 **Removing it.** Settings → Devices & services → House chores → ⋮ → **Delete**, then delete
@@ -383,19 +392,27 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 7. **Optional: HASS.Agent.** It's a Windows companion for HA. It can turn the screen off at night and wake it on
    motion, or report the tablet's battery to HA.
 
-**Adult PINs.** PIN only: there is no grown-up hold.
-- **Setting PINs:** an admin signs in anywhere (their phone) → ⚙ Settings → **PINs** → **Allow PIN setup on the
-  tablet for 10 min**. The tablet shows "PIN setup open · 9:41 left"; each adult taps **PIN**, picks their name and
-  sets a 4-digit PIN. **Close PIN setup now** ends it early. The tablet times the 10 minutes on its own clock, so a
-  phone and tablet whose clocks differ a little still work; a request more than 15 minutes old is ignored.
+**PINs.** PIN only: there is no grown-up hold.
+- **Setting PINs:** an admin signs in anywhere (their phone) → ⚙ Settings → **PINs**. Each person has a row. **Set now**
+  opens PIN setup on the tablet for that one person for 10 minutes; they tap their name on Now and choose a 4-digit PIN.
+  **Allow PIN setup on the tablet for 10 min** opens it for everyone: the tablet shows "PIN setup open · 9:41 left" and
+  each person taps **PIN**, picks their name and sets one. While it is open for everyone, whoever is at the tablet can set
+  the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends either early. Closing, or **Set now** for
+  someone else, also stops a pad that is already asking for a new PIN. The tablet
+  times the 10 minutes on its own clock, so a phone and tablet whose clocks differ a little still work; a request more than
+  15 minutes old is ignored. A tablet still on an older version opens setup for everyone until it reloads.
+- **Kid PINs:** **Give a kid PIN** (or **Make this a kid PIN**) on a person's row, then they choose a PIN. No HA login is
+  needed. It unlocks that kid's **Add or preview up to** limit and ticking chores done; nothing else.
+- **Who has a PIN:** on the tablet, enter a grown-up's PIN, then **PINs**. The admin's phone can't read it.
 - **Forgot a PIN?** Another adult unlocks, taps **PINs**, and clears or changes it (the same screen resets the pause
   after wrong tries). **Nobody remembers one?** An admin taps **Reset tablet PINs** (hold), which clears every PIN and
-  the pause once, then allows setup again.
+  the pauses once, then allows setup again.
 - **No admin at hand?** Then there's no adult mode on the tablet until one is: that's on purpose.
 - The admin controls are HA system data (`family-dash-pin-admin`): every login can read it, only admins can write it
-  (HA checks). The PINs themselves live in the tablet user's HA profile data (`family-dash-pins`), hashed; every
-  tablet signed in as that user shares them.
-- Who appears: the `people` with an HA user, except kid-safe users (set `adults` to choose).
+  (HA checks). The PINs themselves live in the tablet user's HA profile data (`family-dash-pins`), hashed; kids' PINs are
+  kept apart from the grown-ups'. Every tablet signed in as that user shares them.
+- Who appears: the people on Now. Grown-ups are those with an HA user, except kid-safe users and PIN kids (set `adults`
+  to choose).
 
 **Settings (⚙).** Saved in Home Assistant, never in `/local` or the browser (the table below lists every place):
 - *House:* HA's frontend system data, key `family-dash-settings`. Every logged-in user can read it; only admins can
@@ -404,7 +421,9 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
   `settingsAdults` (default: `adults`) edits it; it applies to every screen signed in as that login. **Use house
   settings** clears it. Admin logins can't see it.
 - Both are checked field by field when read; unknown keys are dropped. Who is kid-safe, who is an adult,
-  `settingsAdults` and `updateSensor` come only from the YAML, so no saved setting can loosen the tablet's locks.
+  `settingsAdults` and `updateSensor` come only from the YAML, so no saved setting can loosen the tablet's locks. One
+  exception, saved by admins for the house only: which kids have a PIN (`pinKids`) and each kid's own limit
+  (`arr.limits`).
   Like the PINs, the tablet layer is UI-only: a determined kid could write it through HA's API, which would change
   only what the dashboard shows.
 - Home Assistant versions without system data: the sheet is read-only and the YAML applies.
@@ -414,9 +433,9 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 | Layer | Where | Who writes | What |
 |---|---|---|---|
 | YAML | `packages/family_dash.yaml` (`panel_custom` config, from `house.config.json`) | you: the file, then restart HA | README → Settings. **Only here:** `kidSafeUsers`, `adults`, `settingsAdults`, `updateSensor` |
-| House | HA system data `family-dash-settings` | admins (HA checks) | the ⚙ sheet. **House-only:** `grownUpSeconds`, `arr` (the quality map and default, Family's and each person's folders, the default person, tag names and modes) |
+| House | HA system data `family-dash-settings` | admins (HA checks) | the ⚙ sheet. **House-only:** `grownUpSeconds`, `pinKids`, `arr` (the quality map and default, Family's and each person's folders, the default person, each PIN kid's limit, tag names and modes) |
 | Tablet | the kid-safe login's user data `family-dash-settings` | a `settingsAdults` grown-up in adult mode | per-tablet overrides, except house-only ones |
-| PIN admin / PINs | system data `family-dash-pin-admin`; user data `family-dash-pins` (hashed) | admins / adults | the setup window; the PINs |
+| PIN admin / PINs | system data `family-dash-pin-admin`; user data `family-dash-pins` (hashed) | admins / adults and PIN kids | the setup window (and who it is for); the PINs, kids' apart, and the wrong-try counts |
 | Secrets | HA `secrets.yaml`: `sonarr_api_key`, `radarr_api_key` | you: the file, then restart HA | never in the dashboard, the browser, `/local` or the repo |
 | Arr helpers | `input_text.family_dash_{sonarr,radarr}_url`, `input_boolean.family_dash_{sonarr,radarr}_insecure` | admins, from ⚙ | the addresses; the self-signed switch |
 | This browser | localStorage | each screen on its own | `family-dash-grade` (the day/evening override); `family-dash-calendar` (the calendar range, which calendars you hid and the one you used last, by entity id: these ids can contain names); `family-dash-art` (the current painting); `family-dash-loader-hint` (a dismissed reminder); `family-dash-bust` (a cache stamp). No secrets |
@@ -428,15 +447,16 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 selection is off across the panel. If a hold still opens a context menu
 on the tablet, turn off **Press and hold for right-click** (Pen & Windows Ink / Touch settings).
 
-**Know the limit.** The kid-safe profile only changes what the dashboard shows. A PIN keeps young kids out; it is
-not a lock: the tablet's HA user can read its own profile data, and 4 digits can be guessed offline. Adding and deleting calendar events is also
+**Know the limit.** The kid-safe profile only changes what the dashboard shows. A PIN (a grown-up's or a kid's) keeps
+young kids out; it is not a lock: the tablet's HA user can read its own profile data, and 4 digits can be guessed offline. Adding and deleting calendar events is also
 blocked only in the dashboard: the tablet's HA user can still change calendars through HA's API. On the kid-safe tablet, Exit shows
 only in adult mode, so a kid who learns a PIN can reach HA's other pages; they still can't do more there than the
 tablet's HA user is allowed to. HA has no per-device
 permissions, so the tablet's HA user can still call any action through HA's API. Edge kiosk mode and the
 local-network-only login are what keep that out of reach.
 
-Gated only in the dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
+A PIN kid's sign-in opens only their own rating limit for Add and Preview, and marking chores done. Gated only in the
+dashboard (the tablet's HA user can still do them through HA's API): climate, unlocking, switches
 and fans; adding, editing and deleting calendar events; settings and PINs; and, with TV & Movies (§3b), adding a title
 above the kids' limit, a quality other than the default (on Add and on a show), Find missing when kids can't, and
 Watching / Not watching (it changes Sonarr's episode flags), Delete (it tags a title in Sonarr or Radarr), the Marked for delete list and its Undo (it takes that tag off again) and Replace (it drops one download from the download client). Preview above the kids' limit is gated only on this screen; the trailer itself is public on YouTube. The trailer is whatever video TMDB lists for the movie; the dashboard can't check it.

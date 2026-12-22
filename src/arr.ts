@@ -102,6 +102,12 @@ export function arrSetup(h: Hass): Record<ArrApp, ArrSetup> {
   return { sonarr: one('sonarr', ARR.series), radarr: one('radarr', ARR.movies) };
 }
 
+/** An installed app whose package lacks calls this dashboard makes: Settings (and its installer lines) ask for a new run. */
+export function arrOld(h: Hass): boolean {
+  const setup = arrSetup(h);
+  return (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a)));
+}
+
 /** Which tabs this house has: ready, or (admins) installed with no address yet, to say where to set it. */
 export function arrTabs(h: Hass, admin = false): { tv: boolean; mv: boolean } {
   const s = arrSetup(h);

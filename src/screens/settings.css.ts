@@ -18,6 +18,21 @@ export const settingsStyles = css`
   .updrow { flex-wrap: wrap; min-height: 56px; }
   .updrow .sbtn, .updrow hold-button { min-height: 56px; }
   .updrow .setmsg { flex: 1 1 auto; margin: 0; }
+  .pinrows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .pinrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--s3); padding: 10px 0; border-top: 1px solid var(--line); }
+  .pinrow .pwho { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; }
+  .pinrow .pwho b { font-size: 16px; font-weight: 600; }
+  .pinrow .pwho small { font-size: 13px; font-weight: 500; color: var(--muted); }
+  .pinrow .pacts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pinrow .pacts .sbtn { min-height: var(--tap); }
+  .pinrow .pinmsg { flex: 1 0 100%; margin: 0; }
+  .pinoff summary { min-height: var(--tap); display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; font-size: 14px; }
+  .instline, .cmdwrap { display: flex; flex-direction: column; gap: 8px; }
+  .instline .sub { margin: 4px 0 0; }
+  .instline .seg button { min-height: var(--tap); }
+  .instwhy { margin: 0; font-size: 16px; }
+  .copyrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+  .copyrow .sbtn { min-height: var(--tap); }
   .setrow input[type='text'] { flex: 1; min-width: 0; }
   .setrow input[type='color'] { width: 48px; height: 48px; border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
   .setrow .pname { flex: 1; font-weight: 600; }

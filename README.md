@@ -21,7 +21,10 @@ Home Assistant's own rooms and floors, so it works with no setup, and updates it
 3. **Open Home** in the sidebar (`/family`). Everything is discovered.
 4. **Optional:** add your family, a kid-safe tablet user and renames (see Settings below).
 5. **Updates:** admins see **Update ready** on the dashboard. Hold the button to install. To look right away:
-   ⚙ Settings → **Updates** → **Check now**.
+   ⚙ Settings → **Updates** → **Check now**. Right under it, **Installer line** has the command for the Terminal & SSH
+   add-on with a **Copy** button: pick **Dashboard**, **TV & Movies** or **House chores** (only what is installed is
+   listed). When one needs a run, it is picked and says why; otherwise run it only when the release notes say so. The
+   lines pin the commit of the release you are running. Manual installs (no update sensor) don't show it.
 
 [DEPLOY.md](DEPLOY.md) has the details: what the installer does, manual install, publishing and signing
 releases, and setting up a Windows wall tablet.
@@ -29,7 +32,7 @@ releases, and setting up a Windows wall tablet.
 | View | What it does |
 |---|---|
 | **Now** | Clock, greeting, weather, who's home; an attention strip (doors, leaks, batteries, garbage day); today's agenda; warmth per room; appliances at a glance (time left, done, problems in red); forecast with rain drops (more drops, more rain; the chance of rain only when no amount is forecast); scenes and lights (as many as fit, **N more** for the rest). Tap an appliance, batteries, the forecast or an event for details |
-| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size. On the tablet a card shows one row of controls (two at most, plus a media line when there are one or two controls); the rest are under **+N more**. While a leak sensor in the room is wet, the card shows only Water detected and **+N more**. Tap a room's name or **+N more** for everything in it. Phone cards show up to four controls |
+| **Rooms** | Every room, floor by floor (from HA's areas): its lights and switches, appliances, temperature and humidity, air quality (PM2.5, VOC), what's playing, leak sensors. Cards are one size. On the tablet a card shows one row of controls (two at most, plus a media line when there are one or two controls); the rest are under **+N more** (a full-size tap target). While a leak sensor in the room is wet, the card shows only Water detected and **+N more**. Tap a room's name or **+N more** for everything in it. Phone cards show up to four controls |
 | **Climate** | Every thermostat and heater: mode (Off, Heat, Cool…) and −/+ targets, locked on the kid-safe tablet until a grown-up enters their PIN |
 | **Calendar** | Today, 3 days, a week or a month grid; filter by calendar (remembered on each screen; a calendar hidden in Settings (Names and hiding) is hidden everywhere: Now, chore reminders and the Calendar view). Grown-ups can add events (with notes; the form starts on the calendar used last), edit them and delete them (hold 1.2 s), on calendars that allow it. Edit needs a calendar that supports updates: Local Calendar does; Google and CalDAV often don’t, so Edit hides there. Editing a repeating event changes that one time only. Tap **Today** on Now to get here |
 | **Security** | Front door lock (hold to lock or unlock), door contact, a Leaks card (every leak sensor: Dry, Wet or Offline, with its battery), camera snapshots; tap one for live video, nearly full screen: WebRTC or HLS the way Home Assistant's own player does it, else the MJPEG stream, else a snapshot every 10 s. The badge says **Live** or **Snapshot**; the stream stops when the sheet closes or the screen sleeps |
@@ -41,11 +44,27 @@ Also built in:
   (which can run heaters or tools) need a grown-up: **tap your name** on Now (or **PIN** on the other screens) and enter your
   4-digit PIN. Kid-safe is the quiet default; in adult mode an amber **Adult mode · Name** bar runs across the top of every
   screen, with **Lock**. Adult mode ends after 2 minutes without a touch, with **Lock**, or at night.
-- **Adult PINs:** an admin opens **Settings → PINs → Allow PIN setup on the tablet for 10 min** on their phone;
-  while it's open (an amber "PIN setup open" note shows), each adult taps their name and sets a PIN. **Close PIN
-  setup now** ends it early, and **Reset tablet PINs** clears them all. In adult mode, **PINs** changes or clears
-  any adult's PIN. Five wrong tries pause the pad for a minute (longer each time). PINs are stored hashed in
-  the tablet user's HA profile data, so all kid-safe tablets share them; no YAML, no restart.
+- **PINs:** an admin opens **Settings → PINs** on their phone. There is a row per person that says what they are
+  (**Grown-up**, **Kid PIN**, or why they have no PIN) and what to do. **Set now** opens PIN setup on the tablet for
+  that one person, for 10 minutes: they tap their name on Now and choose a PIN. **Allow PIN setup on the tablet for
+  10 min** opens it for everyone (an amber "PIN setup open" note shows); while it is open for everyone, whoever is at
+  the tablet can set the PIN of a grown-up who has none, so use **Set now** for kids. **Close PIN setup now** ends it
+  early (a pad already asking for a new PIN saves nothing), and **Reset tablet PINs** clears them all. The admin's phone can't see who has a PIN: on the tablet, enter a
+  grown-up's PIN and tap **PINs**, which says **PIN set** or **No PIN** and changes or clears any PIN. Five wrong tries
+  pause that person's pad for a minute (longer each time): the grown-ups share one count, each kid has their own, and
+  **Reset tries** clears them all. PINs are stored hashed in the tablet user's HA profile data, so all kid-safe tablets
+  share them; no YAML, no restart. A name with no letter A to Z or digit can't have a PIN unless Home Assistant has a
+  person for them.
+- **Kid PINs** (older kids): in **Settings → PINs**, **Give a kid PIN** (or **Make this a kid PIN** for someone who
+  counts as a grown-up only because they have a login). No Home Assistant login is needed. Signed in, a kid sees an amber
+  **Kai is signed in** bar with **Lock**, and the tablet stays kid-safe. Their PIN unlocks two things only: Add and
+  Preview up to **their own limit** (see Kids' limits), and ticking chores done, with Undo. Climate, locks, switches,
+  fans, Delete, Replace, Watching, a quality other than the default, Settings, Exit and calendar changes stay grown-up
+  only, and Find missing follows the house setting. It ends like adult mode: idle, **Lock**, **Sleep** or the night
+  clock. A kid PIN never becomes a grown-up PIN, also if the person later gets a login. Someone the YAML `adults` names
+  is always a grown-up. **Remove kid PIN** ends it; a person with a login then counts as a grown-up again. Two people
+  listed by name only whose names give the same key (`Kai B.` and `Kai-B`) share one PIN. A person listed by name who
+  is later listed by their `person` entity needs a new kid PIN.
 - **Signed updates:** the dashboard offers new releases to admins, and HA installs one only if it is newer and
   signed with the maintainer's passphrase.
 - **Swipes:** swipe left or right to move through the sections in rail order (it stops at the ends). Swipes on a
@@ -61,8 +80,8 @@ Also built in:
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
   people's order and colours, names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
-  self-signed switch, the kids' limits, the Quality table, Folders, Tags on Add); **PINs** (open PIN setup on the
-  tablet, reset); **Updates** (what runs, Check now). On the kid-safe tablet, a grown-up whose PIN is
+  self-signed switch, the kids' limits, the Quality table, Folders, Tags on Add); **PINs** (who has which kind of
+  PIN, Set now, kid PINs, setup and reset); **Updates** (what runs, Check now, the installer line). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
   **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
@@ -128,7 +147,12 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
   answering, there is no Preview button at all. Shows have no Preview (Sonarr has no trailers). Trailers play from YouTube (`youtube-nocookie.com`): the tablet sends YouTube the trailer's id and this
   dashboard's address, and YouTube may set cookies once the trailer plays. Links inside the video can't take the tablet out of the dashboard.
   Turn it off in Settings → Movies & TV → **Movie previews**.
-- **Kids' limits:** on the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
+- **Kids' limits:** each PIN kid can have their own **Add or preview up to** (Settings → Movies & TV → **Folders**),
+  higher or lower than the house limit; unset, it is the house's. The house limit applies when no kid is signed in, so a
+  kid with a lower limit gets the house limit by not signing in: set the house limit to the lowest one you want. When a
+  title is above the house limit but within some PIN kid's, its button says **PIN**, and the pad offers only the kids
+  who may (and the grown-ups); otherwise it says **Grown-up**. Unrated titles and Find missing follow the house settings.
+  On the kid-safe tablet, a rating above the limit (for Add and for a movie's Preview), unrated titles (unless allowed), a quality
   other than the default, Watching, Delete, the Marked for delete list and its Undo, Replace, and Find missing (if turned off) ask for a grown-up's PIN.
 - When the changelog says **Run the `--arr` installer line again**, do; otherwise the package stays as it is.
 
@@ -142,6 +166,7 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   and **+N more**. Tap the name to open the room's sheet. A room with nothing due says when the next chore is.
 - **A room's sheet** has a **Controls · Chores** switch. Chores lists everything for that room, by category: **Done**,
   **Snooze** (hide it for a few days), **Skip** (this time only) and **Edit**. Done shows a toast with **Undo** for 8 seconds.
+  **Undo** goes away once you may no longer do what it takes back, such as after **Lock**.
 - **All chores** and **Chore report** sit on their own bar under the floor tabs. All chores groups by Overdue, Due today and
   Coming up, with filters. The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
   room by category grid, who did what, and the history (**Download CSV**).
@@ -158,7 +183,8 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   name in the same place counts as already there; a place is matched by id, then by name). It is for moving or seeding a list,
   not a backup: the database `/config/house_chores.db` is in HA's own backups. Limits: 200 KB and 500 chores.
 - **Now** shows a chip when something is overdue or due today.
-- **The wall tablet** is view only until a grown-up's PIN: no tick, no editing.
+- **The wall tablet** is view only until a PIN. A grown-up's PIN unlocks everything here. A signed-in PIN kid gets the
+  ticks (Done, with Undo) and their name is kept with what they did; no Snooze, Skip, Edit, Add or Manage.
 - **Offline:** the dash asks the integration for the list every 30 seconds. If Home Assistant or the integration doesn't answer
   for 2 minutes (or the connection is down), the chores keep their last view with its age and the ticks are off. A quiet house
   is not offline.
@@ -173,8 +199,8 @@ Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
-npm run test:ui    # about 665 interaction checks in Chromium, four blocks at a time (needs `npm run dev` running and a build; fixtures/ is optional)
-npm run shots      # [scale] [--house] [--workers N]: screenshots to shots/, four at a time, on the made-up house (needs `npm run dev`)
+npm run test:ui    # about 1200 interaction checks in Chromium, four blocks at a time (needs `npm run dev` running and a build; fixtures/ is optional)
+npm run shots      # [scale] [--house] [--workers N] [--only text]: screenshots to shots/, four at a time, on the made-up house (needs `npm run dev`); --only keeps the shots with that text in their name
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
 npm run art-presets -- --all  # check each art style finds enough public-domain images
@@ -220,7 +246,7 @@ Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?
 `?calfeat=7` (the made-up Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media on the first TV and the first speaker), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered; `none`: no update sensor), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality in the first area that has a light), `?busy=1` (that room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
-`?pins=1` (an adult already has a PIN), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`), `?hidelist=1` (the house settings name two calendars, two scenes and two lights of the made-up house, and the stored settings hide one of each, plus a room, a pattern and an entity that is gone; implies `?sample=1`),
+`?pins=1` (an adult already has a PIN), `?kids=1|setup|login` (kid PINs: `1`, the first two adults plus Kai and Noor by name only, both PIN kids, Kai's limit PG-13 and PIN 1470, Noor's G and no PIN; `setup`, the same people with no PIN kid yet; `login`, the second adult, who has a login, is a PIN kid with PIN 1470; saved as house settings once per browser context), `&kid=1` (start signed in as the first PIN kid; `window.dash.kid(i)` later), `?oldloader=1` (an install from before the caching loader), `?chores=old` (House chores from before v0.31.1), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`), `?hidelist=1` (the house settings name two calendars, two scenes and two lights of the made-up house, and the stored settings hide one of each, plus a room, a pattern and an entity that is gone; implies `?sample=1`),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
 `?intl=1` (non-Latin names), `?people=4` (that many invented people), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
@@ -264,13 +290,15 @@ Watching, Missing only and the order are kept per tab in localStorage under `fam
 With no settings at all, the panel discovers everything and works in any Home Assistant (2024.4 or newer for
 Rooms). Settings only override what discovery can't know. Most can also be changed on the dashboard (⚙), which
 layers on top of these: defaults ← YAML ← house (admins, for every screen) ← tablet login. Who is kid-safe,
-who is an adult, `settingsAdults` and `updateSensor` are YAML only.
+who is an adult, `settingsAdults` and `updateSensor` are YAML only. Which kids have a PIN (`pinKids`) and each kid's
+own limit (`arr.limits`) can be saved for the house by an admin, never by the tablet.
 
 | Key | Unset (discovered) | Set |
 |---|---|---|
 | `people` | every `person.*` except kid-safe users | the family in order; kids can be listed by name with no entity |
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
-| `adults` | the people above who have an HA user, except kid-safe users | who can unlock with a PIN (`person.*` ids) |
+| `adults` | the people above who have an HA user, except kid-safe users and PIN kids | who can unlock with a PIN (`person.*` ids). Someone named here is a grown-up even if `pinKids` names them too |
+| `pinKids` | none | older kids who sign in with their own PIN: `person.*` ids, or `name:kai` for someone listed by name only (lower case, anything but a–z and 0–9 as `-`). Set in Settings → PINs |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
 | `kids` | `{ "limit": 2, "find": true, "unrated": false }` | TV & Movies on the kid-safe tablet: `limit` 0 (nothing) … 4 (anything), 2 = PG · TV-PG; `find`: kids can start Find missing; `unrated`: kids can add unrated titles |
 | `art` | off | `{ "enabled": true, "idleMinutes": 10, "rate": "daily", "source": "auto", "style": "landscapes", "fit": "contain", "clock": true, "details": true, "allScreens": false }` (`style`: a preset id such as `landscapes`, `japanese-prints`, `winter`, or `surprise`, or `custom:your words`; `fit`: `contain` or `cover`; `rate`: `hourly`, `daily`, `weekly` or a number of hours; `source`: `auto` (default), `cma` (Cleveland), `aic` (Chicago) or `met`) |
@@ -289,7 +317,7 @@ who is an adult, `settingsAdults` and `updateSensor` are YAML only.
 
 List entries can be plain ids or `{ "entity": "…", "name": "…" }`.
 
-`arr` (TV & Movies: the quality profiles and default, folders, the default person, tag names and modes, and `preview`: Movie previews, on
+`arr` (TV & Movies: the quality profiles and default, folders, the default person, each PIN kid's `limits`, tag names and modes, and `preview`: Movie previews, on
 unless set to false) is **house-only**: admins set it in ⚙ Settings → Movies & TV. It's never read from the YAML or the tablet layer.
 
 ## Design rules

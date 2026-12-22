@@ -10,15 +10,15 @@ hass-dash-ops repo, never here.
 - fixtures/ comes from the private hass-dash-ops repo. Copy it in; never commit it. fixtures.sample/ is a made-up
   house and is committed. DASH_FIXTURES=sample|house forces one set, unless a request asks for one with the
   x-dash-fixtures header (npm run shots does, per page).
-- npm run shots [scale] [--house] [--workers N] runs four at a time on fixtures.sample/ (the made-up house); --house shows
-  the house. Screenshots from --house show the house: save them in hass-dash-ops, never here or in a PR.
+- npm run shots [scale] [--house] [--workers N] [--only text] runs four at a time on fixtures.sample/ (the made-up house); --house shows
+  the house, --only keeps the shots with that text in their name. Screenshots from --house show the house: save them in hass-dash-ops, never here or in a PR.
 - The test:ui checks live one per file in scripts/ui/blocks/ (NN-slug.mjs, run in name order); shared helpers are in
   scripts/ui/helpers.mjs. To change a check, read the helpers and that one block file only.
 - Harness: npm run dev, flags listed in README.md > Development
 - Throwaway scripts and copies go in /tmp, never in this repo.
 - test:ui prints the FAIL lines and one summary line (`test:ui: <n> pass, <m> fail, <k> blocks crashed`), so
   run `npm run test:ui 2>&1 | tail -30`. For a quick loop run one block: `npm run test:ui -- --only 44`
-  (`-- --list` shows the blocks). A full run takes about 2 minutes (four blocks at a time; `-- --workers N`). Reviewers read
+  (`-- --list` shows the blocks). A full run takes about 3.5 minutes (four blocks at a time; `-- --workers N`). Reviewers read
   the PR check (job "test, build, test:ui") instead of running it.
 - Code map: src/panel.ts is the shell and the state. Each screen lives in src/screens/, one code file and one CSS file
   (<screen>.ts and <screen>.css.ts; media-arr.ts holds Sonarr and Radarr; shared.ts holds what screens share). src/styles.ts

@@ -17,8 +17,10 @@ import { isDown, arrSetup, type ArrApp } from '../arr';
 import { clock, dayLabel, dayOffset, hour24, longDate, shortHour } from '../time';
 import type { CalEvent, Forecast } from '../types';
 import { tapPerson } from './kidsafe';
+import { pinKids } from '../kids';
+import { personKey } from '../arr';
 import { renderToggle } from './rooms';
-import { LOADER_HINT_KEY, applyUpdate, atTime, availableUpdate, icon } from './shared';
+import { LOADER_HINT_KEY, applyUpdate, atTime, availableUpdate, icon, kidUser } from './shared';
 
 export function renderHeader(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
@@ -30,6 +32,7 @@ export function renderHeader(host: FamilyDashPanel): TemplateResult {
   const wi = weatherInfo(w?.state, host.grade === 'evening');
   const today = host.daily?.[0];
   const ppl = people(h);
+  const kids = new Set(kidUser(h) ? pinKids(h).map((k) => k.id) : []);
   return html`<header class="top">
       <div class="clockrow">
         <button class="menu" aria-label="Home Assistant menu" @click=${() => host.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true }))}>${icon(mdiMenu)}</button>
@@ -45,8 +48,9 @@ export function renderHeader(host: FamilyDashPanel): TemplateResult {
           ${ppl.map((p) => {
           const inner = html`<div class="av" style="background-color:${p.color};${p.picture ? `background-image:url('${p.picture}')` : ''}">${p.picture ? '' : p.initial}</div>
               <span>${p.name}</span>${p.where ? html`<small>${p.where}</small>` : nothing}`;
-          // Tap your name for adult mode. Every name answers: the pad says what to do when it can't unlock.
-          return html`<button class="person ${p.away ? 'away' : ''}" style="--ring:${p.color}" aria-label=${`${p.name}: adult mode`} @click=${(e: Event) => tapPerson(host, e, p.entity, p.name)}>${inner}</button>`;
+          // Tap your name for adult mode, or to sign in with a kid PIN. Every name answers: the pad says what to do when it can't unlock.
+          const sign = kids.has(personKey(p)) ? 'sign in' : 'adult mode';
+          return html`<button class="person ${p.away ? 'away' : ''}" style="--ring:${p.color}" aria-label=${`${p.name}: ${sign}`} @click=${(e: Event) => tapPerson(host, e, p.entity, p.name)}>${inner}</button>`;
         })}
         </div>` : nothing}
       </div>

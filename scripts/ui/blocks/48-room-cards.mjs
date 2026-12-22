@@ -43,6 +43,24 @@ export default async function () {
     }
     await page.close();
   }
+  // "+N more" is a full tap target, and the card still holds it, with the chores card too.
+  for (const [vp, want] of [[{ width: 1097, height: 617 }, 56], [{ width: 1280, height: 800 }, 56], [{ width: 390, height: 844 }, 44]]) {
+    for (const chores of ['', '&chores=1']) {
+      const { page } = await open(`?sun=up&view=rooms&busy=1${chores}`, vp);
+      const p = panel(page);
+      const heights = [];
+      let fits = true;
+      for (let i = 0; i < await p.getByRole('tab').count(); i++) {
+        await p.getByRole('tab').nth(i).click(); await settled(page);
+        heights.push(...await p.locator('section.room .rmore').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height))));
+        fits &&= (await cards(page)).every((c) => c.low <= 0 && !c.over);
+      }
+      const at = `${vp.width}${chores ? ', chores' : ''}`;
+      check(`Rooms (${at}): every "+N more" is ${want} px tall`, heights.length > 0 && heights.every((h) => h === want), [...new Set(heights)].join(','));
+      check(`Rooms (${at}): every card's content fits with "+N more" at that height`, fits);
+      await page.close();
+    }
+  }
   {
     // A wet leak sensor: the card keeps the warning and "+N more" only (tablet).
     const { page } = await open('?sun=up&view=rooms', { width: 1097, height: 617 });

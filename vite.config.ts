@@ -11,6 +11,16 @@ const version = process.env.DASH_VERSION ?? `v${pkg.version}-dev`;
 // The installer line shown in Settings → Movies & TV (repo and public key, as in the README).
 const upd = JSON.parse(readFileSync('deploy/updater.json', 'utf8'));
 
+/**
+ * The commit the installer lines pin (Settings → Updates). release.yml sets DASH_COMMIT; a local build doesn't, and its lines name the
+ * version tag. Set but not a whole commit id (an empty value included) stops the build, so a release never ships a tag line by accident.
+ */
+export function dashCommit(v: string | undefined): string {
+  if (v === undefined) return '';
+  if (!/^[0-9a-f]{40}$/.test(v)) throw new Error(`DASH_COMMIT must be 40 hex characters, not "${v}"`);
+  return v;
+}
+
 // Vite's ES library build keeps whitespace; this pass removes it. The banner
 // stays on line 1 (legal comments kept inline).
 function minifyChunk(): Plugin {
@@ -80,7 +90,7 @@ export default defineConfig({
   // The panel's and the screens' HTML stays as written: the template minifier gives up on the whole panel.ts (a placeholder error), so
   // those templates were never minified, and minifying them moves inline parts by a few pixels. Screen CSS (*.css.ts) is minified.
   plugins: [minifyTemplateLiterals({ exclude: [/\/src\/(panel\.ts$|screens\/(?!.*\.css\.ts$))/] }), minifyChunk(), fixtureSet()],
-  define: { __DASH_VERSION__: JSON.stringify(version), __DASH_REPO__: JSON.stringify(upd.repo ?? ''), __DASH_PUBKEY__: JSON.stringify(upd.pubkey ?? '') },
+  define: { __DASH_VERSION__: JSON.stringify(version), __DASH_REPO__: JSON.stringify(upd.repo ?? ''), __DASH_PUBKEY__: JSON.stringify(upd.pubkey ?? ''), __DASH_COMMIT__: JSON.stringify(dashCommit(process.env.DASH_COMMIT)) },
   build: {
     lib: { entry: 'src/main.ts', formats: ['es'], fileName: () => 'dash.js' },
     outDir: 'dist',
@@ -91,5 +101,7 @@ export default defineConfig({
     rollupOptions: { output: { banner: `/*! family-dash ${version} */` } },
   },
   // cors: false: no other origin may read this server's files, not even another local dev server (Vite allows loopback origins by default).
-  server: { host: '127.0.0.1', port: DEV_PORT, strictPort: true, cors: false },
+  // fs.deny: the house snapshot is served only by our middleware above, with its Host check, never through Vite's /@fs/ route.
+  // A given list replaces Vite's own, so its four entries are repeated here.
+  server: { host: '127.0.0.1', port: DEV_PORT, strictPort: true, cors: false, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/fixtures/**'] } },
 });

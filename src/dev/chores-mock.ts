@@ -2,6 +2,7 @@
 //   ?chores=1       the integration with about 20 made-up chores in every bucket and every where kind
 //                   (area, floor, whole house, a room that no longer exists -> "Other rooms")
 //   ?chores=empty   the integration, no chores
+//   ?chores=old     like 1, from before v0.31.1: its snapshot has no `boot`
 //   ?chores=many    80 chores (scrolling, the report)
 //   ?chores=offline like 1, but the socket drops 1.5 s after the first snapshot: every later command fails
 //   ?chores=0       the integration is missing (no `house_chores` in config.components), same as no flag
@@ -119,7 +120,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
   // ----- snapshot and push -----
   const snapshot = (): ChoresSnapshot => ({
     today: todayKey, categories: categories.map((c) => ({ ...c })), chores: chores.filter((c) => c.active).map((c) => ({ ...c })),
-    open: open.map((o) => ({ ...o })), settings: { ...settings, summary_targets: [...settings.summary_targets] }, rev, boot,
+    open: open.map((o) => ({ ...o })), settings: { ...settings, summary_targets: [...settings.summary_targets] }, rev, ...(mode === 'old' ? {} : { boot }),
   });
   let pushTimer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {

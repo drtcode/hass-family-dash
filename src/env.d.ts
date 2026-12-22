@@ -1,6 +1,8 @@
 declare const __DASH_VERSION__: string;
 declare const __DASH_REPO__: string;
 declare const __DASH_PUBKEY__: string;
+/** The commit a release was built from (vite.config.ts, DASH_COMMIT); '' in a local build. */
+declare const __DASH_COMMIT__: string;
 
 /** Dev-harness hooks (src/dev/harness.ts). All undefined in dash.js. */
 interface Window {

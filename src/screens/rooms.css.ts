@@ -20,7 +20,7 @@ export const roomsStyles = css`
   .rtog.full { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .room { display: flex; flex-direction: column; overflow: hidden; }
   .room > .rhead { width: 100%; text-align: left; min-height: 44px; align-items: center; margin-bottom: 8px; }
-  .rmore { margin-top: auto; align-self: flex-start; display: flex; align-items: center; gap: 2px; min-height: 36px; padding: 0 6px 0 2px; color: var(--muted); font-size: 14px; font-weight: 600; }
+  .rmore { margin-top: auto; align-self: flex-start; display: flex; align-items: center; gap: 2px; min-height: var(--tap); padding: 0 6px 0 2px; color: var(--muted); font-size: 14px; font-weight: 600; }
   .roomsheet .rsum { margin-bottom: 14px; }
   .roomsheet .rsum .rt { font-size: 22px; }
   .rtog .tile[disabled] { cursor: default; opacity: .7; }

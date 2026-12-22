@@ -69,7 +69,7 @@ export default async function () {
     // Older Home Assistant without system data: read-only, with a hint.
     const old = await open('?sun=up&sysdata=0');
     await panel(old.page).locator('nav.rail button.gear').click(); await settled(old.page);
-    check('Settings: no system data → read-only with a hint', (await panel(old.page).locator('dash-modal .pinhint').textContent()).includes('YAML') && await panel(old.page).locator('dash-modal .sbtn:not(.updcheck)').count() === 0); // Check now (Updates) stays: it needs no stored settings
+    check('Settings: no system data → read-only with a hint', (await panel(old.page).locator('dash-modal .pinhint').textContent()).includes('YAML') && await panel(old.page).locator('dash-modal .sbtn:not(.updcheck):not(.copybtn)').count() === 0); // Check now and Copy (Updates) stay: they need no stored settings
     await old.page.close();
   
     // Phone: a Settings link at the end of Now.

@@ -8,6 +8,7 @@ import {
   mdiWashingMachineAlert, mdiTumbleDryerAlert, mdiDishwasherAlert, mdiFridgeAlert,
 } from '@mdi/js';
 import { config } from './config.ts';
+import { personKeys } from './settings.ts';
 import { house, PALETTE, roomOf } from './discover.ts';
 import { applianceVM, duration, type ApplianceVM, type Kind } from './appliances.ts';
 
@@ -81,15 +82,17 @@ export interface AdultVM { id: string; name: string; initial: string; color: str
 /**
  * Who can unlock the kid-safe tablet: the family's people linked to an HA user, except the
  * kid-safe users themselves (hass holds no user list, so the name is the link),
- * or exactly the `adults` setting.
+ * or exactly the `adults` setting. With no `adults` setting, someone picked for a kid PIN (`pinKids`) is not on it, login or not
+ * (kids.ts pinKids is the other half of that rule).
  */
 export function adults(h: Hass): AdultVM[] {
   const kid = new Set(config.kidSafeUsers.map((u) => u.toLowerCase()));
   const color = (id: string, i: number) => house(h).people.find((p) => p.entity === id)?.color ?? PALETTE[i % PALETTE.length];
   // The people shown on Now (settings or discovery), not every person.* (sync and service accounts have users too).
+  const kids = new Set(personKeys(config.pinKids));
   const ids = config.adults ?? house(h).people.flatMap((p) => {
     const a = p.entity ? h.states[p.entity]?.attributes : undefined;
-    return a?.user_id && !kid.has(String(p.name ?? a.friendly_name ?? '').toLowerCase()) ? [p.entity!] : [];
+    return a?.user_id && !kids.has(p.entity!) && !kid.has(String(p.name ?? a.friendly_name ?? '').toLowerCase()) ? [p.entity!] : [];
   });
   return ids.flatMap((id, i) => {
     const e = h.states[id];

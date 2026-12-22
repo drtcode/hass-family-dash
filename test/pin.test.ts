@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, pbkdf2Sync } from 'node:crypto';
 import { pbkdf2, sha256, utf8 } from '../src/pbkdf2.ts';
 import {
-  clearPin, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, parseRecord, setPin, succeeded, verifyPin,
+  anyPause, applyReset, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseAdmin, parseRecord, setKidPin,
+  setPin, setupWindow, STALE_MS, succeeded, verifyPin,
 } from '../src/pin.ts';
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString('hex');
@@ -94,4 +95,77 @@ test('PIN admin: parse, setup window from the tablet clock, stale ignored, close
   const after = applyReset(reset, rec)!;
   assert.deepEqual(after.pins, {}); assert.equal(after.lock.fails, 0); assert.equal(after.resetSeen, 'reset-111');
   assert.equal(applyReset(reset, parseRecord(JSON.parse(JSON.stringify(after)))), null); // one-shot, survives storage
+});
+
+test('a kid’s right PIN leaves the grown-ups’ count as it is', () => {
+  const now = 1_000_000;
+  let r = emptyRecord();
+  for (let i = 0; i < 4; i++) r = failed(r, now);
+  r = succeeded(r, 'name:kai'); // a kid signs in
+  assert.equal(r.lock.fails, 4);
+  r = failed(r, now);
+  assert.equal(lockedFor(r, now), 60_000);
+});
+
+test('each kid has a pad of their own: a pause stops that pad only', () => {
+  const now = 1_000_000;
+  let r = emptyRecord();
+  for (let i = 0; i < 5; i++) r = failed(r, now, 'name:kai');
+  assert.equal(lockedFor(r, now, 'name:kai'), 60_000);
+  assert.equal(lockedFor(r, now), 0, 'an adult is not stopped');
+  assert.equal(lockedFor(r, now, 'name:noor'), 0, 'nor another kid');
+  assert.ok(anyPause(r, now));
+  for (let i = 0; i < 5; i++) r = failed(r, now);
+  r = succeeded(r);
+  assert.equal(lockedFor(r, now), 0);
+  assert.equal(lockedFor(r, now, 'name:kai'), 60_000, 'an adult’s right PIN leaves the kid’s pause');
+  r = failed(r, now, 'name:noor');
+  r = succeeded(r, 'name:kai');
+  assert.deepEqual([lockOf(r, 'name:kai').fails, lockOf(r, 'name:noor').fails], [0, 1]);
+});
+
+test('setKidPin drops an adult PIN from before; clearKidPin drops the hash and that kid’s count; clearTries clears every count', () => {
+  const h = hashPin('1470', 50);
+  let r = setPin(emptyRecord(), 'person.kai', hashPin('2580', 50));
+  r = setKidPin(r, 'person.kai', h);
+  assert.equal(r.pins['person.kai'], undefined);
+  assert.equal(r.kidPins?.['person.kai'], h);
+  r = failed(failed(r, 1, 'person.kai'), 1);
+  r = failed(r, 1, 'name:noor');
+  const gone = clearKidPin(r, 'person.kai');
+  assert.equal(gone.kidPins?.['person.kai'], undefined);
+  assert.deepEqual([lockOf(gone, 'person.kai').fails, lockOf(gone, 'name:noor').fails, gone.lock.fails], [0, 1, 1]);
+  const clear = clearTries(r);
+  assert.deepEqual([lockOf(clear, 'person.kai').fails, lockOf(clear, 'name:noor').fails, clear.lock.fails], [0, 0, 0]);
+});
+
+test('parseRecord keeps good kid PINs and counts and drops bad ones; an old record has neither; a reset clears them', () => {
+  const h = hashPin('1470', 50);
+  const r = parseRecord({ v: 1, pins: {}, lock: { fails: 0, until: 0 }, kidPins: { 'name:kai': h, 'name:noor': 'junk' }, kidLocks: { 'name:kai': { fails: 2, until: 5 }, 'name:noor': { fails: 'x' } } });
+  assert.deepEqual(r.kidPins, { 'name:kai': h });
+  assert.deepEqual(r.kidLocks, { 'name:kai': { fails: 2, until: 5 } });
+  const old = parseRecord({ v: 1, pins: {}, lock: { fails: 0, until: 0 } });
+  assert.equal(old.kidPins, undefined);
+  assert.equal(old.kidLocks, undefined);
+  const reset = applyReset({ reset: { id: 'abcdef12', at: 0 } }, r)!;
+  assert.deepEqual([reset.kidPins, reset.kidLocks, reset.pins], [undefined, undefined, {}]);
+});
+
+test('parseAdmin: a good `person` is kept, none is for everyone, a bad one drops the whole setup', () => {
+  const setup = { nonce: 'abcdef1234', at: 1000, forMs: 600_000 };
+  assert.deepEqual(parseAdmin({ setup: { ...setup, person: 'name:kai' } }).setup, { ...setup, person: 'name:kai' });
+  assert.deepEqual(parseAdmin({ setup }).setup, setup);
+  for (const person of ['name:', '', 'light.lamp', 7, null]) assert.equal(parseAdmin({ setup: { ...setup, person } }).setup, undefined, String(person));
+});
+
+test('setupWindow: a one-person window stays one-person after an old record; a new window for all drops the person', () => {
+  const now = 10_000_000;
+  const one = setupWindow({ setup: { nonce: 'aaaaaa', at: now, forMs: 600_000, person: 'name:kai' } }, { until: 0 }, now);
+  assert.deepEqual(one, { nonce: 'aaaaaa', until: now + 600_000, person: 'name:kai' });
+  const old = setupWindow({ setup: { nonce: 'bbbbbb', at: now - STALE_MS - 1, forMs: 600_000 } }, one, now);
+  assert.deepEqual(old, { ...one, nonce: 'bbbbbb' });
+  const all = setupWindow({ setup: { nonce: 'cccccc', at: now, forMs: 600_000 } }, one, now);
+  assert.equal(all.person, undefined);
+  const closed = setupWindow({ setup: { nonce: 'dddddd', at: now, forMs: 0 } }, one, now);
+  assert.deepEqual(closed, { nonce: 'dddddd', until: 0 });
 });

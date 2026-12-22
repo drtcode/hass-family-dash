@@ -269,6 +269,7 @@ const responsive = css`
     .page-h { flex-wrap: wrap; }
     .calbar { flex-direction: column; align-items: stretch; }
     .cchip { min-height: 40px; padding: 0 12px; font-size: 14px; }
+    .rmore { min-height: 44px; } /* the --tap above is set on :host, which a container rule does not reach */
   }
   @container (max-width: 360px) {
     nav.rail button { font-size: 0; gap: 0; }
@@ -333,7 +334,7 @@ const responsive = css`
       .monthnav button { height: 44px; }
       .rgrid { grid-auto-rows: 180px; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .room { padding: 12px 14px; }
-      .room > .rhead { margin-bottom: 4px; }
+      .room > .rhead { margin-bottom: 0; } /* room for the 56 px "+N more" in the 180 px card */
       .night .nclock { font-size: min(20vw, 40vh); }
     }
   }

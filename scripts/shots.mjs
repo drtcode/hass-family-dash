@@ -3,10 +3,11 @@
 // because they show the house. Every PNG goes to shots/ (git-ignored). Each page asks the dev server for its set with the
 // `x-dash-fixtures` header (scripts/fixture-set.mjs), so it works whatever the server serves by default.
 // Every row picks lights and rooms by position, so any snapshot works. The shots run on N workers (default 4), each on its own page.
-// node scripts/shots.mjs [scale] [--house] [--workers N] -> shots/*.png
+// `--only text` keeps the shots with that text in their name, in any case.
+// node scripts/shots.mjs [scale] [--house] [--workers N] [--only text] -> shots/*.png
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
-import { parseShotArgs } from './shots-args.mjs';
+import { parseShotArgs, pickShots } from './shots-args.mjs';
 import { runPool } from './ui-pool.mjs';
 
 const require = createRequire(import.meta.url);
@@ -14,7 +15,7 @@ const { chromium } = require('playwright');
 let opts;
 try { opts = parseShotArgs(process.argv.slice(2)); }
 catch (e) { console.error(`shots: ${e.message}`); process.exit(2); }
-const { scale, house, workers } = opts;
+const { scale, house, workers, only } = opts;
 const set = house ? 'house' : 'sample';
 const base = 'http://127.0.0.1:5173/';
 const morning = '2026-12-11T07:42:00Z'; // the harness runs on GMT
@@ -184,6 +185,21 @@ const shots = [
   ['phone-media-show-replace-confirm-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'showDlConfirm'],
   ['tablet-media-marked-side-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&arrdel=1&view=media&user=kiosk&pins=1`, 'markedSide'],
   ['tablet-media-show-downloading-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'showDl'],
+  // v0.33: kid PINs, each kid's limit, Settings → PINs and the installer line, the taller "+N more"; tablet and phone, day and evening
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    const kid = `${q}&user=kiosk&kids=1&kid=1`;
+    return [
+      [`${vp}-v33-kid-now${grade}`, w, h, `${kid}&sample=1`],
+      [`${vp}-v33-kid-pad${grade}`, w, h, `${q}&user=kiosk&kids=1&pins=1&view=climate`, 'kidPad'],
+      [`${vp}-v33-kid-add${grade}`, w, h, `${kid}&arr=1&view=media`, 'mvAddPreview'],
+      [`${vp}-v33-kid-rooms${grade}`, w, h, `${kid}&chores=1&view=rooms`],
+      [`${vp}-v33-settings-pins${grade}`, w, h, `${q}&kids=1`, 'settingsPins'],
+      [`${vp}-v33-settings-folders${grade}`, w, h, `${q}&kids=1&arr=1`, 'setFolders'],
+      [`${vp}-v33-settings-installer${grade}`, w, h, `${q}&update=v0.0.1&arr=1&arrold=031&chores=1`, 'installer'],
+      [`${vp}-v33-rooms-more${grade}`, w, h, `${q}&view=rooms&busy=1`],
+    ];
+  })),
 ];
 
 // Open a detail sheet before the shot.
@@ -204,7 +220,9 @@ const sheets = {
     await page.evaluate(() => window.dash.sysSet('family-dash-pin-admin', { setup: { nonce: `shot-${Date.now()}`, at: Date.now(), forMs: 600000 } }));
     await page.waitForTimeout(300); await sheets.pin(p);
   },
-  settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .pinadmin').scrollIntoViewIfNeeded(); },
+  settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .pinwhere').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
+  kidPad: (p) => p.locator('.grown .gbtn').click(), // who's unlocking: grown-ups, then the PIN kids
+  installer: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .instline').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
   settings: async (p) => { const g = p.locator('nav.rail button.gear'); if (await g.isVisible()) await g.click(); else await p.locator('button.setlink').click(); },
   settingsKiosk: async (p, page) => {
     await p.locator('.grown .gbtn').first().click(); await page.waitForTimeout(300);
@@ -286,6 +304,9 @@ const sheets = {
   },
 };
 
+const picked = pickShots(shots, only);
+if (!picked.length) { console.error(`shots: no shot has “${only}” in its name`); process.exit(2); }
+
 // Does the dev server know the header? An older one ignores it and serves its default set.
 {
   let res;
@@ -334,9 +355,9 @@ async function shoot([name, w, h, qs, sheet]) {
 
 console.log(`shots: fixtures ${set}, ${workers} worker${workers === 1 ? '' : 's'}, scale ${scale}`);
 const started = Date.now();
-const done = await runPool(shots, workers, shoot);
+const done = await runPool(picked, workers, shoot);
 await browser.close();
 for (const d of done) console.log(d.line);
 const errors = done.flatMap((d) => d.errors);
 if (errors.length) { console.log('ERRORS:\n' + errors.join('\n')); process.exitCode = 1; }
-console.log(`shots: ${shots.length} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+console.log(`shots: ${picked.length} in ${((Date.now() - started) / 1000).toFixed(1)} s`);

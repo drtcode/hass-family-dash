@@ -1,5 +1,7 @@
 // The settings sheet: open, edit, save and reset the settings, the PIN, update, media and Sonarr/Radarr sections, as functions of the panel.
 import type { FamilyDashPanel } from '../panel';
+import { pinKids } from '../kids';
+import { adults } from '../model';
 import { html, nothing, type TemplateResult } from 'lit';
 import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
 import { config, type DashConfig } from '../config';
@@ -7,14 +9,17 @@ import { areaLookup, hiddenRows, house } from '../discover';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
-  ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode,
+  ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS, personKeys, type ArrCfg, type QualityTier, TAG_MODES, TAG_MODE_LABEL, type TagMode,
   type KidsCfg, type ArtCfg, type ArtSource, effective, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
-  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, arrCanWatch, arrCanDelete, arrCanUndo, isDeleteTag,
+  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
   type ArrApp,
 } from '../arr';
-import { pinAdminWrite } from './kidsafe';
+import { choresAvailable } from '../chores-api';
+import { installCmd, installLines, type InstallFacts } from '../install-line';
+import { copyText } from '../copy';
+import { settingsPins } from './settings-pins';
 import { loadArrMeta, whoAv } from './media-arr';
 import { applyUpdate, availableUpdate, icon, kidUser } from './shared';
 
@@ -27,6 +32,8 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   host.setMsg = '';
   host.artCustom = false;
   host.setFind = '';
+  host.instPick = '';
+  host.copied = null;
   host.openSheet({ kind: 'settings' }, e);
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
 }
@@ -41,15 +48,15 @@ export function draftSettings(host: FamilyDashPanel) {
     calendars: H.calendarsAll.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
     people: (config.people ?? H.people.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
     names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
-    kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS),
+    kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS), pinKids: personKeys(config.pinKids),
   };
 }
 
 /** Saves one section: read the latest, replace the section, write the whole key (set_* replaces it). */
-export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stored>) {
+export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stored>): Promise<boolean> {
   const h = host.hass!;
   const mode = host.settingsMode;
-  if (!host.setDraft || (mode !== 'house' && mode !== 'tablet')) return;
+  if (!host.setDraft || (mode !== 'house' && mode !== 'tablet')) return false;
   const patch: Stored = {};
   for (const k of keys) (patch as Record<string, unknown>)[k] = host.setDraft[k];
   const sys = mode === 'house';
@@ -70,8 +77,10 @@ export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stor
     if (sys) host.houseLayer = value; else host.tabletLayer = value;
     host.applyEffective();
     host.setMsg = sys ? 'Saved for every screen.' : 'Saved for this tablet login.';
+    return true;
   } catch {
     host.setMsg = 'Not saved: Home Assistant refused the change.';
+    return false;
   }
 }
 
@@ -91,20 +100,6 @@ export async function resetSettings(host: FamilyDashPanel) {
 
 // ---------- the ⚙ sheet ----------
 
-/** Admins only (house settings): PIN setup on the tablet, and a reset. The tablet carries these out. */
-export function settingsPins(host: FamilyDashPanel): TemplateResult {
-  const s = host.pinAdmin.setup;
-  const left = s && s.forMs > 0 ? Math.ceil((s.at + s.forMs - Date.now()) / 60_000) : 0;
-  return html`<h3 class="sh">PINs</h3>
-      <p class="muted small">The kid-safe tablet only takes new PINs while you allow it. ${left > 0 ? html`<b>Open now, about ${left} min left.</b>` : 'Closed.'}</p>
-      <div class="setrow pinadmin">
-        <button class="sbtn" @click=${() => pinAdminWrite(host, 'open')}>Allow PIN setup on the tablet for 10 min</button>
-        ${left > 0 ? html`<button class="sbtn" @click=${() => pinAdminWrite(host, 'close')}>Close PIN setup now</button>` : nothing}
-        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
-      </div>
-      ${host.setMsg && host.setMsgAt === 'pins' ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}`;
-}
-
 /** Admins only: which version runs, the newest signed one, and a check right now (the sensor polls every 6 hours). */
 export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
@@ -122,7 +117,48 @@ export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
         : host.updCheck === 'done' ? html`<p class="setmsg" role="status">You’re up to date · checked just now</p>`
         : host.updCheck === 'error' ? html`<p class="setmsg" role="status">Couldn’t check. Try again</p>` : nothing}
         ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking'} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
-      </div>`;
+      </div>
+      ${installBlock(host, !!up)}`;
+}
+
+/** What install-line.ts looks at. */
+function installFacts(host: FamilyDashPanel): InstallFacts {
+  const h = host.hass!;
+  const setup = arrSetup(h);
+  return {
+    repo: __DASH_REPO__, pubkey: __DASH_PUBKEY__, commit: __DASH_COMMIT__, version: __DASH_VERSION__, loader: (window as any).__FD_LOADER__,
+    arr: setup.sonarr === 'missing' && setup.radarr === 'missing' ? 'absent' : arrOld(h) ? 'old' : 'ok',
+    chores: !choresAvailable(h) ? 'absent' : !host.chores ? 'unknown' : host.chores.boot ? 'ok' : 'old',
+  };
+}
+
+/** A command and its Copy button. `at` names the box, so only the one that was tapped says "Copied.". */
+export function cmdBox(host: FamilyDashPanel, cmd: string, at: string): TemplateResult {
+  const copy = async (e: Event) => {
+    const btn = e.currentTarget as HTMLElement;
+    const box = btn.closest('.cmdwrap')!.querySelector<HTMLElement>('.cmdbox')!;
+    const ok = await copyText(cmd, box, btn);
+    if (!ok) getSelection()?.selectAllChildren(box);
+    host.copied = { at, cmd, msg: ok ? 'Copied.' : 'Press and hold the line to copy it.' };
+  };
+  const said = host.copied?.at === at && host.copied.cmd === cmd ? host.copied.msg : '';
+  return html`<div class="cmdwrap">
+      <pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>
+      <div class="copyrow"><button class="sbtn copybtn" @click=${copy}>Copy</button><span class="copymsg" role="status">${said}</span></div>
+    </div>`;
+}
+
+/** Admins, under the Updates row (I-021): the installer line for this release, the one that needs a run picked first. */
+function installBlock(host: FamilyDashPanel, updateReady: boolean): TemplateResult {
+  const lines = installLines(installFacts(host));
+  const line = lines.find((l) => l.id === host.instPick) ?? lines.find((l) => l.need) ?? lines[0];
+  return html`<div class="instline">
+      <h4 class="sub">Installer line</h4>
+      ${lines.length > 1 ? html`<div class="seg" role="tablist" aria-label="Installer line">${lines.map((l) => html`<button role="tab" data-line=${l.id} aria-selected=${l.id === line.id ? 'true' : 'false'}
+          @click=${() => { host.instPick = l.id; }}>${l.label}</button>`)}</div>` : nothing}
+      <p class="instwhy" role="status">${updateReady ? 'Install the update first. This line can change with it.' : line.need || 'Only run this when the release notes say so.'}</p>
+      ${cmdBox(host, line.cmd, 'updates')}
+    </div>`;
 }
 
 /** Admins: where Sonarr and Radarr live (input_text helpers), and a Test per app. Keys stay in secrets.yaml. */
@@ -132,8 +168,8 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
   const cmd = arrInstallCmd(host);
   if (setup.sonarr === 'missing' && setup.radarr === 'missing') {
     return html`<h3 class="sh">Movies &amp; TV</h3>
-        <p class="muted small">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
-        <pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>`;
+        <p class="muted small arrnone">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
+        ${cmdBox(host, cmd, 'arr-new')}`;
   }
   const row = (app: ArrApp) => {
     if (setup[app] === 'missing') return nothing;
@@ -152,20 +188,18 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
         ${h.states[ARR_INSECURE[app]]
         ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
               @change=${(e: Event) => setArrInsecure(host, app, (e.target as HTMLInputElement).checked)}><span>Accept self-signed certificate</span></label>`
-        : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}
+        : /^https:/i.test(saved) ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p>${cmdBox(host, cmd, `arr-${app}`)}` : nothing}
       </div>`;
   };
-  const old = (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a)));
   return html`<h3 class="sh">Movies &amp; TV</h3>
       ${row('sonarr')}${row('radarr')}
       <p class="muted small">API keys go in Home Assistant's secrets.yaml (see DEPLOY), never here.</p>
-      ${old ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p><pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>` : nothing}`;
+      ${arrOld(h) ? html`<p class="muted small arrnew">To get the latest TV &amp; Movies features, run the installer line again:</p>${cmdBox(host, cmd, 'arr-old')}` : nothing}`;
 }
 
 /** The one-time (and after-a-change) TV & Movies installer line, for this release. */
 export function arrInstallCmd(host: FamilyDashPanel): string {
-  const tag = __DASH_VERSION__.replace(/-dev$/, '');
-  return `curl -fsSL https://raw.githubusercontent.com/${__DASH_REPO__}/${tag}/install.sh | bash -s -- --arr ${__DASH_REPO__} ${__DASH_PUBKEY__} ${tag}`;
+  return installCmd(installFacts(host), '--arr');
 }
 
 /** Movies & TV for kids (house or this tablet), then HD / 4K and library folders (admins). */
@@ -190,6 +224,23 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
     if (v) folders[person] = v; else delete folders[person];
     upd({ arr: { ...arr, [app]: { ...arr[app], folders } } });
   };
+  const kidIds = new Set(pinKids(h).map((k) => k.id));
+  const grown = new Set(adults(h).map((a) => a.id));
+  const setLimit = (person: string, v: string) => {
+    const limits = { ...arr.limits };
+    if (v === '') delete limits[person]; else limits[person] = Number(v);
+    upd({ arr: { ...arr, limits } });
+  };
+  /** Folders' second column (I-043): a PIN kid picks their own limit; everyone else is told which rule covers them. */
+  const limitCell = (r: { key: string; name: string }) => {
+    if (kidIds.has(r.key)) {
+      const own = arr.limits?.[r.key];
+      return html`<select class="arrlimit" data-person=${r.key} aria-label=${`${r.name}: add or preview up to`} ?disabled=${ro} @change=${(e: Event) => setLimit(r.key, (e.target as HTMLSelectElement).value)}>
+          <option value="" ?selected=${own === undefined}>Same as the house (${LIMITS[kids.limit]})</option>
+          ${LIMITS.map((l, i) => html`<option value=${i} ?selected=${own === i}>${l}</option>`)}</select>`;
+    }
+    return html`<span class="limtext">${!r.key ? LIMITS[kids.limit] : grown.has(r.key) ? 'No limit' : 'House limit'}</span>`;
+  };
   const setTag = (app: ArrApp, id: number, v: string, mode?: TagMode) => {
     const tags = { ...arr[app].tags };
     const k = String(id);
@@ -209,6 +260,7 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
         <label class="fld chk"><input class="kidfind" type="checkbox" ?disabled=${ro} .checked=${kids.find} @change=${(e: Event) => upd({ kids: { ...kids, find: chk(e) } })}><span>Kids can find missing</span></label>
         <label class="fld chk"><input class="kidunrated" type="checkbox" ?disabled=${ro} .checked=${kids.unrated} @change=${(e: Event) => upd({ kids: { ...kids, unrated: chk(e) } })}><span>Kids can add or preview unrated</span></label>
       </div>
+      ${kidIds.size ? html`<p class="muted small kidnone">This applies when no kid is signed in.</p>` : nothing}
       <p class="muted small">Anything above the limit asks for a grown-up’s PIN. This is the dashboard’s rule; Home Assistant doesn’t enforce it.</p>
       ${save(['kids'])}
       ${admin && addApps.length ? html`<h4 class="sub">Quality</h4>
@@ -236,9 +288,10 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
         <h4 class="sub">Folders</h4>
         <p class="muted small">Where each person’s additions go. Someone without a folder uses Family’s. Default: who’s picked when Add opens.</p>
         <div class="tabwrap"><table class="foldtab">
-          <thead><tr><th scope="col">For</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder (TV)' : 'Radarr folder (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
+          <thead><tr><th scope="col">For</th><th scope="col">Add or preview up to</th>${addApps.map((app) => html`<th scope="col">${app === 'sonarr' ? 'Sonarr folder (TV)' : 'Radarr folder (movies)'}</th>`)}<th scope="col"><span class="vh">Default</span></th></tr></thead>
           <tbody>${host.whoList().map((r) => html`<tr>
             <th scope="row"><span class="who1">${whoAv(host, r)}${r.name}</span></th>
+            <td>${limitCell(r)}</td>
             ${addApps.map((app) => {
             const roots = host.arrRoots[app] ?? [];
             const c = arr[app];
@@ -253,6 +306,7 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
             : html`<button class="arrdefp" aria-pressed="false" aria-label=${`Make ${r.name} the default`} @click=${() => upd({ arr: { ...arr, person: r.key || undefined } })}>Make default</button>`}</td>
           </tr>`)}</tbody>
         </table></div>
+        ${host.whoList().some((r) => r.key && !kidIds.has(r.key) && !grown.has(r.key)) ? html`<p class="muted small limhint">To give a kid their own limit, give them a kid PIN first (Settings → PINs).</p>` : nothing}
         <h4 class="sub">Tags on Add</h4>
         <p class="muted small">Name a tag to use it when adding (say “autostart” → “Auto Download”). Optional: a chip that starts off. Pre-selected: starts on. Always: no chip, always sent. Tags without a name stay hidden.</p>
         ${addApps.map((app) => {

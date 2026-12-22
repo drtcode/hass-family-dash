@@ -12,6 +12,7 @@ import {
   mdiPowerSleep, mdiCalendarMonthOutline, mdiSofaOutline, mdiCogOutline,
 } from '@mdi/js';
 import { applyConfig, config, type DashConfig } from './config';
+import { kidsFor, pinKids } from './kids';
 import { house } from './discover';
 import { Fitter } from './fit';
 import { applianceVM } from './appliances';
@@ -23,7 +24,7 @@ import './show-preview';
 import { activeAt, previewBelongs } from './preview';
 import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
 import { isNewer, reloadTo, served } from './freshness';
-import { lockedFor, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, type SetupWindow } from './pin';
+import { anyPause, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, type SetupWindow } from './pin';
 import { adults, alerts, eventShown, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
 import { normalizeStyle } from './art-styles';
@@ -37,7 +38,7 @@ import { styles } from './styles';
 import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
 import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser } from './screens/shared';
-import { loadPins, onPinAdmin, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
+import { loadPins, onPinAdmin, padKids, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
 import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
@@ -51,6 +52,7 @@ import {
   type ChoresUi,
 } from './screens/chores';
 import { choresAvailable } from './chores-api';
+import type { InstallId } from './install-line';
 import type { ChoresSnapshot } from './chores-types';
 import { renderSecurity, sheetCamera } from './screens/security';
 
@@ -78,6 +80,8 @@ export class FamilyDashPanel extends LitElement {
   @state() events: CalEvent[] = [];
   /** Adult mode on the kid-safe tablet: '' after a grown-up's hold, else the adult's person id. */
   @state() adultBy: string | null = null;
+  /** A PIN kid signed in on the kid-safe tablet: their person key. The tablet stays kid-safe; this adds their limit and the chore tick. */
+  @state() kidBy: string | null = null;
   @state() pins: PinRecord | null = null;
   /** The PIN record couldn't be read (older HA, or offline): say so instead of hiding the PIN way in. */
   @state() pinsErr = false;
@@ -119,6 +123,9 @@ export class FamilyDashPanel extends LitElement {
   @state() setDraft: Stored | null = null;
   @state() setMsg = '';
   @state() setFind = '';
+  /** Settings → Updates: the installer line picked ('' = the first that is needed), and what the last Copy said, under which box. */
+  @state() instPick: InstallId | '' = '';
+  @state() copied: { at: string; cmd: string; msg: string } | null = null;
   /** The painting on screen in art mode (kept per screen, so a reload keeps it). */
   @state() private artPick: Pick | null = null;
   private artBusy = false;
@@ -254,7 +261,7 @@ export class FamilyDashPanel extends LitElement {
     // Long-press on a touch screen opens the browser menu over the dashboard: never, except in text fields.
     this.addEventListener('contextmenu', (e) => {
       const t = e.composedPath()[0] as HTMLElement | undefined;
-      if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) e.preventDefault();
+      if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t?.classList?.contains('cmdbox'))) e.preventDefault(); // the installer line is copied by hand when Copy can't
     }, { capture: true });
     this.addEventListener('click', (e) => { if (this.swallowClick) { this.swallowClick = false; e.stopPropagation(); e.preventDefault(); } }, { capture: true });
     const t = (window as any).__DASH_NOW__ as string | undefined; // frozen clock for screenshots
@@ -267,7 +274,7 @@ export class FamilyDashPanel extends LitElement {
     this.timers.push(window.setInterval(() => loadEvents(this), 15 * 60_000));
     this.timers.push(window.setInterval(() => this.idleTick(), 5_000));
     this.timers.push(window.setInterval(() => {
-      if ((this.sheet?.kind === 'pin' && this.pins && lockedFor(this.pins, Date.now())) || this.setupWin.until) this.requestUpdate();
+      if ((this.sheet?.kind === 'pin' && this.pins && anyPause(this.pins, Date.now())) || this.setupWin.until) this.requestUpdate();
       if (this.setupWin.until && Date.now() >= this.setupWin.until) this.setupWin = { ...this.setupWin, until: 0 };
     }, 1_000));
     this.timers.push(window.setTimeout(() => this.checkFresh(), 5_000));
@@ -452,6 +459,10 @@ export class FamilyDashPanel extends LitElement {
     applyConfig(effective(this.panel?.config as Partial<DashConfig> | undefined, this.houseLayer, this.tabletLayer) as Partial<DashConfig>);
     // A calendar shown or hidden in Settings changes which calendars Now reads: fetch again now, not at the next 15 minutes.
     if (this.started && this.calendarIds().join('|') !== before) loadEvents(this);
+    // Someone made a PIN kid while adult mode is on in their name, or a signed-in kid taken off: that ends now.
+    const h = this.hass;
+    if (h && ((this.adultBy && !adults(h).some((a) => a.id === this.adultBy)) || (this.kidBy && !pinKids(h).some((k) => k.id === this.kidBy)))) this.lock();
+    if (h) recheckPad(this); // an open PIN pad may have picked its person in a role they no longer have
     this.requestUpdate();
   }
 
@@ -580,7 +591,7 @@ export class FamilyDashPanel extends LitElement {
     const frozen = (window as any).__DASH_NOW__ as string | undefined;
     this.now = frozen ? new Date(frozen) : new Date();
     this.lastTouch = this.now.getTime(); // same clock as `now`
-    if (this.adultBy !== null && !this.adultActive) this.lock(); // idle ended it; the next touch doesn't bring it back
+    if (this.signedOut) this.lock(); // idle ended it; the next touch doesn't bring it back
     this.lastReal = Date.now();
     this.sleepNow = false;
     this.artBump = 0;
@@ -672,11 +683,31 @@ export class FamilyDashPanel extends LitElement {
     return kidUser(this.hass) && !this.adultActive;
   }
 
-  /** Adult mode lasts while someone keeps touching the screen (grownUpSeconds of idle ends it). */
-  private get adultActive(): boolean {
+  /** Adult mode and a kid's sign-in last while someone keeps touching the screen (grownUpSeconds of idle ends them). */
+  private get inTime(): boolean {
     const limit = (window as any).__DASH_ADULT_MS__ ?? config.grownUpSeconds * 1000; // dev harness can shorten it
-    return this.adultBy !== null && Date.now() - this.lastReal <= limit;
+    return Date.now() - this.lastReal <= limit;
   }
+
+  private get adultActive(): boolean { return this.adultBy !== null && this.inTime; }
+
+  /** A kid is signed in: in time, on a kid-safe login, and still a PIN kid (an admin who takes them off ends it at once). */
+  get kidActive(): boolean {
+    return this.kidBy !== null && this.inTime && kidUser(this.hass) && pinKids(this.hass!).some((k) => k.id === this.kidBy);
+  }
+
+  /** The kids' rating rules on this screen now: the house's, with the signed-in kid's own limit. */
+  get kidsNow() { return kidsFor(config.kids, config.arr, this.kidActive ? this.kidBy : null); }
+
+  /** After a right PIN. One person at a time. */
+  signIn(id: string, kid: boolean) {
+    this.lastReal = Date.now();
+    this.adultBy = kid ? null : id;
+    this.kidBy = kid ? id : null;
+  }
+
+  /** Somebody signed in whose time is over. */
+  private get signedOut(): boolean { return (this.adultBy !== null || this.kidBy !== null) && !this.adultActive && !this.kidActive; }
 
   async call(domain: string, service: string, entity: string, data: Record<string, unknown> = {}) {
     try {
@@ -730,7 +761,7 @@ export class FamilyDashPanel extends LitElement {
   private idleTick() {
     arrTick(this);
     const idle = Date.now() - this.lastReal;
-    if (this.adultBy !== null && (!this.adultActive || this.sleeping || this.artOn)) this.lock();
+    if (this.signedOut || ((this.adultBy !== null || this.kidBy !== null) && (this.sleeping || this.artOn))) this.lock();
     const sheetIdle = Date.now() - activeAt(this.lastReal, this.preview?.sinceReal ?? null, Date.now()); // a playing trailer counts as activity
     if (this.sheet && sheetIdle > SHEET_IDLE_MS) this.closeSheet();
     const quiet = (window as any).__DASH_IDLE_MS__ ?? RELOAD_IDLE_MS; // dev harness can shorten it
@@ -826,7 +857,7 @@ export class FamilyDashPanel extends LitElement {
     else this.call('light', 'turn_off', entity);
   }
 
-  lock = () => { this.adultBy = null; if (this.sheet?.kind === 'pin' || this.sheet?.kind === 'marked') this.closeSheet(); else if (writeSheet(this.sheet)) this.sheet = null; };
+  lock = () => { this.adultBy = null; this.kidBy = null; if (this.sheet?.kind === 'pin' || this.sheet?.kind === 'marked') this.closeSheet(); else if (writeSheet(this.sheet)) this.sheet = null; };
 
   savePins(r: PinRecord) { return savePins(this, r); }
 
@@ -845,6 +876,7 @@ export class FamilyDashPanel extends LitElement {
   /** Sleep now: the Night clock (or art by day, when it's on). Ends adult mode and closes sheets (and their camera streams). */
   private sleep = () => {
     this.adultBy = null;
+    this.kidBy = null;
     this.pad = null;
     if (this.sheet) this.closeSheet();
     this.sleepNow = true;
@@ -880,7 +912,7 @@ export class FamilyDashPanel extends LitElement {
           : html`<hold-button class="exit" label="Exit" spoken="Open the Home Assistant menu, hold 4 seconds" duration="4000"
           .icon=${mdiExitToApp} @confirm=${this.exit}></hold-button>`}
       </nav>
-      <main class="enter ${this.view} ${this.swipeIn} ${this.kidSafe || !kidUser(this.hass) ? '' : 'is-adult'}">
+      <main class="enter ${this.view} ${this.swipeIn} ${(this.kidSafe && !this.kidActive) || !kidUser(this.hass) ? '' : 'is-adult'}">
         ${renderAdultBar(this)}
         ${this.view === 'now' ? renderNow(this) : this.view === 'rooms' ? renderRooms(this) : this.view === 'climate' ? renderClimate(this)
           : this.view === 'calendar' ? renderCalendar(this) : this.view === 'media' ? renderMedia(this) : renderSecurity(this)}
@@ -961,7 +993,7 @@ export class FamilyDashPanel extends LitElement {
         if (!a) return nothing;
         label = a.name; body = sheetAppliance(this, a); break;
       }
-      case 'pin': label = this.pad?.step === 'manage' ? 'PINs' : 'Adult mode'; body = sheetPin(this); break;
+      case 'pin': label = this.pad?.step === 'manage' ? 'PINs' : this.pad && padKids(this, this.pad).length ? 'PIN' : 'Adult mode'; body = sheetPin(this); break;
       case 'device': label = s.name; body = sheetDevice(this, s.id, s.name); break;
       case 'room': {
         const r = house(this.hass).floors.flatMap((f) => f.rooms).find((x) => x.area === s.area);
