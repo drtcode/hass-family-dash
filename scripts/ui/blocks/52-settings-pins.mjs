@@ -4,7 +4,8 @@
 // Harness flags: ?kids=1|setup|login, &intl=1, ?noadults=1, ?addperson=1|yaml|away. Run alone: npm run test:ui -- --only 52
 import { check, settled, ready, panel, hold, typePad, until, browser, base, PIN } from '../helpers.mjs';
 export const title = '52. Settings → People: PIN states and buttons per person, Set PIN, kid PINs';
-export default async function () {
+export const parts = 2; // run side by side; each section says its part
+export default async function (part) {
   const T = { width: 1280, height: 800 }, PH = { width: 390, height: 844 };
   /** A context with its own house; `page(qs)` opens a screen in it, on the sample house. */
   const house = async () => {
@@ -65,7 +66,7 @@ export default async function () {
   const padText = (tab) => panel(tab).locator('dash-modal .pad').textContent();
   const close = async (tab) => { await tab.keyboard.press('Escape'); await settled(tab); };
 
-  for (const vp of [T, PH]) {
+  if (part(1)) for (const vp of [T, PH]) {
     const at = vp.width;
     const h = await house();
     const admin = await h.page('?sun=up&kids=1', vp);
@@ -141,7 +142,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(1)) {
     // Give a kid PIN saves the kid and opens setup for them; Remove ends it
     const h = await house();
     const admin = await h.page('?sun=up&kids=setup');
@@ -196,7 +197,7 @@ export default async function () {
     return { h, admin, tab, tap, who, shows, first, second };
   };
 
-  {
+  if (part(1)) {
     const { h, admin, tab, tap, who, shows, second } = await open();
     await tap(second);
     check('Pad open: a grown-up with no PIN waits for an admin', /An admin can allow PIN setup/.test(await padText(tab)), await padText(tab));
@@ -208,7 +209,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(1)) {
     const { h, admin, tab, tap, who, shows, first } = await open('&pins=1');
     await tap(first);
     check('Pad at "Enter your PIN": a grown-up with a PIN', /Enter your PIN/.test(await padText(tab)), await padText(tab));
@@ -220,7 +221,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(1)) {
     // The role can also change in Home Assistant (no settings change): the pad checks again before it saves
     const { h, admin, tab, tap, who, shows, second } = await open();
     await setPin(admin, second);
@@ -244,7 +245,7 @@ export default async function () {
   const adminSetup = (admin, label) => press(admin, panel(admin).locator('dash-modal .pinadmin button', { hasText: label }));
   const nobody = (s) => s.adult === null && s.kid === null && s.safe && !s.pins.length;
 
-  {
+  if (part(1)) {
     // Remove PIN closes a setup open for that person: they count as a grown-up again, and the tablet must not offer them that PIN
     const { h, admin, tab, tap, who, shows, second } = await open();
     const win = () => tab.evaluate(() => window.dash.el.setupWin);
@@ -258,7 +259,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(1)) {
     // A close that is refused removes nothing; a setup for everyone is left open
     const { h, admin } = await open();
     const setupNow = async () => (await stored(admin, 'family-dash-pin-admin'))?.setup;
@@ -282,7 +283,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(1)) {
     const { h, admin, tab, tap, who, shows, second } = await open('', '1');
     await adminSetup(admin, 'Allow PIN setup');
     await tap(second);
@@ -295,7 +296,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(1)) {
     const { h, admin, tab, tap, who, shows, second } = await open('', '1');
     await adminSetup(admin, 'Allow PIN setup');
     await tap(second);
@@ -308,7 +309,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(1)) {
     // The 10 minutes can also run out with no word from the admin: the pad checks before it saves
     const { h, admin, tab, tap, who, shows, second } = await open('', '1');
     await adminSetup(admin, 'Allow PIN setup');
@@ -322,7 +323,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     // The tablet keeps its own 10 minutes over a reload (the version number): a reload opens no setup again
     const { h, admin, tab, tap, who, second } = await open('', '1');
     const win = () => tab.evaluate(() => window.dash.el.setupWin);
@@ -354,7 +355,7 @@ export default async function () {
     await hold(admin, btn, 2400);
   };
 
-  {
+  if (part(2)) {
     const { h, admin, tab, tap, who, shows, second } = await open();
     const win = () => tab.evaluate(() => window.dash.el.setupWin);
     await mkKid(admin, second);
@@ -367,7 +368,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     // A close that is refused resets nothing; a setup for everyone is left open
     const { h, admin } = await open();
     const setupNow = async () => (await stored(admin, 'family-dash-pin-admin'))?.setup;
@@ -390,7 +391,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     // A save that fails opens no setup
     const h = await house();
     const admin = await h.page('?sun=up&kids=setup');
@@ -401,7 +402,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     const h = await house();
     const admin = await h.page('?sun=up&kids=setup&intl=1', PH);
     await openSettings(admin);
@@ -411,7 +412,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     const h = await house();
     const admin = await h.page('?sun=up&kids=login');
     await openSettings(admin);
@@ -420,7 +421,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     const h = await house();
     const admin = await h.page('?sun=up&noadults=1');
     await openSettings(admin);
@@ -430,7 +431,7 @@ export default async function () {
   }
 
   // Add a person to People (I-065): the admin's page and the tablet's share one house
-  for (const vp of [T, PH]) {
+  if (part(2)) for (const vp of [T, PH]) {
     const at = vp.width;
     const h = await house();
     const admin = await h.page('?sun=up&addperson=1', vp);
@@ -477,7 +478,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     const h = await house();
     const admin = await h.page('?sun=up&addperson=yaml');
     await openSettings(admin);
@@ -489,7 +490,7 @@ export default async function () {
     await h.ctx.close();
   }
 
-  {
+  if (part(2)) {
     const h = await house();
     const tab = await h.page('?sun=up&user=kiosk&addperson=1&adult=1', { width: 1097, height: 617 });
     await until(async () => (await tab.evaluate(() => window.dash.el.adultActive)) === true);
@@ -502,7 +503,7 @@ export default async function () {
   }
 
   // I-073: a changed order survives a PIN action and is not saved by it
-  {
+  if (part(2)) {
     const h = await house();
     const admin = await h.page('?sun=up&kids=setup');
     await openSettings(admin);
@@ -518,7 +519,7 @@ export default async function () {
   }
 
   // I-073: a grown-up the YAML names who isn't on the list still has Set PIN
-  for (const vp of [T, PH]) {
+  if (part(2)) for (const vp of [T, PH]) {
     const h = await house();
     const admin = await h.page('?sun=up&addperson=away', vp);
     await openSettings(admin);
@@ -535,7 +536,7 @@ export default async function () {
   }
 
   // I-073: with the connection down the PIN buttons are off (HA4)
-  {
+  if (part(2)) {
     const h = await house();
     const admin = await h.page('?sun=up&kids=1', PH);
     await openSettings(admin);
@@ -553,7 +554,7 @@ export default async function () {
   }
 
   // I-073: a long reason at 390 wraps above the buttons
-  {
+  if (part(2)) {
     const h = await house();
     const admin = await h.page('?sun=up&kids=setup&intl=1', PH);
     await openSettings(admin);

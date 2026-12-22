@@ -263,7 +263,7 @@ Built with Lit and TypeScript into one ES module, `dist/dash.js`.
 npm install
 npm run dev        # harness at http://127.0.0.1:5173/ with a mock Home Assistant
 npm test           # unit tests (time zones, discovery, signing, the updater, TV & Movies) and the docs checks
-npm run test:ui    # about 1200 interaction checks in Chromium, four blocks at a time (needs `npm run dev` running and a build; fixtures/ is optional)
+npm run test:ui    # about 1600 interaction checks in Chromium, four blocks at a time (needs `npm run dev` running and a build; fixtures/ is optional)
 npm run shots      # [scale] [--house] [--workers N] [--only text]: screenshots to shots/, four at a time, on the made-up house (needs `npm run dev`); --only keeps the shots with that text in their name
 npm run build      # dist/dash.js + dist/loader.js, then the size report
 npm run size       # size, gzip, what takes the space, change since the latest release
@@ -294,18 +294,22 @@ Without a snapshot the harness uses `house.example.json`.
 line: `test:ui: <n> pass, <m> fail, <k> blocks crashed` (exit code 1 when anything failed). A line before it says
 which fixtures it ran on, how many workers and how long it took. It runs on the sample
 house (`?house=sample`) with a frozen daytime clock, so it works on any snapshot and needs no `house.config.json`.
-It runs four blocks at a time, each in its own browser context, and prints in block order. A check waits for what it
-reads, not for a fixed time. A full run takes about 2 minutes. Needs `npm run dev` and a build (`npm run build`) first;
+It runs four blocks at a time, each in its own browser context, and prints in block order. A long block runs as
+several parts side by side (`export const parts`; each section starts `if (part(n))`), and the longest jobs start first, by the
+seconds in `scripts/ui/times.json`. A check waits for what it
+reads, not for a fixed time. A full run takes about 4 minutes. Needs `npm run dev` and a build (`npm run build`) first;
 no `fixtures/` needed.
 The checks live one per file in `scripts/ui/blocks/`, run in name order, and share `scripts/ui/helpers.mjs`: to change
 a check, read the helpers and its block file only (`scripts/ui/blocks/03-….mjs` runs with `-- --only 3`).
-Options: `-- --only 44` (one block by number) or `-- --only preview` (blocks whose title has the word),
+Options: `-- --only 44` (one block by number), `-- --only 41,52` (several, side by side), `-- --only 51/2` (one part) or
+`-- --only preview` (blocks whose title has the word), `-- --shard 1/3` (one of three even shares), `-- --save-times` (update `times.json`),
 `-- --list` (print the block titles, no browser), `-- --verbose` (print the PASS lines too),
 `-- --workers N` (blocks at a time; `--workers 1` runs them one by one), `-- --house` or `-- --sample` (which fixtures).
 
-Every pull request into `main` and every push to `main` runs the PR check (`.github/workflows/checks.yml`, job **test, build, test:ui**): `npm ci`,
-`npm test`, `npm run build`, then `npm run test:ui` on `fixtures.sample/`. Read its result on the pull request instead of
-running test:ui by hand.
+Every pull request into `main` runs the PR check (`.github/workflows/checks.yml`): `npm test`, `npm run build`, and `npm run test:ui`
+on `fixtures.sample/`, spread over three machines. The job **test, build, test:ui** gives the one result for all of them; the FAIL lines are
+in the jobs **test:ui 1** to **test:ui 3**. Read it on the pull request instead of running test:ui by hand. A push to `main` runs the same,
+unless it merges a pull request that passed with the very same files: then those results stand and the jobs are skipped.
 
 Before each release, follow the [release checklist](DEPLOY.md#release-checklist): it includes updating this README
 and DEPLOY.md for every user-visible change. `npm test` checks the version, the restart note in the CHANGELOG, the restart

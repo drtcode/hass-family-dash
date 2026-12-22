@@ -4,7 +4,8 @@
 // Harness flags: ?kids=1 and ?kids=login, &kid=1 (src/dev/harness.ts). Run alone: npm run test:ui -- --only 51
 import { check, blockLogs, settled, open, panel, advance, typePad, postersLoaded, until, PIN } from '../helpers.mjs';
 export const title = '51. Kid PINs: sign in, a kid’s own limit, what stays locked, how it ends';
-export default async function () {
+export const parts = 4; // run side by side; each section says its part
+export default async function (part) {
   const KID_PIN = '1470', NEW_PIN = '8642', OTHER_PIN = '9753';
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
   const sizes = [{ width: 1097, height: 617 }, { width: 390, height: 844 }];
@@ -39,7 +40,7 @@ export default async function () {
   const row = (page, name) => panel(page).locator('dash-modal .frow', { hasText: name });
   const words = async (loc) => (await loc.textContent()).trim();
 
-  for (const vp of sizes) {
+  if (part(1)) for (const vp of sizes) {
     const at = vp.width;
     const { page } = await kiosk('&sidebar=hidden', vp);
     const p = panel(page);
@@ -68,7 +69,7 @@ export default async function () {
     await page.close();
   }
 
-  for (const vp of sizes) {
+  if (part(1)) for (const vp of sizes) {
     const at = vp.width;
     const { page } = await kiosk('&arr=1&arrfast=1&adultms=600000', vp);
     const p = panel(page);
@@ -108,7 +109,7 @@ export default async function () {
     await page.close();
   }
 
-  {
+  if (part(1)) {
     // Nobody signed in: the button says "PIN", only the kid who may is offered, and the add goes through once
     const { page } = await kiosk('&arr=1&arrfast=1');
     const p = panel(page);
@@ -129,7 +130,7 @@ export default async function () {
     await page.close();
   }
 
-  {
+  if (part(1)) {
     // Preview of a PG-13 movie through the pad
     const { page } = await kiosk('&arr=1&arrfast=1');
     const p = panel(page);
@@ -142,7 +143,7 @@ export default async function () {
     await page.close();
   }
 
-  {
+  if (part(1)) {
     // Find missing switched off for the house: a kid's PIN does not open it
     const { page } = await kiosk('&arr=1');
     const p = panel(page);
@@ -159,7 +160,7 @@ export default async function () {
     await page.close();
   }
 
-  {
+  if (part(1)) {
     // How it ends: idle, Lock, Sleep, the night clock, a grown-up taking over, and the admin taking the kid off the list
     const idle = await kiosk('&adultms=2000');
     await signInFromNow(idle.page);
@@ -199,7 +200,7 @@ export default async function () {
     await page.close();
   }
 
-  {
+  if (part(2)) {
     // Five wrong tries on Kai pause Kai's pad only; adult mode → PINs says so and Reset tries clears it
     const { page } = await kiosk('&pins=1&view=climate');
     const p = panel(page);
@@ -224,7 +225,7 @@ export default async function () {
     await page.close();
   }
 
-  {
+  if (part(2)) {
     // A PIN kid who has a login signs in as a kid, never in adult mode
     const { page } = await open('?sun=up&user=kiosk&kids=login', sizes[0], { fixtures: 'sample' });
     const logs = blockLogs();
@@ -240,7 +241,7 @@ export default async function () {
   }
 
   // ---------- I-066: Add's "For" starts on the signed-in kid ----------
-  for (const vp of sizes) {
+  if (part(2)) for (const vp of sizes) {
     const at = vp.width;
     const { page } = await kiosk('&arr=1&arrfast=1&adultms=600000&sidebar=hidden', vp);
     const p = panel(page);
@@ -292,7 +293,7 @@ export default async function () {
   }
 
   // Idle ends the sign-in under an open popover: its untouched preselection is not remembered as a pick
-  for (const vp of sizes) {
+  if (part(2)) for (const vp of sizes) {
     const at = vp.width;
     const { page } = await kiosk('&arr=1&arrfast=1&adultms=600000&sidebar=hidden', vp);
     const p = panel(page);
@@ -328,7 +329,7 @@ export default async function () {
   };
   const closeSheet = async (page) => { await page.keyboard.press('Escape'); await settled(page); };
 
-  for (const vp of sizes) {
+  if (part(2)) for (const vp of sizes) {
     const at = vp.width;
     const { page } = await kiosk('&adultms=600000&sidebar=hidden', vp);
     const p = panel(page);
@@ -361,7 +362,7 @@ export default async function () {
     await page.close();
   }
 
-  for (const vp of sizes) {
+  if (part(3)) for (const vp of sizes) {
     const at = vp.width;
     const { page } = await kiosk('&adultms=600000&sidebar=hidden', vp);
     const p = panel(page);
@@ -389,7 +390,7 @@ export default async function () {
     await page.close();
   }
 
-  for (const vp of sizes) {
+  if (part(3)) for (const vp of sizes) {
     const at = vp.width;
     // A reset at "Enter your current PIN" while setup is open: an ordinary setup pad, the first four digits count
     const { page } = await kiosk('&adultms=600000', vp);
@@ -409,7 +410,7 @@ export default async function () {
     await page.close();
   }
 
-  for (const vp of sizes) {
+  if (part(3)) for (const vp of sizes) {
     const at = vp.width;
     const { page } = await kiosk('&adultms=600000', vp);
     const p = panel(page);
@@ -458,7 +459,7 @@ export default async function () {
     await page.close();
   }
 
-  for (const vp of sizes) {
+  if (part(4)) for (const vp of sizes) {
     const at = vp.width;
     // Five wrong current PINs pause Kai's pad only
     const { page } = await kiosk('&adultms=600000&pins=1', vp);
@@ -496,7 +497,7 @@ export default async function () {
   const reset = (page, id) => page.evaluate((i) => window.dash.sysSet('family-dash-pin-admin', { reset: { id: i, at: Date.now() } }), id);
   const said = async (page) => (await panel(page).locator('dash-modal .pinhint, dash-modal .msg').first().textContent()).trim();
 
-  for (const vp of sizes) {
+  if (part(4)) for (const vp of sizes) {
     const at = vp.width;
     // The read before the save fails, after another screen changed the PIN: nothing is written over it
     const { page } = await kiosk('&adultms=600000&sidebar=hidden', vp);
@@ -536,7 +537,7 @@ export default async function () {
   }
 
   // A long name on the phone: the bar shows the name alone, uncut, with both buttons on screen
-  for (const width of [390, 360]) {
+  if (part(4)) for (const width of [390, 360]) {
     const { page } = await open('?sun=up&user=kiosk&kids=login&kid=1', { width, height: 844 }, { fixtures: 'sample' });
     const p = panel(page);
     await until(async () => (await p.locator('.adultbar .abtn.own').count()) === 1);

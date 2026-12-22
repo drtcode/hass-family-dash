@@ -3,7 +3,8 @@
 // Run alone: npm run test:ui -- --only 53
 import { base, browser, check, settled, ready, panel, hold, lockDoor, advance, until } from '../helpers.mjs';
 export const title = '53. Hold to update installs and checks; only Hold to restart restarts Home Assistant';
-export default async function () {
+export const parts = 2; // run side by side; each section says its part
+export default async function (part) {
   const TITLE = 'Restart Home Assistant to finish the update';
   const UPDATE = '?sun=up&update=v9.9.9&update_ok=1&update_ha=1';
   const T = { width: 1280, height: 800 };
@@ -48,7 +49,7 @@ export default async function () {
   const order = (calls, want) => calls.join(', ') === want;
   const says = (page, words) => until(async () => (await stripText(page)).includes(words), 6000);
 
-  { // Hold to update, the check passes: reload, no restart, then the notice on Now and in Settings
+  if (part(1)) { // Hold to update, the check passes: reload, no restart, then the notice on Now and in Settings
     const h = await open1(UPDATE);
     const { page, calls } = h;
     await mark(page);
@@ -74,14 +75,14 @@ export default async function () {
     check('newer release while a restart waits: Settings shows both', await sheet(second).locator('.updrow:not(.restartrow) hold-button').count() === 1 && await sheet(second).locator('.restartrow hold-button').count() === 1);
   }
 
-  { // Settings: the muted line under Hold to update
+  if (part(1)) { // Settings: the muted line under Hold to update
     const { page } = await open1(UPDATE);
     await openSettings(page);
     check('Settings: under Hold to update, "Home Assistant doesn’t restart until you say so."', (await sheet(page).locator('.updnote').textContent()) === 'Home Assistant doesn’t restart until you say so.');
   }
 
   // The check says no
-  for (const [flag, words, want] of [
+  if (part(1)) for (const [flag, words, want] of [
     ['&checkcfg=fail', 'Update taken back: Home Assistant found a problem in its configuration. The old version is back.', 'updater v9.9.9, check_config, updater undo, check_config'],
     ['&checkcfg=fail2', 'Home Assistant’s configuration has a problem that isn’t from this update. The old version is back. Fix it, then update again.', 'updater v9.9.9, check_config, updater undo, check_config'],
   ]) {
@@ -98,7 +99,7 @@ export default async function () {
     check(`${flag}: shown once: gone after another reload`, !(await stripText(page)).includes(words));
   }
 
-  { // Undo fails
+  if (part(1)) { // Undo fails
     const { page, calls } = await open1(`${UPDATE}&checkcfg=fail&undo=fail`);
     await holdChip(page, 'Update v9.9.9 ready');
     const words = 'Home Assistant can’t restart: its configuration has a problem. See its logs.';
@@ -106,7 +107,7 @@ export default async function () {
     check('undo fails: nothing more, no restart', order(calls, 'updater v9.9.9, check_config, updater undo'), calls.join(', '));
   }
 
-  { // The connection drops during the check
+  if (part(1)) { // The connection drops during the check
     const { page, calls } = await open1(`${UPDATE}&checkcfg=lost`);
     await mark(page);
     await holdChip(page, 'Update v9.9.9 ready');
@@ -116,7 +117,7 @@ export default async function () {
     check('lost check: then the restart notice', await until(async () => await restartChip(page).count() === 1), await stripText(page));
   }
 
-  { // An install that needs no restart
+  if (part(1)) { // An install that needs no restart
     const { page, calls } = await open1('?sun=up&update=v9.9.9&update_ok=1');
     await mark(page);
     await holdChip(page, 'Update v9.9.9 ready');
@@ -125,7 +126,7 @@ export default async function () {
     check('no restart line: no Hold to restart', await restartChip(page).count() === 0);
   }
 
-  { // Hold to restart: the check passes
+  if (part(1)) { // Hold to restart: the check passes
     const { page, calls } = await open1('?sun=up&hafiles=restart');
     check('restart: the notice', await until(async () => await restartChip(page).count() === 1), await stripText(page));
     await mark(page);
@@ -136,7 +137,7 @@ export default async function () {
     check('restart: the notice is gone', await restartChip(page).count() === 0);
   }
 
-  { // Home Assistant says no to the restart
+  if (part(1)) { // Home Assistant says no to the restart
     const { page, calls } = await open1('?sun=up&hafiles=restart&restartha=refuse');
     await until(async () => await restartChip(page).count() === 1);
     await holdChip(page, TITLE);
@@ -145,7 +146,7 @@ export default async function () {
     check('refused: the notice stays', await restartChip(page).count() === 1);
   }
 
-  { // The connection drops as it restarts
+  if (part(2)) { // The connection drops as it restarts
     const { page, calls } = await open1('?sun=up&hafiles=restart&restartha=lost');
     await until(async () => await restartChip(page).count() === 1);
     await mark(page);
@@ -155,7 +156,7 @@ export default async function () {
     check('lost restart: no undo', order(calls, 'check_config, restart'), calls.join(', '));
   }
 
-  { // The connection drops and nothing restarts: Home Assistant's frontend answers as if the restart had worked
+  if (part(2)) { // The connection drops and nothing restarts: Home Assistant's frontend answers as if the restart had worked
     const { page } = await open1('?sun=up&hafiles=restart&restartha=drop');
     await until(async () => await restartChip(page).count() === 1);
     await mark(page);
@@ -166,7 +167,7 @@ export default async function () {
     check('dropped, not restarted: Hold to restart is still there', await until(async () => await restartChip(page).locator('hold-button').count() === 1), await stripText(page));
   }
 
-  { // The connection drops during the install: the updater goes on, so nothing says it didn't
+  if (part(2)) { // The connection drops during the install: the updater goes on, so nothing says it didn't
     const { page } = await open1('?sun=up&update=v9.9.9&update_ok=lost');
     await mark(page);
     await holdChip(page, 'Update v9.9.9 ready');
@@ -175,7 +176,7 @@ export default async function () {
     check('lost install: the page reloads when the connection is back', await reloaded(page));
   }
 
-  { // It doesn't come back
+  if (part(2)) { // It doesn't come back
     const { page } = await open1('?sun=up&hafiles=restart&restartha=never');
     await until(async () => await restartChip(page).count() === 1);
     await holdChip(page, TITLE);
@@ -184,7 +185,7 @@ export default async function () {
     check('not back in 5 minutes: says so', await says(page, 'Home Assistant isn’t back yet. Check it before you try again.'), await stripText(page));
   }
 
-  { // A browser closed before the check, then Hold to restart finds a problem
+  if (part(2)) { // A browser closed before the check, then Hold to restart finds a problem
     const { page, calls } = await open1('?sun=up&hafiles=restart&checkcfg=fail');
     await until(async () => await restartChip(page).count() === 1);
     await mark(page);
@@ -194,7 +195,7 @@ export default async function () {
     check('unchecked files: says the update was taken back', await says(page, 'Update taken back'), await stripText(page));
   }
 
-  { // A restart that changes nothing: no Hold to restart again, the installer line instead
+  if (part(2)) { // A restart that changes nothing: no Hold to restart again, the installer line instead
     const { page } = await open1('?sun=up&hafiles=restart&restartha=same');
     await until(async () => await restartChip(page).count() === 1);
     await mark(page);
@@ -205,7 +206,7 @@ export default async function () {
     check('same files after the restart: the installer line, saying they don’t match', await until(async () => (await sheet(page).locator('.instwhy').textContent()) === 'The dashboard and its files in Home Assistant don’t match. Run this one.') && await sheet(page).locator('.restartrow').count() === 0);
   }
 
-  { // A restart from elsewhere that loads the files
+  if (part(2)) { // A restart from elsewhere that loads the files
     const { page } = await open1('?sun=up&hafiles=restart');
     await until(async () => await restartChip(page).count() === 1);
     await page.evaluate(() => window.dash.haRestart());
@@ -213,7 +214,7 @@ export default async function () {
     check('restarted elsewhere: the notice goes', await until(async () => await restartChip(page).count() === 0), await stripText(page));
   }
 
-  { // Disconnected: the hold is off; the notice replaces the older-package text in Movies & TV
+  if (part(2)) { // Disconnected: the hold is off; the notice replaces the older-package text in Movies & TV
     const { page } = await open1('?sun=up&hafiles=restart&arr=1&arrold=032');
     await until(async () => await restartChip(page).count() === 1);
     await openSettings(page);
@@ -225,7 +226,7 @@ export default async function () {
     check('connected again: the hold is back', await until(async () => await s.locator('.restartrow hold-button button').isEnabled()));
   }
 
-  { // The strip's holds are 56 px high on the wall tablet, in Now and in Notices, and 44 px on a phone (D18)
+  if (part(2)) { // The strip's holds are 56 px high on the wall tablet, in Now and in Notices, and 44 px on a phone (D18)
     for (const [size, want] of [[{ width: 1097, height: 617 }, 56], [{ width: 390, height: 844 }, 44]]) {
       const { page } = await open1('?sun=up&hafiles=restart', size);
       /** Each hold's height; 0 when it sticks out of its chip. */
@@ -243,13 +244,13 @@ export default async function () {
     }
   }
 
-  { // Nothing for the kid-safe login
+  if (part(2)) { // Nothing for the kid-safe login
     const { page } = await open1('?sun=up&user=kiosk&adult=1&hafiles=restart&update=v0.0.1');
     await openSettings(page);
     check('kid-safe: no notice on Now or in Settings', await restartChip(page).count() === 0 && await sheet(page).locator('.restartrow, .instline').count() === 0);
   }
 
-  { // After an undo, a screen on the newer dash.js goes back to the old one
+  if (part(2)) { // After an undo, a screen on the newer dash.js goes back to the old one
     const logs = [];
     const h = await house();
     const page = await h.page('?sun=up&served=v0.2.0');
