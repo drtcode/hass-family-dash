@@ -834,6 +834,9 @@ export default async function () {
     await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Cancel' }).or(m.locator('.ch-imp').getByRole('button', { name: 'Close' })));
     await send('Chore;Category;Every\nSample semi;Cleaning;7');
     check('CSV: a semicolon file works', (await line()) === '1 chore: 1 new, 0 already there', await line());
+    await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Cancel' }));
+    await send(`Chore,Category,Every\n${Array.from({ length: 8 }, (_, i) => `Bad ${i},Cleaning,x`).join('\n')}`);
+    check('CSV: the preview lists five bad rows, then how many more', (await m.locator('.ch-imp li').count()) === 6 && (await m.locator('.ch-imp li').last().textContent()) === 'and 3 more');
     await page.close();
     const phone = await rooms('people', P);
     const q = panel(phone.page);

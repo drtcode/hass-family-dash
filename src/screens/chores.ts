@@ -1,5 +1,6 @@
 // House chores in Rooms (v0.31.0; v0.31.1 adds the poll, First due on, several places, inline rows, export and import): the chore line on a room card, the chore-only cards, the room sheet's Chores side, All chores,
-// Chore report, Manage chores, the edit form, the snooze prompt and the Done toast, as functions of the panel.
+// Chore report, Manage chores, the edit form, the snooze prompt and the Done toast, as functions of the panel. v0.36.0 adds who a chore is for
+// ("Who did it?", streak lines); its photos are screens/chores-photo.ts and its CSV is src/chores-csv.ts.
 // Why one file: they share one view of the chores (ctx: the snapshot, the places and the sorted rows) and one set of writes (doAct),
 // so a rule such as "view only on the kid-safe tablet" or "no action while the snapshot is stale" is written once.
 // The rules themselves are src/chores.ts (pure); the calls are src/chores-api.ts. Nothing here renders when choresOn() is false (HA5).
@@ -850,7 +851,7 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
           <button class="addbtn" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, {})}>${icon(mdiPlus)}Add chore</button></div></div>
       <p class="muted ch-note">CSV: one chore per row. Where is a room or floor by name; empty means the whole house. Who is a first name; empty means anyone.</p>
       ${imp ? html`<div class="ch-imp" role="status"><p>${imp.text}</p>
-        ${imp.plan?.bad.length ? html`<ul class="muted">${imp.plan.bad.slice(0, 5).map((m) => html`<li>${m}</li>`)}</ul>` : nothing}
+        ${imp.plan?.bad.length ? html`<ul class="muted">${imp.plan.bad.slice(0, 5).map((m) => html`<li>${m}</li>`)}${imp.plan.bad.length > 5 ? html`<li>and ${imp.plan.bad.length - 5} more</li>` : nothing}</ul>` : nothing}
         <div class="ch-foot">${imp.plan?.add.length ? html`<button class="ch-btn ch-go" ?disabled=${off(host)} @click=${() => runImport(host)}>Import ${plural(imp.plan.add.length, 'chore')}</button>` : nothing}
           <button class="ch-btn" ?disabled=${imp.busy} @click=${() => impUi(host, null)}>${imp.plan ? 'Cancel' : 'Close'}</button></div></div>` : nothing}
       <div class="ch-scroll"><table class="ch-table wide"><thead><tr><th scope="col">Chore</th><th scope="col">Room</th><th scope="col">Category</th>${hasPeople(c.snap) ? html`<th scope="col">Who</th>` : nothing}<th scope="col">Every (days)</th><th scope="col">Show early (days)</th><th scope="col">Next due</th><th scope="col"><span class="ch-vh">Edit, Save, Cancel</span></th></tr></thead>
