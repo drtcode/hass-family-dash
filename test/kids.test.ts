@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
-import { kidMayAdd, kidMayPreview, kidsFor, NO_KEY, offDashboard, padFits, pinKids, pinRole, pinRows, pinWhy } from '../src/kids.ts';
+import { chorePeople, kidMayAdd, kidMayPreview, kidsFor, meKey, NO_KEY, offDashboard, padFits, pinKids, pinRole, pinRows, pinWhy } from '../src/kids.ts';
 import { adults } from '../src/model.ts';
 import { hashPin, parseRecord, verifyPin } from '../src/pin.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
@@ -134,5 +134,30 @@ test('someone hidden is no PIN kid, has no row in Settings and no role, and is n
   assert.deepEqual(offDashboard(h), ['Kai']);
   applyConfig({ kidSafeUsers: ['Kiosk'], people: [{ entity: 'person.alex' }], hide: ['person.kai'] });
   assert.deepEqual(offDashboard(h), []);
+  applyConfig(undefined);
+});
+
+test('chorePeople: the people on Now with a key, then grown-ups not on Now; not the kid-safe login, nobody hidden, no name without a key', () => {
+  const h = hass();
+  h.states['person.sam'] = person('sam', 'Sam Example', 'u4');
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: [...PEOPLE, { name: '\u041a\u0430\u0439' }], adults: ['person.alex', 'person.sam'] });
+  assert.deepEqual(chorePeople(h).map((p) => [p.key, p.name, p.full, p.initial]), [
+    ['person.alex', 'Alex', 'Alex Example', 'A'], ['person.kai', 'Kai', 'Kai', 'K'], ['name:noor-example', 'Noor', 'Noor Example', 'N'], ['person.sam', 'Sam', 'Sam Example', 'S']]);
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE, hide: ['person.kai'] });
+  assert.deepEqual(chorePeople(h).map((p) => p.key), ['person.alex', 'name:noor-example']);
+  applyConfig(undefined);
+});
+
+test('meKey: on the kid-safe login the grown-up, else the signed-in kid, else nobody; elsewhere the linked person, when listed', () => {
+  const h = { ...hass(), user: { id: 'u1', name: 'Alex', is_admin: false } } as Hass;
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE });
+  assert.equal(meKey(h, { kidSafe: true, adult: 'person.alex', kid: null }), 'person.alex', 'a grown-up’s PIN');
+  assert.equal(meKey(h, { kidSafe: true, adult: null, kid: 'name:noor-example' }), 'name:noor-example', 'a signed-in kid');
+  assert.equal(meKey(h, { kidSafe: true, adult: null, kid: null }), null, 'the sign-in time ended: never the login’s own person');
+  assert.equal(meKey(h, { kidSafe: false, adult: null, kid: null }), 'person.alex', 'a linked login');
+  assert.equal(meKey({ ...h, user: { id: 'nobody', name: 'x', is_admin: true } }, { kidSafe: false, adult: null, kid: null }), null, 'an unlinked login');
+  assert.equal(meKey({ ...h, user: undefined }, { kidSafe: false, adult: null, kid: null }), null);
+  applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE, hide: ['person.alex'] });
+  assert.equal(meKey(h, { kidSafe: false, adult: null, kid: null }), null, 'linked but hidden');
   applyConfig(undefined);
 });

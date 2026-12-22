@@ -22,7 +22,9 @@
 //                     &preview=slow|error|offline|real  the Preview button on a movie: a local stub that never answers (slow), reports an error, a browser
 //                     that is offline, or the real youtube-nocookie.com (default: the stub, src/dev/preview-stub.html)
 //   ?chores=1         House chores: a made-up integration with about 20 chores (empty: none; many: 80; offline: the socket drops after the first
-//                     snapshot; 0 or no flag: the integration is missing); more at the top of src/dev/chores-mock.ts
+//                     snapshot; 0 or no flag: the integration is missing; people: chores with an assigned person; v35: the integration
+//                     from before people); more at the top of src/dev/chores-mock.ts
+//   ?me=1|2           the signed-in user is the first or second person with a login (without it, linked to nobody)
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?update_ok=1       Hold to update succeeds (else the signature check fails); &update_ha=1: and Home Assistant's files then wait for a restart
 //                     ?update_ok=lost: the connection drops during the install
@@ -506,6 +508,8 @@ async function boot() {
     saveHa({ loaded: OLD_MARKER, disk: __DASH_HA_FILES__, installed: word }); // the new dash.js expects other files than Home Assistant has loaded
     return ok(`Installed ${word} (sha256 0123456789ab). Not running yet: open Home as an admin and hold Hold to restart.\nrestart\n`);
   };
+  const meNth = Number(q.get('me'));
+  const mine = meNth === 1 || meNth === 2 ? states[logins[meNth - 1] ?? ''] : undefined;
   const hass: Hass = {
     states,
     ...reg,
@@ -514,6 +518,7 @@ async function boot() {
     user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false }
       // a user whose name isn't on the list, linked to the kid-safe person (whose name is)
       : q.get('user') === 'tablet' ? { id: String(states[personNamed(KID_NAME) ?? '']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
+      : mine ? { id: String(mine.attributes.user_id), name: String(mine.attributes.friendly_name ?? 'Admin'), is_admin: true }
       : { id: 'd', name: 'Admin', is_admin: true },
     connected: true,
     config: { time_zone: TZ, unit_system: { temperature: '°C' }, state: 'RUNNING', ...(q.get('chores') ? { components: chores ? chores.components : ['light'] } : {}) },
@@ -695,6 +700,8 @@ async function boot() {
     localStorage.setItem(SYS_DATA, JSON.stringify({ ...data, 'family-dash-settings': { ...saved, hide: [logins[1], cfg.frontDoor.lock] } }));
     localStorage.setItem(HIDEFAM_SEEDED, '1');
   }
+  // ?chores=people: assign to the first two grown-ups with logins, and to Kai when ?kids lists them
+  chores?.assign([logins[0], logins[1], kids ? 'name:kai' : undefined]);
   const kidPinned = kids === '1' ? 'name:kai' : kids === 'login' ? second?.id : undefined;
   if ((q.get('pins') === '1' || kidPinned || hidefam) && !(PIN_KEY in userData())) {
     const grown = { ...(q.get('pins') === '1' && first ? { [first.id]: hashPin(TEST_PIN) } : {}), ...(hidefam && logins[1] ? { [logins[1]]: hashPin(TEST_PIN) } : {}) };
