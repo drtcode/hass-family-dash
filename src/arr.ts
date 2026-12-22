@@ -203,6 +203,8 @@ export interface Movie {
 export interface QueueItem {
   id: number; seriesId?: number; episodeId?: number; movieId?: number; title?: string; status?: string; trackedDownloadState?: string;
   size?: number; sizeleft?: number; timeleft?: string;
+  /** `ok`, `warning` or `error`: with `importPending`, how a version without `importBlocked` says it can't add the download. */
+  trackedDownloadStatus?: string;
   /** The download client's id for the download: a season pack is one queue record per episode, all with this one id. */
   downloadId?: string;
   series?: { title?: string }; episode?: { seasonNumber?: number; episodeNumber?: number; title?: string }; movie?: { title?: string };
@@ -225,7 +227,11 @@ export const records = <T>(x: unknown): T[] => (Array.isArray(x) ? x : Array.isA
 
 export interface ShowVM {
   kind: ArrTab; id: number; title: string; sub: string; poster: string; mono: string;
-  missing: number; downloading: boolean; soon: boolean;
+  missing: number; soon: boolean;
+  /** What its downloads are doing, as one state (bestState); '' when nothing of it is in the queue. */
+  queue: QueueState | '';
+  /** An unwatched show's aired episodes without a file, when the unwatched-missing call answered in full (v0.38); else 0. Movies: 0. */
+  gapCount: number;
   /** Not watched by Sonarr or Radarr, and not everything is here (v0.28): the chip says "Not watching", not "All here". */
   unwatched: boolean;
   /** Sonarr's series flag or Radarr's movie flag (a reply without one counts as watched). The Watching filter reads this, never `unwatched`. */
@@ -321,16 +327,17 @@ export function unwatchedGap(s: Series): boolean {
   });
 }
 
-/** What the unwatched-missing call says (v0.34): the shows with an aired episode without its file. `all`: the page held every record. */
-export interface OffGaps { ids: Set<number>; all: boolean }
+/** What the unwatched-missing call says (v0.34): per show, how many aired episodes have no file. `all`: the page held every record. */
+export interface OffGaps { counts: Map<number, number>; all: boolean }
 
 /** Season 0 (specials) never counts, as in unwatchedGap: the call lists them too. null: not a paged or plain list. */
 export function offGaps(answer: unknown): OffGaps | null {
   const list = listOf<Missing>(answer);
   if (!list) return null;
   const total = (answer as { totalRecords?: unknown }).totalRecords;
-  const ids = new Set(list.filter((m) => (m?.seasonNumber ?? 0) >= 1 && Number.isInteger(m.seriesId)).map((m) => m.seriesId));
-  return { ids, all: typeof total === 'number' && list.length >= total };
+  const counts = new Map<number, number>();
+  for (const m of list) if ((m?.seasonNumber ?? 0) >= 1 && Number.isInteger(m.seriesId)) counts.set(m.seriesId, (counts.get(m.seriesId) ?? 0) + 1);
+  return { counts, all: typeof total === 'number' && list.length >= total };
 }
 
 /** The package has the unwatched-missing call (it came from v0.34). */
@@ -345,17 +352,18 @@ export function arrCanMissOff(h: Hass): boolean {
 export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem[], tz: string, off?: OffGaps): ShowVM[] {
   const miss = new Map<number, number>();
   for (const m of missing) miss.set(m.seriesId, (miss.get(m.seriesId) ?? 0) + 1);
-  const dl = new Set(queue.map((q) => q.seriesId).filter(Boolean));
+  const dl = queueStates(queue, 'seriesId');
   return series.map((s) => {
     const seasons = s.statistics?.seasonCount ?? 0;
     const ended = s.status === 'ended';
     const sub = [seasons ? `Season ${seasons}` : '', ended ? 'ended' : s.nextAiring ? shortDay(s.nextAiring, tz) : s.network ?? ''].filter(Boolean).join(' · ');
     const unwatched = s.monitored === false && s.status !== 'upcoming';
     const counted = unwatched && unwatchedGap(s); // from the counts: it also says which titles aren't "Not out yet"
-    const gap = unwatched && (off?.ids.has(s.id) ? true : off?.all ? false : counted);
+    const gap = unwatched && (off?.counts.has(s.id) ? true : off?.all ? false : counted);
+    const gapCount = s.monitored === false && off?.all ? off.counts.get(s.id) ?? 0 : 0; // a count that may be short is never shown
     return {
       kind: 'tv' as const, id: s.id, title: s.title, sub, poster: posterOf(s.images), mono: mono(s.title), ...vmText(s.title, s.sortTitle),
-      missing: miss.get(s.id) ?? 0, downloading: dl.has(s.id), soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended && !counted && !gap), unwatched: notWatchedGap(s), monitored: s.monitored !== false, gap,
+      missing: miss.get(s.id) ?? 0, queue: dl.get(s.id) ?? '', gapCount, soon: s.status === 'upcoming' || (s.statistics?.episodeCount === 0 && !ended && !counted && !gap), unwatched: notWatchedGap(s), monitored: s.monitored !== false, gap,
     };
   });
 }
@@ -363,12 +371,12 @@ export function seriesVMs(series: Series[], missing: Missing[], queue: QueueItem
 export const movieMissing = (m: Movie) => !!m.monitored && !m.hasFile && !!m.isAvailable;
 
 export function movieVMs(movies: Movie[], queue: QueueItem[]): ShowVM[] {
-  const dl = new Set(queue.map((q) => q.movieId).filter(Boolean));
+  const dl = queueStates(queue, 'movieId');
   return movies.map((m) => {
     const soon = !m.hasFile && !m.isAvailable;
     const rt = m.runtime ? `${Math.floor(m.runtime / 60) ? `${Math.floor(m.runtime / 60)} h ` : ''}${String(m.runtime % 60).padStart(2, '0')}` : '';
     const sub = [m.year ? String(m.year) : '', soon ? (m.status === 'inCinemas' ? 'in cinemas' : 'not out yet') : rt].filter(Boolean).join(' · ');
-    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, downloading: dl.has(m.id), soon, unwatched: m.monitored === false && !m.hasFile, monitored: m.monitored !== false, gap: m.monitored === false && !m.hasFile && !!m.isAvailable };
+    return { kind: 'mv' as const, id: m.id, title: m.title, sub, poster: posterOf(m.images), mono: mono(m.title), ...vmText(m.title, m.sortTitle), missing: movieMissing(m) ? 1 : 0, queue: dl.get(m.id) ?? '', gapCount: 0, soon, unwatched: m.monitored === false && !m.hasFile, monitored: m.monitored !== false, gap: m.monitored === false && !m.hasFile && !!m.isAvailable };
   });
 }
 
@@ -376,14 +384,14 @@ export type SortMode = 'todo' | 'az';
 const byKey = (a: ShowVM, b: ShowVM) => Number(bucket(b.key) === '#') - Number(bucket(a.key) === '#')
   || a.key.localeCompare(b.key, 'en', { sensitivity: 'base', numeric: true }) || a.title.localeCompare(b.title);
 /**
- * To do first: downloading, then the most missing, then the rest by title. A–Z: by sortKey, '#' first.
+ * To do first: in the queue, then the most missing, then the rest by title. A–Z: by sortKey, '#' first.
  * "Missing only" keeps those with something missing: what the app counts, or for an unwatched title its `gap`. `watching` (v0.29) is the Watching switch: true keeps the titles
  * the app watches (`monitored`), false keeps the others; undefined keeps all. It reads `monitored` only, never the
  * chip's `unwatched` flag, which also needs a missing file. The filters run before the sort.
  */
 export function sortShows(list: ShowVM[], missingOnly = false, mode: SortMode = 'todo', watching?: boolean): ShowVM[] {
   return list.filter((s) => (!missingOnly || s.missing > 0 || s.gap) && (watching === undefined || s.monitored === watching))
-    .sort(mode === 'az' ? byKey : (a, b) => Number(b.downloading) - Number(a.downloading) || b.missing - a.missing || a.title.localeCompare(b.title));
+    .sort(mode === 'az' ? byKey : (a, b) => Number(!!b.queue) - Number(!!a.queue) || b.missing - a.missing || a.title.localeCompare(b.title));
 }
 
 /**
@@ -406,11 +414,13 @@ export function hiddenMatches(all: ShowVM[], term: string, view: { watching: boo
   return null;
 }
 
-export type ChipKind = 'dl' | 'search' | 'miss' | 'soon' | 'off' | 'ok';
+/** `dl`: a download that is moving (amber). `held`: one in the queue that isn't (the plain chip). */
+export type ChipKind = 'dl' | 'held' | 'search' | 'miss' | 'soon' | 'off' | 'ok';
 export function chipOf(s: ShowVM, searching: boolean): { kind: ChipKind; label: string } {
-  if (s.downloading) return { kind: 'dl', label: 'Downloading' };
+  if (s.queue) return { kind: queueActive(s.queue) ? 'dl' : 'held', label: queueWord(s.queue) };
   if (s.missing && searching) return { kind: 'search', label: 'Searching…' };
   if (s.missing) return { kind: 'miss', label: s.kind === 'mv' ? 'Missing' : `${s.missing} missing` };
+  if (s.gapCount) return { kind: 'off', label: `${s.gapCount} missing` }; // the quiet look: Sonarr isn't looking for these
   if (s.soon) return { kind: 'soon', label: 'Not out yet' };
   if (s.unwatched) return { kind: 'off', label: 'Not watching' };
   return { kind: 'ok', label: 'All here' };
@@ -418,11 +428,11 @@ export function chipOf(s: ShowVM, searching: boolean): { kind: ChipKind; label: 
 
 // ---------- the queue ----------
 
-/** What one download is doing. Only `downloading` and `adding` move (see queueActive). */
-export type QueueState = 'adding' | 'paused' | 'stuck' | 'failed' | 'offline' | 'waiting' | 'downloading';
+/** What one download is doing. Only `downloading` and `adding` move (see queueActive). `blocked`: done, but the app can't add it. */
+export type QueueState = 'adding' | 'paused' | 'stuck' | 'failed' | 'offline' | 'waiting' | 'downloading' | 'blocked';
 export interface QueueVM {
   key: string; title: string; what: string; pct: number; left: string; state: QueueState;
-  /** The row's app, the app's queue id (for Replace), whether the download is done and being imported, and the client's id for it. */
+  /** The row's app, the app's queue id (for Replace), whether the download is done and being imported (or can't be), and the client's id for it. */
   kind: ArrTab; id: number; importing: boolean; downloadId: string;
   /** The show's or movie's id (0 when the app didn't say). */
   item: number;
@@ -440,19 +450,37 @@ export function timeLeft(s: string | undefined): string {
 const QUEUE_STATUS: Record<string, QueueState> = {
   paused: 'paused', stopped: 'paused', warning: 'stuck', failed: 'failed', downloadclientunavailable: 'offline', queued: 'waiting', delay: 'waiting',
 };
-/** A download that is done and being imported is `adding`, whatever its status says. */
+/** A download that is done and being imported is `adding`, whatever its status says; `blocked` when the app says it can't import it. */
 export function queueState(q: QueueItem): QueueState {
+  const tracked = (q.trackedDownloadState ?? '').toLowerCase();
+  if (tracked === 'importblocked' || (tracked === 'importpending' && /^(warning|error)$/i.test(q.trackedDownloadStatus ?? ''))) return 'blocked';
   if (/import/i.test(q.trackedDownloadState ?? '') || !!(q.size && q.sizeleft === 0)) return 'adding';
   return QUEUE_STATUS[(q.status ?? '').toLowerCase()] ?? 'downloading';
 }
 export const queueActive = (state: QueueState) => state === 'downloading' || state === 'adding';
-const QUEUE_WORDS = { adding: 'Adding…', paused: 'Paused', stuck: 'Stuck', failed: 'Failed', offline: 'Offline', waiting: 'Waiting' };
+const QUEUE_WORDS = { adding: 'Adding…', paused: 'Paused', stuck: 'Stuck', failed: 'Failed', offline: 'Offline', waiting: 'Waiting', blocked: 'Can’t add' };
+/** The word for a state outside the row, where `downloading` has no time left to show. */
+export const queueWord = (state: QueueState): string => (state === 'downloading' ? 'Downloading' : QUEUE_WORDS[state]);
+
+/** For a title or an episode with several downloads: the first of these wins, so it says "Paused" only when nothing is moving or about to. */
+const BEST: QueueState[] = ['downloading', 'adding', 'waiting', 'paused', 'stuck', 'failed', 'offline', 'blocked'];
+export const bestState = (states: QueueState[]): QueueState | '' => BEST.find((s) => states.includes(s)) ?? '';
+
+/** The one state per show, movie or episode id (`by`) of the queue's records. A record without that id is left out. */
+export function queueStates(queue: QueueItem[], by: 'seriesId' | 'movieId' | 'episodeId'): Map<number, QueueState> {
+  const all = new Map<number, QueueState[]>();
+  for (const q of queue) {
+    const id = q[by];
+    if (id) (all.get(id) ?? all.set(id, []).get(id)!).push(queueState(q));
+  }
+  return new Map([...all].map(([id, states]) => [id, bestState(states) as QueueState]));
+}
 
 /** The Downloading card's count: "3 active · 1 paused · 1 waiting". A count of 0 is left out. */
 export function queueSummary(list: QueueVM[]): string {
   const parts: Array<[number, string]> = [
     [list.filter((x) => queueActive(x.state)).length, 'active'],
-    ...(['paused', 'waiting', 'stuck', 'failed', 'offline'] as const).map((s): [number, string] => [list.filter((x) => x.state === s).length, s]),
+    ...(['paused', 'waiting', 'stuck', 'failed', 'offline', 'blocked'] as const).map((s): [number, string] => [list.filter((x) => x.state === s).length, s === 'blocked' ? 'can’t add' : s]),
   ];
   return parts.filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ');
 }
@@ -461,7 +489,7 @@ export function queueVMs(tv: QueueItem[], mv: QueueItem[]): QueueVM[] {
   const one = (q: QueueItem, kind: ArrTab): QueueVM => {
     const pct = q.size ? Math.max(0, Math.min(100, Math.round((1 - (q.sizeleft ?? q.size) / q.size) * 100))) : 0;
     const state = queueState(q);
-    const importing = state === 'adding';
+    const importing = state === 'adding' || state === 'blocked';
     const e = q.episode;
     return {
       key: `${kind}${q.id}`,

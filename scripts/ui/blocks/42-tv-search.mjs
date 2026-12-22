@@ -177,7 +177,7 @@ export default async function () {
       await p.locator('button.missonly').click(); await settled(page);
       check('Missing only, Watching on: the watched titles with something missing, as before', await names() === 'Harbor Lights|North Ridge|Planet Patrol', await names());
       await p.locator('button.watching').click(); await settled(page);
-      check('Missing only, Watching off: the unwatched show with a gap, chip "Not watching"', await names() === 'Tiny Inventors' && /Not watching/.test(await p.locator('button.poster').textContent()), await names());
+      check('Missing only, Watching off: the unwatched show with a gap, its chip the count (v0.38)', await names() === 'Tiny Inventors' && await until(async () => (await p.locator('button.poster .pchip').textContent()).trim() === '6 missing'), await names());
       await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
       await p.locator('button.missonly').click(); await p.locator('button.watching').click(); await settled(page);
       check('Missing only, Watching off (Movies): the unwatched movie without its file, not the one that has it', await names() === 'Sea of Lanterns', await names());
@@ -199,12 +199,16 @@ export default async function () {
       check('Missing (aired): a show with nothing aired reads "Not watching", not "Not out yet"', await until(async () => (await p.locator('button.poster', { hasText: 'Star Gazers' }).locator('.pchip').textContent()).trim() === 'Not watching'));
       await p.locator('button.missonly').click(); await settled(page);
       check('Missing (aired): Missing only lists Tiny Inventors, not the show whose missing episodes haven’t aired', await until(async () => await names(page) === 'Tiny Inventors'), await names(page));
+      const count = async (pg) => (await panel(pg).locator('button.poster', { hasText: 'Tiny Inventors' }).locator('.pchip').textContent()).trim();
+      check('Missing (aired): the unwatched show’s chip says how many aired episodes it lacks (v0.38)', await until(async () => await count(page) === '6 missing'), await count(page));
       await page.evaluate(async () => { window.__ARR__.failOff = true; await window.dash.el.loadArr(true); }); await settled(page);
       check('Missing (aired): a failed call keeps the last answer and is no Sonarr outage', await names(page) === 'Tiny Inventors' && await asked(page) === 2 && await p.locator('.arrdown, .arrretry').count() === 0, `${await names(page)} ${await asked(page)}`);
+      check('Missing (aired): a failed call keeps the count too', await count(page) === '6 missing', await count(page));
       await page.close();
       const old = await off('&arrold=032');
       await panel(old).locator('button.watching').click(); await panel(old).locator('button.missonly').click(); await settled(old);
       check('Missing (aired): an older package guesses from the counts, and asks nothing', await until(async () => await names(old) === 'Star Gazers|Tiny Inventors') && await asked(old) === 0, await names(old));
+      check('Missing (aired): without the call there is no count, the chip stays "Not watching"', await count(old) === 'Not watching', await count(old));
       await old.close();
     }
     { // v0.32 (I-046): the order is remembered per tab, a letter tap included

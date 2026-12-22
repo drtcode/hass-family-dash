@@ -41,7 +41,7 @@ export default async function () {
         const f = await p.locator('dash-modal button.findshow').boundingBox();
         check(`Show sheet (${form}): fits the screen; only the seasons scroll; the main button shows`, await until(async () => d.y + d.height <= vp.height + 0.5 && !d.bodyScrolls && f.y + f.height <= d.y + d.height + 0.5), JSON.stringify(d));
       }
-      const tap = await page.evaluate(() => parseFloat(getComputedStyle(window.dash.el).getPropertyValue('--tap')));
+      const tap = await page.evaluate(() => parseFloat(getComputedStyle(window.dash.el.shadowRoot.querySelector('.shell')).getPropertyValue('--tap')));
       let hs;
       check(`Show sheet (${form}): taps at least --tap`, await until(async () => { hs = await p.locator('dash-modal button.watch, dash-modal button.findshow, dash-modal .showhead button.x').evaluateAll((bs) => bs.map((b) => b.getBoundingClientRect().height)); return hs.length >= 4 && hs.every((h) => h >= tap - 0.5); }), hs.join(','));
       await page.keyboard.press('Escape'); await settled(page);
@@ -56,6 +56,18 @@ export default async function () {
         await show(page, 'Harbor Lights');
         check('Show sheet: a person’s folder → "In <name>’s folder"', new RegExp(`In ${k.name}’s folder`).test(await p.locator('dash-modal .whochip').textContent()));
       }
+      await page.close();
+    }
+    { // &arrqueue=library (v0.38): an episode in the queue says what its download does, amber only while it moves
+      const page = await lib('?sun=up&arr=1&arrqueue=library');
+      const p = panel(page);
+      const lines = () => p.locator('dash-modal .mep small').evaluateAll((els) => els.map((e) => `${e.textContent.trim()}${e.classList.contains('busy') ? ' (busy)' : ''}`));
+      await show(page, 'Harbor Lights');
+      let l = [];
+      check('Show sheet (queue): Harbor Lights’ two episodes say Paused and Stuck, not in amber', await until(async () => { l = await lines(); return l.join('|') === 'Paused|Stuck'; }), l.join('|'));
+      await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
+      await show(page, 'Planet Patrol');
+      check('Show sheet (queue): a download that can’t be added says so on its episode; the others are still missing', await until(async () => { l = await lines(); return l.length === 3 && l[0] === 'Can’t add' && l.slice(1).every((x) => /^Missing · aired /.test(x)); }), l.join('|'));
       await page.close();
     }
     { // the admin unwatches Season 2: the season flag AND its episodes; the missing ones go

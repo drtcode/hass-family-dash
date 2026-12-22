@@ -87,6 +87,13 @@ export default async function () {
     check('Replace (importing): a row that says "Adding…" has no button, the others keep theirs', await rowsOf(q, 'Moon Street Bakery') === 1 && /Adding…/.test(await rows(q).filter({ hasText: 'Moon Street Bakery' }).textContent()) && await btn(q, 'tv9').count() === 0 && await btn(q, 'mv7').count() === 1);
     await q.close();
   }
+  { // 4b. a download that can't be added (v0.38) is done, so no Replace
+    const page = await lib('?sun=up&arr=1&arrqueue=library');
+    const blocked = ['Planet Patrol', 'Sea of Lanterns'].map((t) => rows(page).filter({ hasText: t }));
+    const says = await Promise.all(blocked.map((r) => r.textContent()));
+    check('Replace (can’t add): the row has no button, the others keep theirs', says.every((s) => /Can’t add/.test(s)) && (await Promise.all(blocked.map((r) => r.locator('button.qrepl').count()))).every((n) => n === 0) && await btn(page, 'mv7').count() === 1, says.join('|'));
+    await page.close();
+  }
   { // 5. each row follows its own app's health
     const page = await lib('?sun=up&arr=1');
     await down(page, 'radarr'); await settled(page);
