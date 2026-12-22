@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { parseSet, parseWorkers, pickBlocks, report, runPool, until } from '../scripts/ui-pool.mjs';
+import { longestFirst, parseSet, parseShard, parseWorkers, partOf, pickBlocks, pickJobs, pickShard, report, runPool, until } from '../scripts/ui-pool.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const json = (p: string) => JSON.parse(read(p));
@@ -112,9 +112,18 @@ test('blocks: each title starts with its file number, unpadded, and a dot; no nu
   for (const [i, b] of blockInfo.entries()) {
     assert.ok(b.title, `${b.file} has an \`export const title = '...';\` line`);
     assert.ok(b.title!.startsWith(`${numbers[i]}. `), `${b.file}: the title starts "${numbers[i]}. ", not "${b.title!.slice(0, 6)}"`);
-    assert.match(b.text, /^export default async function \(\) \{$/m, `${b.file} has a default function`);
+    assert.match(b.text, /^export default async function \((part)?\) \{$/m, `${b.file} has a default function`);
   }
   assert.equal(new Set(numbers).size, numbers.length, 'no number repeats');
+});
+
+test('blocks: a block with parts gives every part a section, and no other block asks for one', () => {
+  for (const b of blockInfo) {
+    const parts = Number(b.text.match(/^export const parts = (\d+);/m)?.[1] ?? 0);
+    const used = [...new Set([...b.text.matchAll(/\bpart\((\d+)\)/g)].map((m) => Number(m[1])))].sort((x, y) => x - y);
+    assert.deepEqual(used, Array.from({ length: parts }, (_, i) => i + 1), b.file);
+    assert.equal(b.text.includes('function (part)'), parts > 0, `${b.file} takes part when it has parts`);
+  }
 });
 
 test('blocks: --only picks by the number in the title, not the padded file name', () => {
@@ -150,6 +159,52 @@ test('pickBlocks: sorts by file name, matches the title number exactly, and leav
 });
 
 // ---------- scripts/ui-pool.mjs ----------
+
+const SUITE = [{ file: '03-a.mjs', title: '3. Light' }, { file: '41-b.mjs', title: '41. Add', parts: 3 }, { file: '41b-c.mjs', title: '41b. Popover' }, { file: '52-d.mjs', title: '52. Pins', parts: 2 }];
+const keys = (jobs: Array<{ key: string }>) => jobs.map((j) => j.key);
+
+test('pickJobs: a block with parts is one job per part, in block order', () => {
+  assert.deepEqual(keys(pickJobs(SUITE, null)), ['3', '41/1', '41/2', '41/3', '41b', '52/1', '52/2']);
+  assert.deepEqual(pickJobs(SUITE, '52').map((j: { part: number; parts: number }) => [j.part, j.parts]), [[1, 2], [2, 2]]);
+});
+
+test('pickJobs: --only takes a list, a word or one part, and a word that matches nothing is an error', () => {
+  assert.deepEqual(keys(pickJobs(SUITE, '52,3')), ['3', '52/1', '52/2'], 'block order, whatever order they are asked in');
+  assert.deepEqual(keys(pickJobs(SUITE, '41/2, popover')), ['41/2', '41b']);
+  assert.deepEqual(keys(pickJobs(SUITE, '41,41/1')), ['41/1', '41/2', '41/3'], 'no job twice');
+  for (const bad of ['99', '3,99', '41/4', '3/1', '', ',']) assert.throws(() => pickJobs(SUITE, bad), /--only/, bad);
+});
+
+test('partOf: true for its own part only, always true without parts, and a part the block lacks is an error', () => {
+  const two = partOf({ part: 2, parts: 3 });
+  assert.deepEqual([1, 2, 3].map(two), [false, true, false]);
+  assert.equal(partOf({})(1), true);
+  for (const n of [0, 4, 1.5]) assert.throws(() => two(n), /of 3/);
+});
+
+test('--shard: parses n/of, and the shards share out every job once, evenly', () => {
+  assert.equal(parseShard([]), null);
+  assert.deepEqual(parseShard(['--shard', '2/3']), { n: 2, of: 3 });
+  for (const bad of [['--shard'], ['--shard', '0/3'], ['--shard', '4/3'], ['--shard', '2'], ['--shard', 'x/3']]) assert.throws(() => parseShard(bad), /--shard needs/, bad.join(' '));
+  const jobs = pickJobs(SUITE, null), times = { 3: 50, '41/1': 20, '41/2': 20, '41/3': 10, '41b': 30, '52/1': 10, '52/2': 10 };
+  const shards = [1, 2, 3].map((n) => pickShard(jobs, { n, of: 3 }, times));
+  assert.deepEqual(shards.flat().map((j) => j.key).sort(), keys(jobs).sort());
+  assert.deepEqual(shards.map((s) => s.reduce((sum: number, j: { key: string }) => sum + times[j.key as keyof typeof times], 0)), [50, 50, 50]);
+  assert.equal(pickShard(jobs, null, times), jobs, 'no --shard keeps every job');
+  // The real suite, with the committed times: nothing is lost or run twice.
+  const real = pickJobs(blockInfo.map((b) => ({ file: b.file, title: b.title!, parts: Number(b.text.match(/^export const parts = (\d+);/m)?.[1]) || undefined })), null);
+  assert.deepEqual([1, 2, 3].flatMap((n) => keys(pickShard(real, { n, of: 3 }, json('scripts/ui/times.json')))).sort(), keys(real).sort());
+});
+
+test('longestFirst: the longest job starts first, a new one counts as long, and the output stays in block order', async () => {
+  const jobs = pickJobs(SUITE, '3,41b,52');
+  const order = longestFirst(jobs, { 3: 1, '41b': 90, '52/1': 5 });
+  assert.deepEqual(order.map((i: number) => jobs[i].key), ['41b', '52/2', '52/1', '3']);
+  const started: string[] = [];
+  const slots = await runPool(jobs, 1, async (j: { key: string }) => { started.push(j.key); return { results: [['PASS', j.key, '']], crashed: false }; }, order);
+  assert.deepEqual(started, ['41b', '52/2', '52/1', '3']);
+  assert.deepEqual(slots.map((x: { results: string[][] }) => x.results[0][1]), ['3', '41b', '52/1', '52/2']);
+});
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const block = (title: string) => ({ title });

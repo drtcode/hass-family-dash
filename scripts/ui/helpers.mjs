@@ -5,7 +5,7 @@
 // Waits: a check waits for what it reads (until(), settled(), a locator). A bare waitForTimeout is only for a real duration or for
 // proving that nothing happens, and carries a `// wait: <why>` comment (test/ui-suite.test.ts fails on one without it).
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { until } from '../ui-pool.mjs';
+import { partOf, until } from '../ui-pool.mjs';
 
 export { until };
 export const base = 'http://127.0.0.1:5173/';
@@ -67,11 +67,15 @@ export function useBrowser(b) {
     return ctx;
   };
 }
-/** Runs one numbered section in its own store. A throw becomes a FAIL line and the run goes on; its pages and contexts are closed either way. */
-export async function runBlock({ title, fn }) {
+/**
+ * Runs one job, a block or one part of it, in its own store. A throw becomes a FAIL line and the run goes on; its pages and contexts are
+ * closed either way. The block's function gets `part`: see partOf in ui-pool.mjs.
+ */
+export async function runBlock(job) {
+  const title = job.part ? `${job.title} (part ${job.part})` : job.title;
   const s = { opened: new Set(), results: [], crashed: false, logs: [] };
   await store.run(s, async () => {
-    try { await fn(); }
+    try { await job.fn(partOf(job)); }
     catch (e) {
       s.crashed = true;
       s.results.push(['FAIL', `${title} crashed: ${String(e?.message ?? e).split('\n')[0]}`, '']);

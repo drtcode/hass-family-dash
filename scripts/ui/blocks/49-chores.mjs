@@ -7,7 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { check, settled, open, panel, advance, hold, grownUp, until } from '../helpers.mjs';
 export const title = '49. House chores in Rooms: lines, sheet, snooze, form, report, kid-safe, offline, missing';
-export default async function () {
+export const parts = 2; // run side by side; each section says its part
+export default async function (part) {
   const T = { width: 1097, height: 617 }, P = { width: 390, height: 844 };
   // The checks name the sample house's rooms (Lounge, Kitchen), so every page reads fixtures.sample/ even in a house run.
   const rooms = (flag, vp = T, more = '') => open(`?sun=up&view=rooms&chores=${flag}${more}`, vp, { fixtures: 'sample' });
@@ -23,7 +24,7 @@ export default async function () {
   const sent = (p, type) => p.evaluate((_el, t) => window.__ws.filter((m) => m.type === t), type);
   const ROBIN = 'person.robin_example', SAM = 'person.sam_example';
 
-  {
+  if (part(1)) {
     // The second bar, the chore line, Done with Undo
     const { page } = await rooms(1);
     const p = panel(page);
@@ -50,7 +51,7 @@ export default async function () {
     check('Toast: it goes by itself after 8 seconds', await gone(p.locator('.ch-toast')));
     await page.close();
   }
-  {
+  if (part(1)) {
     // Room sheet: switch, rows, snooze prompt, category fallback after an edit, the form
     const { page } = await rooms(1);
     const p = panel(page);
@@ -115,7 +116,7 @@ export default async function () {
     check('Sheet: when the chosen category is gone from the room the bar falls back to All', (await bar.getByRole('button', { name: 'Cleaning' }).count()) === 0 && (await bar.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')) === 'true');
     await page.close();
   }
-  {
+  if (part(1)) {
     // All chores, Manage chores
     const { page } = await rooms(1);
     const p = panel(page);
@@ -155,7 +156,7 @@ export default async function () {
     check('Manage: closing the form returns to Manage chores', /Categories/.test(await p.locator('dash-modal').textContent()));
     await page.close();
   }
-  {
+  if (part(1)) {
     // Chore report
     const { page } = await rooms(1, { width: 1097, height: 900 });
     const p = panel(page);
@@ -178,7 +179,7 @@ export default async function () {
     check('Report: the period changes the numbers', (await p.locator('.ch-tile .ch-tv').first().textContent()) !== doneNow);
     await page.close();
   }
-  {
+  if (part(1)) {
     // Now: the chip, never red, opens All chores
     const { page } = await open('?sun=up&chores=1', T, { fixtures: 'sample' });
     const p = panel(page);
@@ -189,7 +190,7 @@ export default async function () {
     check('Now: a tap opens Rooms on All chores', (await p.getByRole('tab', { name: /All chores/ }).getAttribute('aria-selected')) === 'true' && (await p.locator('section[aria-label="Overdue"]').count()) === 1);
     await page.close();
   }
-  {
+  if (part(1)) {
     // Kid-safe: view only; a grown-up's PIN unlocks it, and the adult's name is sent as `by`
     const { page } = await rooms(1, T, '&user=kiosk');
     const p = panel(page);
@@ -211,7 +212,7 @@ export default async function () {
     check('Kid-safe: the report names the grown-up who ticked it', !who || (await p.locator('.ch-lists section[aria-label="Who did it"]').textContent()).includes(who), who);
     await page.close();
   }
-  {
+  if (part(1)) {
     // I-059: a signed-in PIN kid ticks chores done, with Undo, and nothing else
     const { page } = await rooms(1, T, '&user=kiosk&kids=1&kid=1');
     const p = panel(page);
@@ -238,7 +239,7 @@ export default async function () {
     check('Kid signed in: the ticks are off while the list is stale', await p.locator('dash-modal .ch-tick').evaluateAll((els) => els.length > 0 && els.every((e) => e.disabled)));
     await page.close();
   }
-  {
+  if (part(1)) {
     // The toast outlives Lock: its Undo goes with the permission for what it takes back
     const { page } = await rooms(1, T, '&user=kiosk&kids=1');
     const p = panel(page);
@@ -253,7 +254,7 @@ export default async function () {
     check('A kid signs in: still no Undo for a grown-up’s Skip', (await p.locator('.adultbar').count()) === 1 && (await p.locator('.ch-toast .ch-un').count()) === 0);
     await page.close();
   }
-  {
+  if (part(1)) {
     // Nobody signed in, with PIN kids: the words say how to tick
     const { page } = await rooms(1, T, '&user=kiosk&kids=1');
     const p = panel(page);
@@ -261,7 +262,7 @@ export default async function () {
     check('Kid-safe with PIN kids: no tick, and "Enter your PIN to tick chores done."', (await p.locator('.ch-tick').count()) === 0 && /View only\. Enter your PIN to tick chores done\./.test(await p.locator('.ch-stale').first().textContent()));
     await page.close();
   }
-  {
+  if (part(1)) {
     // The socket drops: rows stay, actions are off, the stale line says so
     const { page } = await rooms('offline');
     const p = panel(page);
@@ -275,7 +276,7 @@ export default async function () {
     check('Offline: no raw state or code shows', !/unavailable|unknown|house_chores|undo_expired/.test(await m.textContent()));
     await page.close();
   }
-  {
+  if (part(1)) {
     // The integration missing, or no chores: nothing about chores shows
     for (const flag of ['0', null]) {
       const { page } = await open(`?sun=up&view=rooms${flag === null ? '' : '&chores=0'}`, T, { fixtures: 'sample' });
@@ -294,7 +295,7 @@ export default async function () {
     check('Empty: All chores says there are none yet', /No chores yet/.test(await p.locator('section.card').first().textContent()));
     await page.close();
   }
-  {
+  if (part(1)) {
     // Phone: 44 px taps, the icon buttons under the text, nothing sideways; reduced motion rests
     const { page } = await rooms(1, P);
     const p = panel(page);
@@ -319,7 +320,7 @@ export default async function () {
     check('Reduced motion: a chore row does not fade', await panel(rm.page).locator('.ch-row').first().evaluate((el) => getComputedStyle(el).transitionDuration.split(',').every((d) => parseFloat(d) === 0)));
     await rm.page.close();
   }
-  {
+  if (part(1)) {
     // v0.31.1: a quiet list is not a stale one. The integration only pushes when something changes, so the dash asks every 30 s.
     const { page } = await rooms(1);
     const p = panel(page);
@@ -348,7 +349,7 @@ export default async function () {
       && await om.locator('.ch-add, .ch-ibtn, .ch-tick').evaluateAll((els) => els.length >= 4 && els.every((e) => e.disabled)));
     await off.page.close();
   }
-  {
+  if (part(2)) {
     // v0.31.1: Add chore: First due on, and one chore for each ticked place
     const { page } = await rooms(1);
     const p = panel(page);
@@ -384,7 +385,7 @@ export default async function () {
     check('Add: three independent chores now exist, each overdue since the day picked', (await made.count()) === 3 && (await made.locator('input[type=date]').evaluateAll((els) => els.map((e) => e.value))).every((t) => t === '2026-12-08'));
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.31.1: Manage chores: every cell is a field; a changed row has Save and Cancel; the error shows under the row
     const { page } = await rooms(1);
     const p = panel(page);
@@ -423,7 +424,7 @@ export default async function () {
     check('Manage: Save moves the due day and the row shows it', (await nd.inputValue()) === '2026-12-01' && (await m.locator('button[aria-label^="Save "]').count()) === 0, await toastText(p));
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.31.1: Export and import (client side; the file is untrusted)
     const { page } = await rooms(1);
     const p = panel(page);
@@ -460,7 +461,7 @@ export default async function () {
     check('Import: running it again finds everything already there', await (async () => { await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Close' })); await send(JSON.stringify(file)); return /^6 chores: 0 new, 4 already there/.test(await m.locator('.ch-imp p').first().textContent()); })());
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: an assigned person: names on the card and the rows, Who in the form and in Manage chores
     const { page } = await rooms('people', T, '&kids=1');
     const p = panel(page);
@@ -512,7 +513,7 @@ export default async function () {
     check('People: Anyone clears it', (await sent(p, 'house_chores/chore/save'))[2].person === null);
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: "Who did it?" for someone else's chore; the report names the person
     const { page } = await rooms('people', T, '&kids=1');
     const p = panel(page);
@@ -549,7 +550,7 @@ export default async function () {
     check('People: Overdue now names the person after the room', /Robin/.test(await p.locator('section[aria-label="Overdue now"] .ch-li', { hasText: 'Toilet' }).textContent()));
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: ?me=1, my own chore does not ask; a hidden person's chore keeps them
     const { page } = await rooms('people', T, '&me=1');
     const p = panel(page);
@@ -577,7 +578,7 @@ export default async function () {
     check('People: saving something else keeps the person', (await sent(p, 'house_chores/chore/save'))[0].person === SAM);
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: a signed-in PIN kid ticks their own chores and the ones for anyone
     const { page } = await rooms('people', T, '&user=kiosk&kids=1&kid=1');
     const p = panel(page);
@@ -612,7 +613,7 @@ export default async function () {
     check('Kid-safe: Lock closes the question and sends nothing', (await p.locator('dash-modal').count()) === 0 && (await sent(p, 'house_chores/act')).length === 1);
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0 dash on the integration from before it: nothing about people, and Done still works
     const { page } = await rooms('v35', T, '&kids=1');
     const p = panel(page);
@@ -632,7 +633,7 @@ export default async function () {
     check('Old integration: the save sends no person', !('person' in (await sent(p, 'house_chores/chore/save'))[0]));
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: streaks on All chores and the report, never on Now
     const { page } = await rooms('people', { width: 1097, height: 900 }, '&me=1&kids=1');
     const p = panel(page);
@@ -670,7 +671,7 @@ export default async function () {
       await old.page.close();
     }
   }
-  {
+  if (part(2)) {
     // v0.36.0: photos: add in the form, open from the row, change, remove; what is sent has no metadata and is small
     const { page } = await rooms('people', T);
     const p = panel(page);
@@ -726,7 +727,7 @@ export default async function () {
     check('Photo: Remove sends no picture and the row loses its button', (await sent(p, 'house_chores/photo/save'))[2].data === null && await until(async () => (await see('Vacuum').count()) === 0).then(() => true));
     await page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: an untouched photo is never sent, loading or failed; a failed photo/save says so and can be done again
     const { page } = await rooms('people', T);
     const p = panel(page);
@@ -793,7 +794,7 @@ export default async function () {
       && (await n.locator('input[aria-label="Name of Sample buff"]').count()) === 3, await toastText(q));
     await two.page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: photos on the view-only wall tablet and on a phone
     const { page } = await rooms('people', T, '&user=kiosk');
     const p = panel(page);
@@ -816,7 +817,7 @@ export default async function () {
       && (await size(n.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).locator('select')))[1] >= 48 && await fits());
     await phone.page.close();
   }
-  {
+  if (part(2)) {
     // v0.36.0: the CSV template, and importing a CSV
     const { page } = await rooms('people', T, '&kids=1');
     const p = panel(page);

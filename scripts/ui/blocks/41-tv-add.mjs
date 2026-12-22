@@ -2,7 +2,8 @@
 // Run alone: npm run test:ui -- --only 41
 import { check, blockLogs, settled, open, panel, advance, ready, postersLoaded, padKeys, lockDoor, PIN, type, until } from '../helpers.mjs';
 export const title = '41. TV & Movies: add, the kids\' limit, quality (v0.19)';
-export default async function () {
+export const parts = 3; // run side by side; each section says its part
+export default async function (part) {
   {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
     async function lib(qs, tab = 'TV', vp = { width: 1097, height: 617 }, sys = null) {
@@ -38,7 +39,7 @@ export default async function () {
     const add = async (page, name, pick = async () => {}) => { await pop(page, name); await pick(); await popAdd(page); };
     const sent = (page, cmd) => page.evaluate((c) => window.__ARR__.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
     const kid = '?sun=up&arr=1&user=kiosk&pins=1';
-    {
+    if (part(1)) {
       const { page } = await lib(kid);
       const p = panel(page);
       check('Add: the TV tab has "Add a show"', await p.locator('button.arradd').textContent().then((t) => /Add a show/.test(t)));
@@ -55,7 +56,7 @@ export default async function () {
       check('Add: the library has it', await until(async () => /13/.test(await p.locator('.mediah [role=tab]', { hasText: 'TV' }).textContent()) && await p.locator('button.poster', { hasText: 'Garden Gnome' }).count() === 1));
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await lib(kid);
       const p = panel(page);
       await search(page);
@@ -70,7 +71,7 @@ export default async function () {
       check('Add: in adult mode nothing is locked', await p.locator('dash-modal button.addbtn.locked').count() === 0);
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await lib(kid, 'TV', undefined, { kids: { unrated: true } });
       await search(page);
       check('Add (kid): "Kids can add or preview unrated" unlocks unrated, not TV-14', !(await row(page, 'Pebble').locator('button.addbtn').getAttribute('class')).includes('locked') && (await row(page, 'Night Shift').locator('button.addbtn').getAttribute('class')).includes('locked'));
@@ -80,7 +81,7 @@ export default async function () {
       check('Add (kid): limit Nothing locks everything', await panel(z.page).locator('dash-modal button.addbtn:not(.locked)').count() === 0);
       await z.page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await lib('?sun=up&arr=1');
       await search(page);
       const p = panel(page);
@@ -91,7 +92,7 @@ export default async function () {
       check('Add: "New episodes" sends monitor: future', (await sent(page, 'family_dash_sonarr_add'))[0]?.monitor === 'future');
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await lib('?sun=up&arr=1', 'Movies');
       await search(page);
       const p = panel(page);
@@ -102,7 +103,7 @@ export default async function () {
       await page.close();
     }
     const q = { arr: { quality: 'hd', sonarr: { hd: 4, uhd: 7 }, radarr: { hd: 1, uhd: 5 } } };
-    {
+    if (part(1)) {
       const { page } = await lib('?sun=up&arr=1', 'TV', undefined, q);
       await search(page);
       const p = panel(page);
@@ -116,7 +117,7 @@ export default async function () {
       check('Quality (admin): 4K changes the show’s profile', await until(async () => { d = (await sent(page, 'family_dash_sonarr_set_profile'))[0] ?? {}; return d.series_id === 2 && d.profile_id === 7 && /Now 4K/.test(await p.locator('dash-modal .showqual').textContent()); }), JSON.stringify(d));
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await lib(kid, 'TV', undefined, q);
       const p = panel(page);
       await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await settled(page);
@@ -127,7 +128,7 @@ export default async function () {
       check('Quality (kid): after the PIN it changes, back on the show', await until(async () => (await sent(page, 'family_dash_sonarr_set_profile'))[0]?.profile_id === 7 && await p.locator('dash-modal .showqual').count() === 1));
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await lib(kid, 'TV', undefined, { kids: { find: false } });
       const p = panel(page);
       await p.locator('button.findall').click(); await settled(page);
@@ -137,7 +138,7 @@ export default async function () {
       check('Find (kid): after the PIN it searches', await until(async () => (await sent(page, 'family_dash_sonarr_search_missing')).length === 1));
       await page.close();
     }
-    { // outages: say so, keep what was there, and a notice on Now
+    if (part(1)) { // outages: say so, keep what was there, and a notice on Now
       const { page } = await lib('?sun=up&arr=1&arrdown=1');
       const p = panel(page);
       check('Outage: no data → "Couldn’t reach Sonarr" with Try again, not "Nothing here yet"', /Couldn’t reach Sonarr/.test(await p.locator('.arrdown').textContent()) && await p.locator('.arrdown button.arrretry').count() === 1 && !/Nothing here yet/.test(await p.locator('main').textContent()));
@@ -146,7 +147,7 @@ export default async function () {
       check('Outage: a page instead of a list (a proxy’s sign-in) is an error, not an empty library', /isn’t a list/.test(await panel(x.page).locator('.arrdown').textContent()));
       await x.page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await lib('?sun=up&arr=1');
       const p = panel(page);
       await page.evaluate(async () => { window.__ARR__.down = '1'; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); });
@@ -163,7 +164,7 @@ export default async function () {
       check('Outage: one miss isn’t news', !/Couldn’t reach Sonarr/.test(await p.locator('.strip').textContent()));
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await lib('?sun=up&arr=1');
       const p = panel(page);
       await p.locator('button.poster', { hasText: 'Planet Patrol' }).click(); await settled(page);
@@ -171,14 +172,14 @@ export default async function () {
       check('Show: coming up first, then the newest season down', await until(async () => { names = await p.locator('dash-modal .season .srow b').allTextContents(); return names.join('|') === 'Coming up|Season 3|Season 2|Season 1'; }), names.join('|'));
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await open('?sun=up&arr=1');
       await panel(page).locator('button.gear').click(); await settled(page);
       const hs = await panel(page).locator('dash-modal h3.sh').allTextContents();
       check('Settings: Movies & TV comes after Calendars', hs.indexOf('Movies & TV') === hs.indexOf('Calendars') + 1, hs.join('|'));
       await page.close();
     }
-    { // I-043: Folders → "Add or preview up to". A PIN kid picks their own limit; the others are told which rule covers them.
+    if (part(2)) { // I-043: Folders → "Add or preview up to". A PIN kid picks their own limit; the others are told which rule covers them.
       const { page } = await open('?sun=up&arr=1&kids=1', { width: 1280, height: 800 }, { fixtures: 'sample' });
       const p = panel(page);
       const table = 'dash-modal .foldtab:not(.qualtab)';
@@ -210,7 +211,7 @@ export default async function () {
       check('Limits: "Same as the house" removes the key', !('name:kai' in ((await saved()) ?? {})) && (await saved())?.['name:noor'] === 1, JSON.stringify(await saved()));
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await open('?sun=up&arr=1&kids=setup', { width: 390, height: 844 }, { fixtures: 'sample' });
       const p = panel(page);
       await p.locator('button.setlink').click(); await p.locator('dash-modal .foldtab').first().waitFor(); await settled(page);
@@ -220,7 +221,7 @@ export default async function () {
       check('Limits (390): the table scrolls in its own box, the sheet and the page don’t', wide[0] <= wide[1] + 1 && wide[2] <= wide[3], `${wide}`);
       await page.close();
     }
-    { // #52 person → folder, #53 named tags
+    if (part(2)) { // #52 person → folder, #53 named tags
       const { page } = await open('?sun=up&arr=1');
       const logs = blockLogs(); // the listener closes over this array: it fires outside the block's async context
       page.on('console', (m) => logs.push(m.text()));
@@ -266,7 +267,7 @@ export default async function () {
       check('Add a movie: no tag chips when none of Radarr’s are named', await p.locator('#addpop .tagchip').count() === 0);
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await lib(kid, 'TV', undefined, { arr: { quality: 'hd', sonarr: { tags: { '2': 'Kids' } }, radarr: {} } });
       await search(page);
       const p = panel(page);
@@ -274,7 +275,7 @@ export default async function () {
       check('Add (kid): picking a person and tags isn’t locked; only the rating gate is', JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[0]?.tags) === '[2]' && await p.locator('dash-modal .keys').count() === 0);
       await page.close();
     }
-    { // Refresh (v0.20)
+    if (part(2)) { // Refresh (v0.20)
       const { page } = await lib('?sun=up&arr=1');
       const p = panel(page);
       const n0 = (await sent(page, 'family_dash_sonarr_series')).length;
@@ -298,7 +299,7 @@ export default async function () {
     }
     // v0.20: tag modes
     const modes = { arr: { quality: 'hd', sonarr: { tags: { '1': { name: 'Auto', mode: 'optional' }, '2': { name: 'Kids', mode: 'preselect' }, '5': { name: 'Upgrade', mode: 'always' }, '9': { name: 'Gone', mode: 'always' } } }, radarr: {} } };
-    for (const who of ['?sun=up&arr=1', kid]) {
+    if (part(2)) for (const who of ['?sun=up&arr=1', kid]) {
       const { page } = await lib(who, 'TV', undefined, modes);
       await search(page);
       const p = panel(page);
@@ -314,7 +315,7 @@ export default async function () {
       check(`Tag modes${k}: Pre-selected can be unticked (no PIN); Always still sent`, JSON.stringify((await sent(page, 'family_dash_sonarr_add'))[1]?.tags) === '[5]' && await p.locator('dash-modal .keys').count() === 0);
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await lib('?sun=up&arr=1&arrold=019', 'TV', undefined, modes);
       await search(page);
       const p = panel(page);
@@ -325,7 +326,7 @@ export default async function () {
       check('Tag modes, v0.19.0 package (no tag list): no chips, no tags sent, the add goes ahead', d && !('tags' in d) && chips === 0, JSON.stringify(d));
       await page.close();
     }
-    { // Settings: the mode bar per tag, only once named
+    if (part(2)) { // Settings: the mode bar per tag, only once named
       const { page } = await open('?sun=up&arr=1');
       const p = panel(page);
       await p.locator('button.gear').click(); await p.locator('dash-modal .seg.tagmode.sonarr').first().waitFor({ state: 'attached' }); await settled(page);
@@ -354,7 +355,7 @@ export default async function () {
     }
     // v0.20: SD; the bar lists only mapped tiers, per app
     const sdq = { arr: { quality: 'sd', sonarr: { sd: 8, hd: 4, uhd: 7 }, radarr: { hd: 1 } } };
-    {
+    if (part(2)) {
       const { page } = await lib('?sun=up&arr=1', 'TV', undefined, sdq);
       await search(page);
       const p = panel(page);
@@ -374,7 +375,7 @@ export default async function () {
       check('SD: Radarr with only HD → just the label, no bar; adds in HD (nearest)', await p.locator('#addpop .seg.qual').count() === 0 && (await p.locator('#addpop .qone').textContent()).trim() === 'HD');
       await page.close();
     }
-    {
+    if (part(3)) {
       const { page } = await lib(kid, 'TV', undefined, sdq);
       await search(page);
       const p = panel(page);
@@ -386,7 +387,7 @@ export default async function () {
       check('SD (kid): another tier is still locked behind the PIN, at Add', await padKeys(p) === 11 && !(await sent(page, 'family_dash_sonarr_add')).length);
       await page.close();
     }
-    {
+    if (part(3)) {
       const { page } = await lib('?sun=up&arr=1&arrold=1');
       const p = panel(page);
       check('Older package: no Add button', await p.locator('button.arradd').count() === 0);
@@ -395,7 +396,7 @@ export default async function () {
       check('Older package: Settings says to run the installer line again', await p.locator('dash-modal .arrnew').count() === 1 && /bash -s -- [\w.-]+\/[\w.-]+ /.test(await p.locator('dash-modal .arrnew + .cmdwrap .cmdbox').textContent()) && await p.locator('dash-modal select.arruhd').count() === 0);
       await page.close();
     }
-    {
+    if (part(3)) {
       const { page } = await open('?sun=up&arr=1');
       const p = panel(page);
       await p.locator('button.gear').click(); await p.locator('dash-modal select.arruhd.sonarr').waitFor(); await settled(page);
@@ -429,7 +430,7 @@ export default async function () {
       check('Settings (I-071): one Save stores the kids’ limit, 4K profile and folder for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
       await page.close();
     }
-    { // I-072: tags nobody named wait, closed, under "Hidden tags"; a row moves at Save
+    if (part(3)) { // I-072: tags nobody named wait, closed, under "Hidden tags"; a row moves at Save
       for (const vp of [{ width: 1097, height: 617 }, { width: 390, height: 844 }]) {
         const { page } = await open('?sun=up&arr=1', vp);
         const p = panel(page);
@@ -454,7 +455,7 @@ export default async function () {
         await page.close();
       }
     }
-    { // I-071: the Folders Save writes `kids` only for a change made in this sheet, on top of what the house holds by then
+    if (part(3)) { // I-071: the Folders Save writes `kids` only for a change made in this sheet, on top of what the house holds by then
       const { page } = await open('?sun=up&arr=1');
       const p = panel(page);
       const house = () => page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data') ?? '{}')['family-dash-settings'] ?? {});
@@ -487,7 +488,7 @@ export default async function () {
       check('Kids Save: the retry writes only what this sheet changed', JSON.stringify((await house()).kids) === JSON.stringify({ limit: 0, find: false, unrated: true }), JSON.stringify((await house()).kids));
       await page.close();
     }
-    { // I-071: on the kid-safe tablet in adult mode there is no Folders table: the block and its own Save stay
+    if (part(3)) { // I-071: on the kid-safe tablet in adult mode there is no Folders table: the block and its own Save stay
       const { page } = await open('?sun=up&user=kiosk&adult=1&arr=1', { width: 1097, height: 617 });
       const p = panel(page);
       await p.locator('button.gear').click(); await p.locator('dash-modal .setsheet').waitFor(); await settled(page);
@@ -498,7 +499,7 @@ export default async function () {
       check('Settings (tablet, I-071): save-kids still saves for this tablet login', /Saved for this tablet login/.test(await p.locator('dash-modal .setmsg').textContent()));
       await page.close();
     }
-    { // v0.30 (I-042): Add is off while the app is down or the screen is offline, then back on its own
+    if (part(3)) { // v0.30 (I-042): Add is off while the app is down or the screen is offline, then back on its own
       const down = (page, which) => page.evaluate(async (w) => { window.__ARR__.down = w; await window.dash.el.loadArr(false); await window.dash.el.loadArr(false); }, which);
       const up = (page) => page.evaluate(async () => { window.__ARR__.down = ''; await window.dash.el.loadArr(false); });
       {

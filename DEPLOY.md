@@ -330,7 +330,7 @@ keep it if you may add the integration again. The `--chores` flag adds nothing e
 6. When `install.sh`, `deploy/` or `custom_components/` changed, pin the installer lines in README.md and DEPLOY.md
    again: commit the code first, then put that commit's full id in both lines in a later docs commit. Release pull
    requests are merged, not squashed, so the commit reaches main.
-7. `npm run build` (600 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it runs
+7. `npm run build` (600 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it covers
    `npm test`, the build and `npm run test:ui` on `fixtures.sample/`), `npm run shots` (look at them).
 8. Then `npm run release -- vX.Y.Z`.
 
