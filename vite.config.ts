@@ -91,5 +91,7 @@ export default defineConfig({
     rollupOptions: { output: { banner: `/*! family-dash ${version} */` } },
   },
   // cors: false: no other origin may read this server's files, not even another local dev server (Vite allows loopback origins by default).
-  server: { host: '127.0.0.1', port: DEV_PORT, strictPort: true, cors: false },
+  // fs.deny: the house snapshot is served only by our middleware above, with its Host check, never through Vite's /@fs/ route.
+  // A given list replaces Vite's own, so its four entries are repeated here.
+  server: { host: '127.0.0.1', port: DEV_PORT, strictPort: true, cors: false, fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/fixtures/**'] } },
 });

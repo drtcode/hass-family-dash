@@ -18,7 +18,7 @@ function hass(): Hass {
     st('binary_sensor.front_door', 'off', { friendly_name: 'Side Door Lock Door', device_class: 'door' }),
     st('binary_sensor.front_jammed', 'off', { friendly_name: 'Side Door Lock Jammed', device_class: 'problem' }),
     st('person.alex', 'home', { friendly_name: 'Alex' }),
-    st('person.kiosk', 'unknown', { friendly_name: 'Kiosk' }),
+    st('person.kiosk_example', 'unknown', { friendly_name: 'Kiosk' }),
     st('calendar.garbage', 'off', { friendly_name: 'Recycling Days' }),
     st('weather.home', 'sunny'),
   ].map((e) => [e.entity_id, e]));
@@ -156,15 +156,15 @@ test('adults: linked people only, never kid-safe users; the setting wins', async
   const { adults } = await import('../src/model.ts');
   const h = hass();
   h.states['person.alex'].attributes.user_id = 'u1';
-  h.states['person.kiosk'].attributes.user_id = 'u2';
+  h.states['person.kiosk_example'].attributes.user_id = 'u2';
   h.states['person.sync'] = st('person.sync', 'unknown', { friendly_name: 'Sync', user_id: 'u3' });
   applyConfig({ kidSafeUsers: ['kiosk'], people: [{ entity: 'person.alex' }, { name: 'Robin' }] });
   assert.deepEqual(adults(h).map((a) => a.id), ['person.alex']);
   applyConfig({ kidSafeUsers: ['Kiosk'] });
   assert.deepEqual(adults(h).map((a) => a.id), ['person.alex', 'person.sync'].filter((id) => adults(h).some((a) => a.id === id)));
-  assert.ok(!adults(h).some((a) => a.id === 'person.kiosk'));
-  applyConfig({ kidSafeUsers: ['Kiosk'], adults: ['person.kiosk'] });
-  assert.deepEqual(adults(h).map((a) => a.id), ['person.kiosk']);
+  assert.ok(!adults(h).some((a) => a.id === 'person.kiosk_example'));
+  applyConfig({ kidSafeUsers: ['Kiosk'], adults: ['person.kiosk_example'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.kiosk_example']);
   applyConfig(undefined);
 });
 
