@@ -2,7 +2,7 @@
 // Archive's hold, All chores, the report, Manage chores, the Now chip, kid-safe (view only), the socket down, and the integration missing.
 // The harness flag ?chores=1 (src/dev/chores-mock.ts) gives about 20 made-up chores; ?chores=offline, empty and 0 are in the harness header.
 // v0.31.1 adds: the 30 s poll (quiet is not stale), First due on, several places at once, rows edited in place, export and import.
-// v0.36.0 adds (?chores=people, v35; &me=1): an assigned person, "Who did it?", what a signed-in kid may tick, streaks and photos.
+// v0.36.0 adds (?chores=people, v35; &me=1): an assigned person, "Who did it?", what a signed-in kid may tick, streaks and photos, and the CSV template and import.
 // Run alone: npm run test:ui -- --only 49
 import { readFileSync } from 'node:fs';
 import { check, settled, open, panel, advance, hold, grownUp, until } from '../helpers.mjs';
@@ -802,6 +802,45 @@ export default async function () {
     await until(async () => (await n.locator('img.ch-thumb').count()) === 1);
     check('Phone (390): the form’s new controls are 48 px at least', (await size(n.locator('.ch-photof .ch-file')))[1] >= 48 && (await size(n.getByRole('button', { name: 'Remove' })))[1] >= 48
       && (await size(n.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).locator('select')))[1] >= 48 && await fits());
+    await phone.page.close();
+  }
+  {
+    // v0.36.0: the CSV template, and importing a CSV
+    const { page } = await rooms('people', T, '&kids=1');
+    const p = panel(page);
+    const m = p.locator('dash-modal');
+    await until(async () => (await p.locator('.ch-pn').count()) > 0);
+    await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
+    const dl = page.waitForEvent('download');
+    await m.getByRole('button', { name: 'CSV template' }).click();
+    const d = await dl;
+    const header = 'Chore,Description,Category,Where,Who,Every (days),Show early (days),Snooze (days),Fixed schedule (yes or no),First due (YYYY-MM-DD)';
+    check('CSV: the template is house-chores-template.csv, the header line with a BOM and CRLF', d.suggestedFilename() === 'house-chores-template.csv' && readFileSync(await d.path(), 'utf8') === `\uFEFF${header}\r\n`);
+    check('CSV: Import takes .json and .csv, and a line says what goes in the cells', /\.json,\.csv/.test(await m.locator('input[type=file]').getAttribute('accept')) && /CSV: one chore per row\. Where is a room or floor by name/.test(await m.textContent()));
+    const send = async (text) => { await m.locator('input[type=file]').setInputFiles({ name: 'chores.csv', mimeType: 'text/csv', buffer: Buffer.from(text) }); await settled(page); await until(async () => (await m.locator('.ch-imp').count()) === 1); };
+    const line = () => m.locator('.ch-imp p').first().textContent();
+    const rows = [header, 'Sample rake,,Sample garden,Kitchen,Kai,7,,,,2026-12-01', 'Sample sweep,,Cleaning,Ground floor (whole floor),Zed,14,,,no,', 'Sample wash,,Cleaning,,,30,1,1,yes,', 'Sample broken,,Cleaning,,,x,,,,'];
+    await send(rows.join('\r\n'));
+    check('CSV: the preview counts, lists the bad row and says who comes in for anyone', (await line()) === "4 chores: 3 new, 0 already there, 1 can't be read. 1 comes in for anyone (Who isn’t on the dashboard)" && /Row 5: Every/.test(await m.locator('.ch-imp li').textContent()), await line());
+    await spy(p);
+    await press(page, m.getByRole('button', { name: 'Import 3 chores' }));
+    await until(async () => /^Added 3 chores\./.test(await line()));
+    const saves = await sent(p, 'house_chores/chore/save');
+    check('CSV: the room, the floor, the person, the date and the new category go in', saves[0].where_kind === 'area' && saves[0].person === 'name:kai' && saves[0].first_due === '2026-12-01' && saves[1].where_kind === 'floor' && !('person' in saves[1]) && saves[2].where_kind === 'house'
+      && (await sent(p, 'house_chores/category/save'))[0].name === 'Sample garden');
+    await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Close' }));
+    await send(rows.join('\n'));
+    check('CSV: a second import finds everything there', /^4 chores: 0 new, 3 already there/.test(await line()), await line());
+    await press(page, m.locator('.ch-imp').getByRole('button', { name: 'Cancel' }).or(m.locator('.ch-imp').getByRole('button', { name: 'Close' })));
+    await send('Chore;Category;Every\nSample semi;Cleaning;7');
+    check('CSV: a semicolon file works', (await line()) === '1 chore: 1 new, 0 already there', await line());
+    await page.close();
+    const phone = await rooms('people', P);
+    const q = panel(phone.page);
+    await press(phone.page, q.getByRole('tab', { name: /All chores/ })); await press(phone.page, q.getByRole('button', { name: 'Manage chores' }));
+    const n = q.locator('dash-modal');
+    check('Phone (390): the buttons wrap, the template button is 48 px and nothing overflows', (await size(n.getByRole('button', { name: 'CSV template' })))[1] === 48 && await n.locator('.ch-hb').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+      && await phone.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await phone.page.close();
   }
 }

@@ -21,7 +21,7 @@ import {
   allChoresGroups, avgLateText, band, cardLine, catchAllMap, choreVMs, completion, dayText, defaultSnoozeDays, extraCards, extraFloorTabs,
   formError, hiddenUntilText, historyCsv, historyOutcome, ICON_KEYS, isVisible, makePlaceOf, OTHER_PLACE, pctText, pickCategory, placeName, plural,
   resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS, POLL_MS,
-  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
+  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, TOO_BIG_FILE, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
   askPeople, asksWho, doneCredit, hasPeople, mayTick, NOT_LISTED, personName, streakLines,
   type ChorePerson, type ChoreVM, type ImportPlan, type PlaceCard, type RowDraft,
 } from '../chores';
@@ -31,6 +31,7 @@ import {
 } from '../chores-api';
 import { photoToSend, removedPhoto, type PhotoDraft } from '../chore-photo';
 import { openPhoto, photoField, readPhoto } from './chores-photo';
+import { csvTemplate, CSV_TEMPLATE_NAME, readChoresFile } from '../chores-csv';
 import { icon, kidUser, type Sheet } from './shared';
 
 // ---------- state ----------
@@ -787,17 +788,19 @@ function manageRow(host: FamilyDashPanel, c: Ctx, ch: Chore): TemplateResult {
 // Export and import: client side only, no new server command. The file is untrusted (parseImport), names are only ever drawn as text.
 function exportChores(host: FamilyDashPanel) {
   const c = ctx(host);
-  if (c) saveFile(JSON.stringify(buildExport(c.snap, c.name), null, 2), 'application/json', exportFileName(c.snap.today));
+  if (c) saveFile(JSON.stringify(buildExport(c.snap, c.name, listed(host)), null, 2), 'application/json', exportFileName(c.snap.today));
 }
 const impUi = (host: FamilyDashPanel, imp: ChoresUi['imp']) => ui(host, { imp });
 
 async function readImport(host: FamilyDashPanel, f: File | undefined) {
   const c = ctx(host);
   if (!f || !c) return;
-  // Over the limit is refused before the file is read at all.
-  const r = parseImport(f.size > IMPORT_MAX_BYTES ? ' '.repeat(IMPORT_MAX_BYTES + 1) : await f.text().catch(() => ''), c.snap.today);
+  // Over the limit is refused before the file is read at all. A CSV names places as the Where list does.
+  const where = c.where.filter((o) => !o.divider).map((o) => ({ value: o.value, name: o.label }));
+  const r = f.size > IMPORT_MAX_BYTES ? { error: TOO_BIG_FILE }
+    : readChoresFile(new Uint8Array(await f.arrayBuffer().catch(() => new ArrayBuffer(0))), c.snap.today, where);
   const places = [{ value: 'house', name: 'Whole house' }, ...c.fl.map((x) => ({ value: `floor:${x.id}`, name: x.name })), ...c.all.map((x) => ({ value: `area:${x.id}`, name: x.name }))];
-  const plan = 'file' in r ? planImport(r.file, c.snap, places) : null;
+  const plan = 'file' in r ? planImport(r.file, c.snap, places, listed(host)) : null;
   impUi(host, { plan, text: plan ? previewText(plan) : 'error' in r ? r.error : '', busy: false });
 }
 
@@ -841,9 +844,11 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
         <div class="ch-hb"><button class="ch-btn" @click=${() => exportChores(host)}>Export chores</button>
-          <label class="ch-btn ch-file">Import chores<input class="ch-vh" type="file" accept=".json,application/json" aria-label="Import chores" ?disabled=${off(host)}
+          <button class="ch-btn ch-n48" @click=${() => saveFile(csvTemplate(), 'text/csv', CSV_TEMPLATE_NAME)}>CSV template</button>
+          <label class="ch-btn ch-file">Import chores<input class="ch-vh" type="file" accept=".json,.csv,application/json,text/csv" aria-label="Import chores" ?disabled=${off(host)}
             @change=${(e: Event) => { const i = e.target as HTMLInputElement; void readImport(host, i.files?.[0]); i.value = ''; }}></label>
           <button class="addbtn" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, {})}>${icon(mdiPlus)}Add chore</button></div></div>
+      <p class="muted ch-note">CSV: one chore per row. Where is a room or floor by name; empty means the whole house. Who is a first name; empty means anyone.</p>
       ${imp ? html`<div class="ch-imp" role="status"><p>${imp.text}</p>
         ${imp.plan?.bad.length ? html`<ul class="muted">${imp.plan.bad.slice(0, 5).map((m) => html`<li>${m}</li>`)}</ul>` : nothing}
         <div class="ch-foot">${imp.plan?.add.length ? html`<button class="ch-btn ch-go" ?disabled=${off(host)} @click=${() => runImport(host)}>Import ${plural(imp.plan.add.length, 'chore')}</button>` : nothing}

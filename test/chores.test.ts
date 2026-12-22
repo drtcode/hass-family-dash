@@ -928,3 +928,32 @@ test('mock: a Done on time raises the streak, a late one ends it, Undo takes it 
   await tick('Toilet', { person: 'person.robin' }); // two days overdue
   assert.equal(streak()['person.robin'], 0);
 });
+
+test('planImport with people: by key, then by first or full name; two by one name, or none, comes in for anyone', () => {
+  const s = { ...EXP, streaks: {} };
+  const f = parsed(file([
+    row({ name: 'By key', who_id: 'name:kai', who: 'Someone' }), row({ name: 'By first name', who_id: 'name:gone', who: 'sam' }), row({ name: 'By full name', who: 'Noor Example' }),
+    row({ name: 'No match', who: 'Zed' }), row({ name: 'Nobody', who: '' }),
+  ]));
+  const p = planImport(f, s, PLACES, FOLK);
+  assert.deepEqual(p.add.map((a) => a.input.person), ['name:kai', 'person.sam', 'name:noor', undefined, undefined]);
+  assert.equal(p.noWho, 1);
+  assert.equal(planImport(parsed(file([row({ name: 'Two', who: 'Sam' })])), s, PLACES, [...FOLK, PERSON('person.sam_2', 'Sam')]).noWho, 1);
+  assert.equal(previewText(planImport(parsed(file([row({ name: 'X', who: 'Zed' }), row({ name: 'Y', who: 'Zee' })])), s, PLACES, FOLK)), '2 chores: 2 new, 0 already there. 2 come in for anyone (Who isn’t on the dashboard)');
+});
+
+test('export then import keeps the person; an export from before v0.36 still imports', () => {
+  const s: ChoresSnapshot = { ...EXP, streaks: {}, chores: EXP.chores.map((c, i) => (i === 0 ? { ...c, person: 'name:kai' } : i === 1 ? { ...c, person: 'person.gone' } : c)) };
+  const out = buildExport(s, nameOf, FOLK);
+  assert.equal(out.version, 1);
+  assert.deepEqual([out.chores[0].who_id, out.chores[0].who], ['name:kai', 'Kai Example']);
+  assert.deepEqual([out.chores[1].who_id, 'who' in out.chores[1]], ['person.gone', false]);
+  const empty = { ...s, chores: [], open: [] };
+  const back = planImport(parsed(JSON.stringify(out)), empty, PLACES, FOLK);
+  assert.equal(back.add[0].input.person, 'name:kai');
+  assert.equal(back.noWho, 1, 'the person who is gone');
+  const old = buildExport(EXP, nameOf);
+  assert.ok(old.chores.every((c) => !('who' in c) && !('who_id' in c)));
+  const again = planImport(parsed(JSON.stringify(old)), empty, PLACES, FOLK);
+  assert.deepEqual([again.add.length > 0, again.noWho, again.whoLater], [true, 0, false]);
+});
