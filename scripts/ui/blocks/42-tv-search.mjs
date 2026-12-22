@@ -187,6 +187,26 @@ export default async function () {
       check('Missing only, Watching off, nothing to list: "Everything not watched is here."', /Nothing missing/.test(await panel(q).locator('.posters .empty b').textContent()) && /^Everything not watched is here\.$/.test((await panel(q).locator('.posters .empty span').textContent()).trim()), await panel(q).locator('.posters .empty').textContent());
       await q.close();
     }
+    { // v0.34 (I-061): Missing only with Watching off asks Sonarr which unwatched shows have aired episodes missing
+      const asked = (page) => page.evaluate(() => window.__ARR__.calls.filter(([c]) => c.startsWith('family_dash_sonarr_missing_off')).length);
+      const off = (qs) => lib(`?sun=up&arr=1&arrunwatched=1&arrunaired=1${qs}`);
+      const names = async (page) => (await titles(page)).sort().join('|');
+      const page = await off('');
+      const p = panel(page);
+      check('Missing (aired): not asked while Watching is on', await asked(page) === 0);
+      await p.locator('button.watching').click(); await settled(page);
+      check('Missing (aired): Watching off asks', await until(async () => await asked(page) === 1), String(await asked(page)));
+      check('Missing (aired): a show with nothing aired reads "Not watching", not "Not out yet"', await until(async () => (await p.locator('button.poster', { hasText: 'Star Gazers' }).locator('.pchip').textContent()).trim() === 'Not watching'));
+      await p.locator('button.missonly').click(); await settled(page);
+      check('Missing (aired): Missing only lists Tiny Inventors, not the show whose missing episodes haven’t aired', await until(async () => await names(page) === 'Tiny Inventors'), await names(page));
+      await page.evaluate(async () => { window.__ARR__.failOff = true; await window.dash.el.loadArr(true); }); await settled(page);
+      check('Missing (aired): a failed call keeps the last answer and is no Sonarr outage', await names(page) === 'Tiny Inventors' && await asked(page) === 2 && await p.locator('.arrdown, .arrretry').count() === 0, `${await names(page)} ${await asked(page)}`);
+      await page.close();
+      const old = await off('&arrold=032');
+      await panel(old).locator('button.watching').click(); await panel(old).locator('button.missonly').click(); await settled(old);
+      check('Missing (aired): an older package guesses from the counts, and asks nothing', await until(async () => await names(old) === 'Star Gazers|Tiny Inventors') && await asked(old) === 0, await names(old));
+      await old.close();
+    }
     { // v0.32 (I-046): the order is remembered per tab, a letter tap included
       const sortOn = async (page) => (await panel(page).locator('.libsort button[aria-pressed="true"]').textContent()).trim();
       const reload = async (page, tab = 'TV') => {
