@@ -170,5 +170,59 @@ export default async function () {
         await page.close();
       }
     }
+    { // v0.32 (I-044): Missing only follows the Watching switch
+      const page = await lib('?sun=up&arr=1&arrunwatched=1');
+      const p = panel(page);
+      const names = async () => (await titles(page)).sort().join('|');
+      await p.locator('button.missonly').click(); await settled(page);
+      check('Missing only, Watching on: the watched titles with something missing, as before', await names() === 'Harbor Lights|North Ridge|Planet Patrol', await names());
+      await p.locator('button.watching').click(); await settled(page);
+      check('Missing only, Watching off: the unwatched show with a gap, chip "Not watching"', await names() === 'Tiny Inventors' && /Not watching/.test(await p.locator('button.poster').textContent()), await names());
+      await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
+      await p.locator('button.missonly').click(); await p.locator('button.watching').click(); await settled(page);
+      check('Missing only, Watching off (Movies): the unwatched movie without its file, not the one that has it', await names() === 'Sea of Lanterns', await names());
+      await page.close();
+      const q = await lib('?sun=up&arr=1');
+      await panel(q).locator('button.missonly').click(); await panel(q).locator('button.watching').click(); await settled(q);
+      check('Missing only, Watching off, nothing to list: "Everything not watched is here."', /Nothing missing/.test(await panel(q).locator('.posters .empty b').textContent()) && /^Everything not watched is here\.$/.test((await panel(q).locator('.posters .empty span').textContent()).trim()), await panel(q).locator('.posters .empty').textContent());
+      await q.close();
+    }
+    { // v0.32 (I-046): the order is remembered per tab, a letter tap included
+      const sortOn = async (page) => (await panel(page).locator('.libsort button[aria-pressed="true"]').textContent()).trim();
+      const reload = async (page, tab = 'TV') => {
+        await page.reload({ waitUntil: 'networkidle' }); await ready(page);
+        await page.evaluate(() => window.dash.el.go('media')); await settled(page);
+        await panel(page).locator('.mediah [role=tab]', { hasText: tab }).click(); await postersLoaded(page);
+      };
+      const page = await lib('?sun=up&arr=1');
+      const p = panel(page);
+      await p.locator('.libsort button', { hasText: 'A–Z' }).click(); await settled(page);
+      await reload(page);
+      check('Order: A–Z on TV is kept after a reload', await sortOn(page) === 'A–Z', await sortOn(page));
+      await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
+      check('Order: Movies keeps its own, To do first', await sortOn(page) === 'To do first');
+      await page.close();
+      const big1 = await lib(big);
+      await panel(big1).locator('.azstrip button[aria-label="Jump to M"]').click(); await settled(big1);
+      await reload(big1);
+      check('Order: a letter tap is remembered as A–Z', await sortOn(big1) === 'A–Z', await sortOn(big1));
+      await big1.close();
+    }
+    { // v0.32 (I-047): Find says how many more a switch hides
+      const page = await lib('?sun=up&arr=1');
+      const p = panel(page);
+      const q = p.locator('input.libq'), e = p.locator('.posters .empty');
+      const more = async () => ((await e.locator('.libmore').textContent().catch(() => '')) ?? '').trim();
+      await q.fill('paper boats'); await settled(page);
+      check('N more: "paper boats" says "1 more with Watching off", above Clear', await more() === '1 more with Watching off'
+        && (await e.locator('.libmore').boundingBox()).y < (await e.locator('button.libclear').boundingBox()).y && await e.locator('.libmore').evaluate((el) => getComputedStyle(el).fontSize) === '16px', await more());
+      await p.locator('button.watching').click(); await settled(page);
+      check('N more: turning Watching off shows it, and the line goes', (await titles(page)).join('|') === 'Paper Boats' && await p.locator('.libmore').count() === 0);
+      await p.locator('button.watching').click(); await q.fill('zzzz'); await settled(page);
+      check('N more: no line when no title matches at all', await p.locator('.libmore').count() === 0 && await e.locator('button.libsearchfor').count() === 1);
+      await p.locator('button.missonly').click(); await q.fill('snow day'); await settled(page); // a watched title with nothing missing
+      check('N more: with Missing only on, a complete title says "1 more with Missing only off"', await more() === '1 more with Missing only off', await more());
+      await page.close();
+    }
   }
 }

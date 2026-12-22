@@ -37,10 +37,13 @@ const CALLS = [
   ['sonarr', 'set_episodes', 'put', '/api/v3/episode/monitor',
     '{"episodeIds": {{ (episode_ids if episode_ids is iterable and episode_ids is not string else []) | map("int") | select(">", 0) | list | to_json }}, "monitored": {{ (monitored is sameas true) | to_json }}}'],
   // v0.24: Delete = mark for delete. Make the "delete" tag (the label is fixed here), then add it to one show.
-  // applyTags is always "add": no tag is ever removed or replaced. Nothing is ever deleted.
+  // mark_delete's applyTags is always "add": it removes and replaces no tag. Undo (below) removes one tag. Nothing is ever deleted.
   ['sonarr', 'make_delete_tag', 'post', '/api/v3/tag', '{"label": "delete"}'],
   ['sonarr', 'mark_delete', 'put', '/api/v3/series/editor',
     '{"seriesIds": [{{ series_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'],
+  // v0.32: Undo Delete. Takes that one tag off one show; the dashboard only ever sends the "delete" tag's id. The show itself is untouched.
+  ['sonarr', 'undo_delete', 'put', '/api/v3/series/editor',
+    '{"seriesIds": [{{ series_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "remove"}'],
   // v0.30: Replace. Removes one download from the download client, blocklists that copy and searches for another
   // ("Blocklist and Search" in the app). The queue id is a whole number; a bad one sends /queue/0, which the app refuses.
   // The only DELETE in this package. Nothing in the library (no show, movie or file) is deleted.
@@ -64,6 +67,9 @@ const CALLS = [
   ['radarr', 'make_delete_tag', 'post', '/api/v3/tag', '{"label": "delete"}'],
   ['radarr', 'mark_delete', 'put', '/api/v3/movie/editor',
     '{"movieIds": [{{ movie_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "add"}'],
+  // v0.32: Undo Delete (as for Sonarr above).
+  ['radarr', 'undo_delete', 'put', '/api/v3/movie/editor',
+    '{"movieIds": [{{ movie_id | int(0) }}], "tags": {{ [tag_id] | map("int") | select(">", 0) | list | to_json }}, "applyTags": "remove"}'],
   // v0.30: Replace (as for Sonarr above).
   ['radarr', 'replace', 'delete', '/api/v3/queue/{{ queue_id | int(0) }}?removeFromClient=true&blocklist=true&skipRedownload=false'],
 ];
@@ -89,9 +95,9 @@ const HEAD = `# Family dashboard: TV & Movies (Sonarr, Radarr). Optional; instal
 #   the app's "Accept self-signed certificate" switch (input_boolean below, Settings → Movies & TV) is on.
 # - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
 #   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes), mark a show or movie
-#   for delete, replace one download. The dashboard sends a command name and these values.
+#   for delete and undo that, replace one download. The dashboard sends a command name and these values.
 #   Mark for delete: make the "delete" tag, add one existing tag to one show or movie (the dashboard only ever sends "delete").
-#   It never removes a tag. Replace removes one download from the download client and blocklists that copy (the app then
+#   Undo removes one tag from one show or movie; the dashboard only ever sends "delete". Replace removes one download from the download client and blocklists that copy (the app then
 #   looks for another); no show, movie or file in the library is deleted. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
 input_text:

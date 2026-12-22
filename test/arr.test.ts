@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT } from '../src/arr.ts';
-import { DELETE_TAG, DEL_CMDS, addedSince, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
+import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
 const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, unknown> = {}) => ({
@@ -105,11 +105,17 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
     const names = [...relay.matchAll(/^  (\w+):/gm)].map((m) => m[1]).sort();
     assert.deepEqual(names, [...Object.values(ARR), ...Object.values(ARR).map((c) => `${c}_insecure`)].sort(), 'rest_command names are exactly ARR and their _insecure twins');
     assert.ok(!/^\s*url: .*delete/im.test(code), 'no path that deletes');
-    assert.ok(!/delete/i.test(noReplace.replace(/family_dash_\w+_(make_delete_tag|mark_delete)(_insecure)?:/g, '').replace(/"label": "delete"/g, '')), 'no other "delete"');
+    assert.ok(!/delete/i.test(noReplace.replace(/family_dash_\w+_(make_delete_tag|mark_delete|undo_delete)(_insecure)?:/g, '').replace(/"label": "delete"/g, '')), 'no other "delete"');
     for (const m of code.matchAll(/make_delete_tag(?:_insecure)?:\n((?:    .*\n)*)/g)) assert.match(m[1], /payload: '\{"label": "delete"\}'/);
     const marks = [...code.matchAll(/mark_delete(?:_insecure)?:\n((?:    .*\n)*)/g)];
     assert.equal(marks.length, 4, 'two apps, each with an _insecure twin');
-    for (const m of marks) assert.match(m[1], /"applyTags": "add"/, 'tags are only ever added');
+    for (const m of marks) assert.match(m[1], /"applyTags": "add"/, 'Delete only adds a tag');
+    // v0.32: Undo is the one call that takes a tag off; nothing else in the file removes or replaces
+    const undos = parts.filter(([n]) => /_undo_delete(_insecure)?$/.test(n));
+    assert.equal(undos.length, 4, 'Undo: two apps, each with an _insecure twin');
+    for (const [n, body] of undos) assert.match(body, /"applyTags": "remove"/, n);
+    assert.equal((code.match(/"applyTags": "remove"/g) ?? []).length, 4, 'no other "remove"');
+    assert.doesNotMatch(code, /"applyTags": "replace"/);
     assert.ok(!/api[_-]?key\s*[:=]\s*[^!\s]/i.test(y.replace(/^#.*$/gm, '').replace(/X-Api-Key: !secret \w+/g, '')));
     // every value in a body is cast: a whole number, or JSON (a quoted string, true/false, or an int list)
     for (const m of y.matchAll(/payload: '(.*)'/g)) for (const [, expr] of m[1].matchAll(/\{\{(.*?)\}\}/g)) assert.match(expr, /\|\s*(int\(0\)|to_json)\s*$/, expr);
@@ -543,12 +549,12 @@ test('namedTags: the delete tag is never named, even when the settings name it',
   }
 });
 
-test('addedSince: a library load keeps the ids a Delete added while it was in flight', () => {
-  // The load began with [1] hidden; its lists predate the tag on 5, so it computed [1]. Delete added 5 meanwhile.
-  assert.deepEqual(addedSince([1], [1], [1, 5]), [1, 5]);
-  assert.deepEqual(addedSince([1, 2], [1], [1]), [1, 2]); // nothing added: the load's own answer
-  assert.deepEqual(addedSince([], [1], []), []); // the PM removed the tag: everything shows again
-  assert.deepEqual(addedSince([5], [], [5]), [5]); // already in the load's answer: no twin
+test('changedSince: a library load keeps what a Delete added and an Undo took away while it was in flight', () => {
+  assert.deepEqual(changedSince([1], [1], [1, 5]), [1, 5]);
+  assert.deepEqual(changedSince([1, 2], [1], [1]), [1, 2]); // nothing changed: the load's own answer
+  assert.deepEqual(changedSince([], [1], []), []); // the PM removed the tag: everything shows again
+  assert.deepEqual(changedSince([5], [], [5]), [5]); // already in the load's answer: no twin
+  assert.deepEqual(changedSince([1, 5], [1, 5], [1]), [1]); // an Undo of 5 while the load ran
 }); 
 
 test('hideDeleted: the shows and movies, with their missing episodes and queue items; twice is the same as once', () => {
@@ -622,7 +628,7 @@ test('Watching: the filter reads monitored, not the chip’s unwatched flag', ()
 });
 
 test('Watching: true keeps watched titles, false the others; with and without Missing only; before sorting', () => {
-  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: 1, title, sub: '', poster: '', mono: 'X', missing, downloading: false, soon: false, unwatched: !monitored, monitored, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
+  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: 1, title, sub: '', poster: '', mono: 'X', missing, downloading: false, soon: false, unwatched: !monitored, monitored, gap: false, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
   const list = [mk('Beta', true, 0), mk('Alpha', true, 2), mk('Delta', false, 0), mk('Gamma', false, 3)];
   const names = (v: ShowVM[]) => v.map((x) => x.title);
   assert.deepEqual(names(sortShows(list, false, 'todo', true)), ['Alpha', 'Beta']);
@@ -701,15 +707,131 @@ test('Replace never sends a bad queue id', async () => {
 
 test('readLibView: each tab keeps its own switches; bad input falls back field by field', () => {
   const d = LIB_DEFAULT;
-  const v = { tv: { watching: false, missOnly: false }, mv: { watching: true, missOnly: true } };
+  const v = { tv: { watching: false, missOnly: false, sort: 'az' as const }, mv: { watching: true, missOnly: true, sort: 'todo' as const } };
   assert.deepEqual(readLibView(JSON.stringify(v)), v, 'round trip');
   assert.deepEqual(readLibView(null), d);
   assert.deepEqual(readLibView(undefined), d);
   assert.deepEqual(readLibView('{'), d);
   assert.deepEqual(readLibView('[1]'), d);
   assert.deepEqual(readLibView('null'), d);
-  assert.deepEqual(readLibView('{"tv":{"watching":false}}'), { tv: { watching: false, missOnly: false }, mv: d.mv }, 'a missing field and a missing tab take their defaults');
+  assert.deepEqual(readLibView('{"tv":{"watching":false}}'), { tv: { watching: false, missOnly: false, sort: 'todo' }, mv: d.mv }, 'a missing field and a missing tab take their defaults');
+  assert.deepEqual(readLibView('{"tv":{"watching":false,"missOnly":true}}').tv, { watching: false, missOnly: true, sort: 'todo' }, 'a value stored by v0.31, without an order');
+  for (const bad of ['"za"', '1', 'null', '["az"]']) assert.equal(readLibView(`{"tv":{"sort":${bad}}}`).tv.sort, 'todo', bad);
+  assert.equal(readLibView('{"mv":{"sort":"az"}}').mv.sort, 'az');
   assert.deepEqual(readLibView('{"mv":{"missOnly":"yes"}}'), d, 'a string is not a switch');
   assert.deepEqual(readLibView('{"tv":5,"mv":null}'), d);
   assert.equal(LIB_KEY, 'family-dash-library');
+});
+
+// ---------- v0.32: Missing only follows Watching, "N more", Undo Delete and its list, Replace on a sheet ----------
+
+type Season = NonNullable<Series['seasons']>[number];
+const season = (seasonNumber: number, statistics?: Season['statistics']): Season => ({ seasonNumber, monitored: true, ...(statistics ? { statistics } : {}) });
+const one = (s: Partial<Series>) => seriesVMs([{ id: 1, title: 'Robin', monitored: false, status: 'continuing', ...s } as Series], [], [], 'Etc/GMT')[0];
+
+test('gap: an unwatched show with something out and no file; a season that has not started is not one', () => {
+  const files = (episodeFileCount: number, totalEpisodeCount: number, episodeCount = totalEpisodeCount, nextAiring?: string) => ({ episodeFileCount, totalEpisodeCount, episodeCount, ...(nextAiring ? { nextAiring } : {}) });
+  assert.equal(one({ seasons: [season(1, files(3, 6))] }).gap, true, 'part of the files');
+  assert.equal(one({ seasons: [season(1, files(0, 6, 0))] }).gap, true, 'none, episodes off, no dates');
+  assert.equal(one({ seasons: [season(1, files(6, 6))] }).gap, false, 'all');
+  assert.equal(one({ monitored: true, seasons: [season(1, files(0, 6))] }).gap, false, 'watched: the app counts it itself');
+  assert.equal(one({ status: 'upcoming', seasons: [season(1, files(0, 6, 0))] }).gap, false, 'upcoming');
+  assert.equal(one({ seasons: [season(1, files(6, 6)), season(2, files(0, 8, 0, '2030-01-01T00:00:00Z'))] }).gap, false, 'every aired episode, and a dated new season');
+  assert.equal(one({ seasons: [season(1, files(2, 6, 4, '2030-01-01T00:00:00Z'))] }).gap, true, 'aired episodes missing, even with more to come');
+  assert.equal(one({ seasons: [season(0, files(0, 3)), season(1, files(6, 6))] }).gap, false, 'specials never count');
+  assert.equal(unwatchedGap({ id: 1, title: 'x', monitored: false, statistics: { episodeFileCount: 6, totalEpisodeCount: 12 } }), true, 'no season counts: the series totals');
+  assert.equal(unwatchedGap({ id: 1, title: 'x', monitored: false, statistics: { episodeFileCount: 12, totalEpisodeCount: 12 } }), false);
+});
+
+test('gap: an unwatched movie that is out and has no file', () => {
+  const mv = (m: Partial<Parameters<typeof movieVMs>[0][number]>) => movieVMs([{ id: 1, title: 'Robin', monitored: false, hasFile: false, isAvailable: true, ...m }], [])[0];
+  assert.equal(mv({}).gap, true);
+  assert.equal(mv({ isAvailable: false }).gap, false, 'not out');
+  assert.equal(mv({ hasFile: true }).gap, false);
+  assert.equal(mv({ monitored: true }).gap, false, 'watched: missing says it');
+});
+
+test('gap: an unwatched show with no files reads "Not watching", not "Not out yet"', () => {
+  const v = one({ statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6 }, seasons: [season(1, { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 6 })] });
+  assert.equal(v.soon, false);
+  assert.equal(chipOf(v, false).label, 'Not watching');
+  const soon = one({ status: 'upcoming', statistics: { episodeCount: 0 } });
+  assert.equal(soon.soon, true);
+});
+
+test('Missing only follows Watching: watched titles by what the app counts, unwatched by their gap', () => {
+  const tv = seriesVMs([
+    { id: 1, title: 'Watched gap', monitored: true }, { id: 2, title: 'Watched full', monitored: true },
+    { id: 3, title: 'Off gap', monitored: false, statistics: { episodeFileCount: 1, totalEpisodeCount: 6 } },
+    { id: 4, title: 'Off full', monitored: false, statistics: { episodeFileCount: 6, totalEpisodeCount: 6 } },
+  ] as Series[], [{ id: 11, seriesId: 1 }], [], 'Etc/GMT');
+  assert.deepEqual(sortShows(tv, true, 'az', true).map((v) => v.title), ['Watched gap']);
+  assert.deepEqual(sortShows(tv, true, 'az', false).map((v) => v.title), ['Off gap']);
+});
+
+test('hiddenMatches: the first switch that shows a match, in order; null when there is nothing to say', () => {
+  const mk = (title: string, monitored: boolean, missing: number): ShowVM => ({ kind: 'tv', id: title.length, title, sub: '', poster: '', mono: 'X', missing, downloading: false, soon: false, unwatched: false, monitored, gap: false, key: title.toLowerCase(), fold: title.toLowerCase(), alt: '' });
+  const all = [mk('Boats', false, 0), mk('Boats Two', false, 0), mk('Full Harbor', true, 0), mk('Quiet Cove', false, 0), mk('Gap Cove', true, 2)];
+  const view = (watching: boolean, missOnly: boolean) => ({ watching, missOnly });
+  assert.deepEqual(hiddenMatches(all, 'boats', view(true, false)), { n: 2, words: '2 more with Watching off' });
+  assert.deepEqual(hiddenMatches(all, 'harbor', view(false, false)), { n: 1, words: '1 more with Watching on' });
+  assert.deepEqual(hiddenMatches(all, 'harbor', view(true, true)), { n: 1, words: '1 more with Missing only off' });
+  assert.deepEqual(hiddenMatches(all, 'quiet', view(true, true)), { n: 1, words: '1 more with Watching off and Missing only off' });
+  assert.deepEqual(hiddenMatches(all, 'harbor', view(false, true)), { n: 1, words: '1 more with Watching on and Missing only off' });
+  assert.equal(hiddenMatches(all, '', view(true, false)), null, 'no words');
+  assert.equal(hiddenMatches(all, '   ', view(true, false)), null);
+  assert.equal(hiddenMatches(all, 'zzzz', view(true, false)), null, 'no title matches at all');
+  assert.equal(hiddenMatches(all, 'harbor', view(true, false)), null, 'the list has titles');
+});
+
+test('markedVMs: from the fresh list, else what was there; by id, in A–Z order', () => {
+  const vms = (list: Array<[number, string]>) => movieVMs(list.map(([id, title]) => ({ id, title })), []);
+  const fresh = vms([[1, 'Zebra'], [2, 'The Apple'], [3, 'Other'], [4, 'Twin'], [5, 'Twin']]);
+  const names = (v: ShowVM[]) => v.map((x) => `${x.id}:${x.title}`);
+  assert.deepEqual(names(markedVMs([], fresh, [1, 2])), ['2:The Apple', '1:Zebra']);
+  const prev = markedVMs([], fresh, [1, 2]);
+  assert.deepEqual(names(markedVMs(prev, undefined, [1, 2])), ['2:The Apple', '1:Zebra'], 'no fresh list keeps the last rows');
+  assert.deepEqual(names(markedVMs(prev, undefined, [1])), ['1:Zebra'], 'an id gone from the hidden ids leaves');
+  assert.deepEqual(names(markedVMs(prev, vms([[2, 'The Apple']]), [1, 2])), ['2:The Apple'], 'a fresh list is the truth');
+  assert.deepEqual(names(markedVMs([], [...fresh, ...fresh], [1])), ['1:Zebra'], 'one id twice gives one row');
+  assert.deepEqual(names(markedVMs([], fresh, [4, 5])), ['4:Twin', '5:Twin'], 'two ids with one title are two rows');
+});
+
+test('undoOffNote: the app’s words and the time while it is down; the offline words win; nothing when Undo is on', () => {
+  const down = { fails: 2, since: 1, msg: 'Couldn’t reach Radarr', okAt: 5 };
+  assert.equal(undoOffNote(down, true, '3:12 PM'), 'Couldn’t reach Radarr. Showing what was here at 3:12 PM. Undo is off until it’s back.');
+  assert.equal(undoOffNote(down, false, '3:12 PM'), 'This screen is offline. Showing what was here at 3:12 PM. Undo is off until it’s back.');
+  assert.equal(undoOffNote({ ...down, fails: 1 }, true, '3:12 PM'), '', 'one blip');
+  assert.equal(undoOffNote(undefined, true, '3:12 PM'), '');
+});
+
+test('arrCanUndo: per app; UNDO_CMD is not one of Delete’s calls', () => {
+  const h = (names: string[]) => ({ services: { rest_command: Object.fromEntries(names.map((n) => [n, {}])) } }) as never;
+  assert.equal(arrCanUndo(h([ARR.sUndoDelete]), 'sonarr'), true);
+  assert.equal(arrCanUndo(h([ARR.sUndoDelete]), 'radarr'), false);
+  assert.equal(arrCanUndo({} as never, 'sonarr'), false);
+  assert.equal(arrCanDelete(h([ARR.sMakeDelTag, ARR.sMarkDelete]), 'sonarr'), true, 'Delete stays with a package from before Undo');
+  for (const app of ['sonarr', 'radarr'] as const) assert.ok(!Object.values(DEL_CMDS[app]).includes(UNDO_CMD[app]));
+});
+
+test('Undo never sends a bad id', async () => {
+  const sent: unknown[] = [];
+  const h = { states: {}, services: { rest_command: {} }, callService: async (_d: string, svc: string, data: unknown) => { sent.push([svc, data]); return { response: { status: 200, content: {} } }; } } as never;
+  await assert.rejects(arrCall(h, ARR.sUndoDelete, { series_id: 0, tag_id: 9 }), /bad id/);
+  await assert.rejects(arrCall(h, ARR.sUndoDelete, { series_id: 2, tag_id: '9' }), /bad id/);
+  await assert.rejects(arrCall(h, ARR.mUndoDelete, { movie_id: 2.5, tag_id: 9 }), /bad id/);
+  assert.equal(sent.length, 0);
+  await arrCall(h, ARR.sUndoDelete, { series_id: 2, tag_id: 9 });
+  assert.deepEqual(sent, [[ARR.sUndoDelete, { series_id: 2, tag_id: 9 }]]);
+});
+
+test('downloadsOf: a season pack is one row with its count; other titles and the other app stay out', () => {
+  const rec = (id: number, seriesId: number, downloadId?: string) => ({ id, seriesId, status: 'downloading', size: 100, sizeleft: 50, ...(downloadId ? { downloadId } : {}) });
+  const q = queueVMs([rec(5, 1, 'pack'), rec(4, 1, 'pack'), rec(6, 1, 'solo'), rec(7, 2, 'other'), rec(8, 1)],
+    [{ id: 9, movieId: 1, status: 'downloading', size: 100, sizeleft: 50, downloadId: 'pack' }]);
+  const rows = downloadsOf(q, 'tv', 1).map((d) => [d.row.id, d.n]).sort((a, b) => a[0] - b[0]);
+  assert.deepEqual(rows, [[4, 2], [6, 1], [8, 1]], 'the pack is its lowest queue id; no downloadId is its own row');
+  assert.deepEqual(downloadsOf(q, 'mv', 1).map((d) => [d.row.id, d.n]), [[9, 1]]);
+  assert.deepEqual(downloadsOf(q, 'tv', 3), []);
+  assert.deepEqual(downloadsOf(queueVMs([{ id: 1, status: 'downloading' }], []), 'tv', 0), [], 'a record with no title id belongs to no sheet');
 });

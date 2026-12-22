@@ -31,7 +31,7 @@ import { type ArtSource, editMode, effective, SETTINGS_KEY, validate, type EditM
 import { LiveStream } from './camera-stream';
 import {
   type ArrHealth, personKey, type Tag, type AddOpt, type FoundVM, type Monitor, type Quality, type RootFolder, type When,
-  type ArrLib, type SortMode, type ArrApp, type ArrTab, type Episode, type Profile, type LibView, LIB_DEFAULT, LIB_KEY, readLibView,
+  type ArrLib, type ArrApp, type ArrTab, type Episode, type Profile, type LibView, type ShowVM, LIB_DEFAULT, LIB_KEY, readLibView,
 } from './arr';
 import { styles } from './styles';
 import { clock, hour24, longDate, type CalRange } from './time';
@@ -40,7 +40,7 @@ import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type Vie
 import { loadPins, onPinAdmin, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
-import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, showPop } from './screens/media-arr';
+import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
 import { renderMedia, sheetShow } from './screens/media';
 import {
   renderChip, renderLights, renderNow, renderScenes, sheetBatteries, sheetForecast, shownEvents, stripItems,
@@ -178,16 +178,19 @@ export class FamilyDashPanel extends LitElement {
   /** The library's two switches, per tab (v0.30), kept in localStorage (LIB_KEY) on this screen. Watching on shows the titles the app watches, off the others. */
   @state() libView: Record<ArrTab, LibView> = LIB_DEFAULT;
   /** Replace on a Downloading row (v0.30): which row, and where it is. One row at a time. `done` shows "Looking for another copy" for a while. */
-  @state() arrRep: { key: string; state: 'confirm' | 'busy' | 'done' | 'err'; msg?: string; title?: string } | null = null;
+  /** Replace in progress. `place` is where it was opened (none once done: the card says so, and so does the title's own sheet); `item` its show or movie. */
+  @state() arrRep: { key: string; state: 'confirm' | 'busy' | 'done' | 'err'; msg?: string; title?: string; place?: 'card' | 'sheet'; item?: number } | null = null;
   /** The library's search and order, per tab, for this session only (v0.21). */
   @state() arrQ: Record<ArrTab, string> = { tv: '', mv: '' };
-  @state() arrSort: Record<ArrTab, SortMode> = { tv: 'todo', mv: 'todo' };
   /** The A–Z strip under a finger: the letter in the bubble and where the finger is. */
   @state() azAt: { letter: string; y: number; x: number } | null = null;
   azDrag?: { id: number; moved: boolean; tab: ArrTab };
   @state() arr: ArrLib = {};
   /** Ids of the shows (tv) and movies (mv) tagged "delete": hidden from every list (v0.24). */
   @state() arrHidden: { tv: number[]; mv: number[] } = { tv: [], mv: [] };
+  /** The titles Delete hid, for the Marked for delete list (v0.32), and the one Undo in progress there. */
+  @state() arrMarked: Record<ArrTab, ShowVM[]> = { tv: [], mv: [] };
+  @state() arrUndo: { key: string; state: 'busy' | 'err' | 'done'; title: string; msg?: string } | null = null;
   @state() arrAll: 'idle' | 'searching' = 'idle';
   /** The open show's episodes and its search: searching, found N, or still looking. */
   @state() arrShow: { key: string; eps?: Episode[]; state: 'idle' | 'searching' | 'found' | 'still'; found?: number; err?: string; del?: 'confirm' | 'busy' } | null = null;
@@ -763,12 +766,15 @@ export class FamilyDashPanel extends LitElement {
 
   closeSheet = () => {
     if (this.sheet?.kind === 'pin') { this.pad = null; this.padThen = null; }
+    const marked = this.sheet?.kind === 'marked';
     const back = this.sheet && 'back' in this.sheet ? this.sheet.back : undefined; // the chore form and the snooze prompt return to the sheet they came from
     this.sheet = back ?? null;
     this.preview = null;
     const o = this.opener;
     this.opener = undefined;
     if (o?.isConnected) requestAnimationFrame(() => o.focus());
+    // The button that opens Marked for delete goes with the last Undo, and a PIN pad in between forgets it: the Media tab takes focus.
+    else if (marked) requestAnimationFrame(() => this.renderRoot.querySelector<HTMLElement>('.mediah [role=tab][aria-selected="true"]')?.focus());
   };
 
   go(v: View) {
@@ -817,7 +823,7 @@ export class FamilyDashPanel extends LitElement {
     else this.call('light', 'turn_off', entity);
   }
 
-  lock = () => { this.adultBy = null; if (this.sheet?.kind === 'pin') this.closeSheet(); else if (writeSheet(this.sheet)) this.sheet = null; };
+  lock = () => { this.adultBy = null; if (this.sheet?.kind === 'pin' || this.sheet?.kind === 'marked') this.closeSheet(); else if (writeSheet(this.sheet)) this.sheet = null; };
 
   savePins(r: PinRecord) { return savePins(this, r); }
 
@@ -945,6 +951,7 @@ export class FamilyDashPanel extends LitElement {
         label = vm.title; body = sheetShow(this, vm); break;
       }
       case 'arradd': label = s.tab === 'tv' ? 'Add a show' : 'Add a movie'; body = sheetArrAdd(this, s.tab); break;
+      case 'marked': label = 'Marked for delete'; body = sheetMarked(this); break;
       case 'strip': label = 'Notices'; body = html`<div class="strip col">${this.stripItems().map((a) => renderChip(this, a))}</div>`; break;
       case 'appliance': {
         const a = house(this.hass).appliances.find((x) => x.id === s.id);

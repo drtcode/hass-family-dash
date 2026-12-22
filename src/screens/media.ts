@@ -12,11 +12,11 @@ import { openSettings } from './settings';
 import {
   isDown, namedTags, appOf, arrCanAdd, qualityOf, tiersFor, ARR, arrCall, arrMessage, arrSetup, arrTabs, chipOf, queueVMs,
   records, seasonsVM, sortShows, airMeta, arrCanWatch, chunks, itemTags, movieMeta, ownerOf, arrCanDelete, AZ, bucket,
-  filterShows, letters, addOff, arrCanReplace, sameDownload, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
+  filterShows, letters, addOff, arrCanReplace, sameDownload, hiddenMatches, downloadsOf, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
 } from '../arr';
 import {
   arrCfgEff, arrDelete, arrMissing, arrRefresh, arrReplace, arrSearchAll, arrSearchShow, arrSetQuality, arrVMs, gate, openArrAdd, openShow,
-  previewBtn, qualSeg, searchFor, setLibView, whoAv,
+  openMarked, previewBtn, qualSeg, searchFor, setLibView, whoAv,
 } from './media-arr';
 import { atTime, icon, posterImg } from './shared';
 
@@ -64,27 +64,30 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
         <span>We’ll keep trying while Media is open.${isDown(hl) ? ` Since ${atTime(hl.since, host.hass!.config.time_zone)}.` : ''}</span>${retry}</div>`;
   }
   const all = arrVMs(host, tab);
-  const mode = host.arrSort[tab];
   const term = host.arrQ[tab];
   const lv = host.libView[tab];
+  const mode = lv.sort;
   const list = filterShows(sortShows(all, lv.missOnly, mode, lv.watching), term);
   const strip = all.length >= 20;
   const q = queueVMs(a.sQueue ?? [], a.mQueue ?? []);
   const waiting = q.filter((x) => x.waiting).length;
   const miss = arrMissing(host);
+  const marked = host.arrMarked.tv.length + host.arrMarked.mv.length; // both apps together
   const seen = new Set<string>();
   // Missing only wins the words; else the Watching switch says which half is empty (v0.29)
   const half = lv.watching ? 'watched' : 'unwatched';
   // Find matches no title on this tab at all (Watching and Missing only set aside): Search for it opens Add where Add is offered (v0.30)
   const nowhere = !!term.trim() && !filterShows(all, term).length;
   const canSearch = nowhere && arrCanAdd(host.hass!, app);
+  const more = list.length ? null : hiddenMatches(all, term, lv);
   const empty = term.trim()
     ? html`<div class="empty"><b>${nowhere ? `Nothing in ${tab === 'tv' ? 'TV' : 'Movies'} matches “${term.trim()}”` : lv.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing ${half} matches “${term.trim()}”`}</b>
+          ${more ? html`<span class="libmore">${more.words}</span>` : nothing}
           <div class="libacts">
             ${canSearch ? html`<button class="libsearchfor" ?disabled=${addOff(hl, host.online)} @click=${(e: Event) => searchFor(host, tab, term, e)}>Search for it</button>` : nothing}
             <button class="libclear" @click=${() => libClear(host, tab)}>Clear</button>
           </div></div>`
-    : html`<div class="empty"><b>${lv.missOnly ? 'Nothing missing' : !all.length ? 'Nothing here yet' : lv.watching ? 'Nothing watched' : 'Everything is watched'}</b><span>${lv.missOnly ? 'Everything is here.' : ''}</span></div>`;
+    : html`<div class="empty"><b>${lv.missOnly ? 'Nothing missing' : !all.length ? 'Nothing here yet' : lv.watching ? 'Nothing watched' : 'Everything is watched'}</b><span>${lv.missOnly ? (lv.watching ? 'Everything is here.' : 'Everything not watched is here.') : ''}</span></div>`;
   return html`${isDown(hl) ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span><b>${hl!.msg}.</b> Showing what was here at ${atTime(hl!.okAt, host.hass!.config.time_zone)}.</span>${retry}</div>` : nothing}
       <div class="lib ${strip ? 'az' : ''}">
         <div class="libbar">
@@ -97,7 +100,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
           </div>
           <div class="seg libsort" role="group" aria-label="Order">
             ${([['todo', 'To do first'], ['az', 'A–Z']] as Array<[SortMode, string]>).map(([m, l]) => html`<button aria-pressed=${mode === m ? 'true' : 'false'}
-              @click=${() => { host.arrSort = { ...host.arrSort, [tab]: m }; }}>${l}</button>`)}
+              @click=${() => setLibView(host, tab, { sort: m })}>${l}</button>`)}
           </div>
           <button class="libtoggle watching" aria-pressed=${lv.watching ? 'true' : 'false'} @click=${() => setLibView(host, tab, { watching: !lv.watching })}>Watching</button>
           <button class="libtoggle missonly" aria-pressed=${lv.missOnly ? 'true' : 'false'} @click=${() => setLibView(host, tab, { missOnly: !lv.missOnly })}>Missing only</button>
@@ -115,10 +118,11 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
         </section>
         ${strip ? azStrip(host, tab, letters(list)) : nothing}
         <aside class="libside">
+          ${marked ? html`<button class="markedbtn" @click=${(e: Event) => openMarked(host, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}${marked} marked for delete</button>` : nothing}
           <section class="card dlq" aria-labelledby="dlq">
             <div class="hd"><h2 id="dlq">Downloading</h2><span class="num">${q.length ? `${q.length - waiting} active${waiting ? ` · ${waiting} waiting` : ''}` : ''}</span></div>
             ${host.arrRep?.state === 'done' ? html`<p class="repdone" role="status">Looking for another copy of ${host.arrRep.title}.</p>` : nothing}
-            ${q.length ? q.map((x) => queueRow(host, x, q)) : html`<p class="muted">Nothing downloading.</p>`}
+            ${q.length ? q.map((x) => queueRow(host, x, q, { place: 'card', first: x.title })) : html`<p class="muted">Nothing downloading.</p>`}
           </section>
           <section class="card missbox" aria-label="Missing">
             <p><b class="num">${miss.total} missing</b> <span class="muted">${miss.total ? `across ${miss.titles} ${miss.titles === 1 ? 'show or movie' : 'shows and movies'}` : ''}</span></p>
@@ -130,38 +134,45 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
 }
 
 /**
- * One Downloading row, with Replace at its right. The button is absent when the package lacks that app's call and on a download that is
- * done (being added). Grown-up: a tap swaps the row for a confirm row (Cancel, Hold to replace). Kid-safe: a lock, the PIN, then the same
- * confirm row, shown only in adult mode, as Delete's. Each row follows its own app's health (HA4): the card lists both apps' downloads.
+ * One download's row, with Replace at its right: on the Downloading card, and on the sheet of the title it belongs to (v0.32). The
+ * button is absent when the package lacks that app's call and on a download that is done (being added). Grown-up: a tap swaps the row
+ * for a confirm row (Cancel, Hold to replace). Kid-safe: a lock, the PIN, then the same confirm row, shown only in adult mode, as
+ * Delete's. Each row follows its own app's health (HA4). The confirm, busy and error rows draw only where they were opened.
+ * `first` is the row's first line: the title on the card, the episode on a sheet (`reopen` brings the sheet back after a PIN).
  */
-function queueRow(host: FamilyDashPanel, x: QueueVM, all: QueueVM[]): TemplateResult {
+function queueRow(host: FamilyDashPanel, x: QueueVM, all: QueueVM[], o: { place: 'card' | 'sheet'; first: string; reopen?: (pinned: boolean) => void }): TemplateResult {
+  const { place, first } = o;
   const app = appOf(x.kind);
-  const rep = host.arrRep?.key === x.key ? host.arrRep : null;
+  const rep = host.arrRep?.key === x.key && host.arrRep.place === place ? host.arrRep : null;
   const off = addOff(host.arrHealth[app], host.online);
   const busy = rep?.state === 'busy';
+  const name = place === 'card' ? x.title : `${x.title}, ${first}`;
+  const scope = place === 'card' ? '.dlq' : '.showsheet'; // the same download can be on both
   const setRep = (state: 'confirm' | undefined, focus: string) => {
-    host.arrRep = state ? { key: x.key, state, title: x.title } : null;
-    host.updateComplete.then(() => requestAnimationFrame(() => host.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped
+    host.arrRep = state ? { key: x.key, state, title: x.title, place, item: x.item } : null;
+    if (state && place === 'sheet' && host.arrShow?.del === 'confirm') host.arrShow = { ...host.arrShow, del: undefined }; // one confirm row at a time
+    host.updateComplete.then(() => requestAnimationFrame(() => host.renderRoot.querySelector<HTMLElement>(`${scope} ${focus}`)?.focus())); // queried: the row was just swapped
   };
   if (rep && (rep.state === 'confirm' || busy) && (!host.kidSafe || busy)) {
     const n = sameDownload(all, x);
-    return html`<div class="qrow reprow" role="group" aria-label=${`Replace ${x.title}`}>
-        <b>${x.title}</b>
+    return html`<div class="qrow reprow" role="group" aria-label=${`Replace ${name}`}>
+        <b>${first}</b>
         <p>${busy ? 'Replacing…' : n > 1 ? `This drops the whole download: ${n} episodes. Look for another copy?` : 'Drop this download and look for another copy?'}</p>
         <div class="repbtns">
           <button class="repcancel" ?disabled=${busy} @click=${() => setRep(undefined, `.qrepl[data-rep="${x.key}"]`)}>Cancel</button>
           <hold-button class="rephold" ?disabled=${off || busy} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${busy ? 'Replacing…' : 'Hold to replace'}
-            spoken=${`Replace ${x.title}, hold`} duration="1200" @confirm=${() => (host.kidSafe ? setRep(undefined, `.qrepl[data-rep="${x.key}"]`) : arrReplace(host, x))}></hold-button>
+            spoken=${`Replace ${name}, hold`} duration="1200" @confirm=${() => (host.kidSafe ? setRep(undefined, `.qrepl[data-rep="${x.key}"]`) : arrReplace(host, x, place))}></hold-button>
         </div>
       </div>`;
   }
   const canReplace = arrCanReplace(host.hass!, app) && !x.importing;
+  const held = host.arrRep?.state === 'busy' || (place === 'sheet' && host.arrShow?.del === 'busy');
   return html`<div class="qrow ${canReplace ? 'hasrep' : ''}">
-      <b>${x.title}</b><span class="muted">${x.what}</span>
+      <b>${first}</b>${place === 'card' ? html`<span class="muted">${x.what}</span>` : nothing}
       <div class="qbar"><span class="prog" role="progressbar" aria-valuenow=${x.pct} aria-valuemin="0" aria-valuemax="100" aria-label=${`${x.title} downloaded`}><i style="width:${x.pct}%" class=${x.pct >= 100 ? 'done' : ''}></i></span><small class="num">${x.left}</small></div>
       ${rep?.state === 'err' ? html`<small class="repmsg" role="status">${rep.msg}</small>` : nothing}
-      ${canReplace ? html`<button class="qrepl" data-rep=${x.key} aria-label=${`Replace ${x.title}`} ?disabled=${off || !!host.arrRep && host.arrRep.state === 'busy'}
-        @click=${(e: Event) => gate(host, true, () => setRep('confirm', '.repcancel'), e)}>${icon(host.kidSafe ? mdiLockOutline : mdiFindReplace)}</button>` : nothing}
+      ${canReplace ? html`<button class="qrepl" data-rep=${x.key} aria-label=${`Replace ${name}`} ?disabled=${off || held}
+        @click=${(e: Event) => gate(host, true, (pinned) => { o.reopen?.(pinned); setRep('confirm', '.repcancel'); }, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiFindReplace)}</button>` : nothing}
     </div>`;
 }
 
@@ -233,7 +244,7 @@ export function azUp(host: FamilyDashPanel, e: PointerEvent) {
 
 /** Switch to A–Z if needed, then put the first title under `letter` at the top. */
 export async function azJump(host: FamilyDashPanel, tab: ArrTab, letter: string) {
-  if (host.arrSort[tab] !== 'az') { host.arrSort = { ...host.arrSort, [tab]: 'az' }; await host.updateComplete; }
+  if (host.libView[tab].sort !== 'az') { setLibView(host, tab, { sort: 'az' }); await host.updateComplete; }
   const el = host.renderRoot.querySelector(`.poster[data-az="${letter}"]`) as HTMLElement | null;
   el?.scrollIntoView({ block: 'start', behavior: 'instant' as ScrollBehavior });
 }
@@ -319,9 +330,19 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
   const delState = st?.del;
   const setDel = (del: 'confirm' | undefined, focus: string) => {
     host.arrShow = { ...(st ?? { key, state: 'idle' as const }), del };
+    if (del && host.arrRep?.place === 'sheet' && host.arrRep.state !== 'busy') host.arrRep = null; // one confirm row at a time
     host.updateComplete.then(() => requestAnimationFrame(() => host.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped in
   };
   const delOff = addOff(host.arrHealth[app], host.online); // HA4: also while the confirm row is open
+  const repBusy = host.arrRep?.place === 'sheet' && host.arrRep.state === 'busy';
+  // Replace (v0.32): shown only while this title is downloading. The message sits outside the block, which goes with the download.
+  const queue = queueVMs(host.arr.sQueue ?? [], host.arr.mQueue ?? []);
+  const downloads = arrCanReplace(h, app) ? downloadsOf(queue, vm.kind, vm.id) : [];
+  const looking = host.arrRep?.state === 'done' && host.arrRep.item === vm.id && host.arrRep.key.startsWith(vm.kind) ? host.arrRep : null;
+  const downloading = html`${looking ? html`<p class="repdone" role="status">Looking for another copy of ${looking.title}.</p>` : nothing}
+    ${downloads.length ? html`<section class="showdl" aria-label="Downloading"><h3>Downloading</h3>
+      ${downloads.map(({ row, n: count }) => queueRow(host, row, queue, { place: 'sheet', reopen, first: !tv ? 'This movie' : count > 1 ? `${count} episodes` : row.what || vm.title }))}
+    </section>` : nothing}`;
   // The row shows only in adult mode (it ends after grownUpSeconds idle; the PIN opened it, not the screen's mode now), or while a
   // delete that was authorised is in flight. Otherwise the locked Delete button is back and the next tap asks for the PIN again.
   const deleteBlock = !item || !arrCanDelete(h, app) ? nothing
@@ -332,7 +353,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
             <hold-button class="delhold" ?busy=${delState === 'busy'} ?disabled=${delOff} style="--hold-h:var(--tap);--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label=${delState === 'busy' ? 'Deleting…' : 'Hold to delete'}
               spoken=${`Delete ${vm.title}, hold`} duration="1200" @confirm=${() => host.kidSafe ? setDel(undefined, '.delshow') : arrDelete(host, vm)}></hold-button>
           </div></div>`
-    : html`<button class="delshow" ?disabled=${delOff}
+    : html`<button class="delshow" ?disabled=${delOff || repBusy}
           @click=${(e: Event) => gate(host, true, (pinned) => { reopen(pinned); setDel('confirm', '.delcancel'); }, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}Delete</button>`;
   const pills = (m: { id: number; ep: string; name: string; aired: string }) => {
     const s = dlEps.has(m.id) ? 'Downloading' : state === 'searching' ? 'Searching…' : state === 'still' ? 'Still looking' : `Missing · aired ${m.aired}`;
@@ -354,7 +375,9 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
       </div>
       ${quality}
       ${st?.err ? html`<p class="note" role="status">${st.err}</p>` : nothing}
-      ${tv ? (!sv ? html`<p class="muted">Loading episodes…</p>` : html`<div class="seasons">
+      ${tv ? html`<div class="seasons">
+        ${downloading}
+        ${!sv ? html`<p class="muted">Loading episodes…</p>` : html`
         ${series?.monitored === false ? html`<p class="muted small watchnote">Not watching this show. Turn it on in Sonarr first.</p>` : watchNote}
         ${sv.next ? html`<div class="season"><div class="srow"><b>Coming up</b><span class="muted num">${sv.next}</span></div></div>` : nothing}
         ${sv.seasons.map((se) => html`<div class="season">
@@ -364,9 +387,9 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
             arrSetSeason(host, vm, se.n, !se.watching);
           }, e)) : nothing}</div>
           ${se.missing.map(pills)}
-        </div>`)}
-      </div>`)
-    : html`<div class="seasons">${watchNote}<div class="season"><div class="srow"><b>This movie</b>
+        </div>`)}`}
+      </div>`
+    : html`<div class="seasons">${downloading}${watchNote}<div class="season"><div class="srow"><b>This movie</b>
           <span class="muted mstatus">${vm.downloading ? 'Downloading' : movie?.hasFile ? 'Here' : vm.soon ? 'Not out yet' : vm.missing ? 'Missing' : movie?.monitored ? 'Watching for it' : 'Not watching'}</span>
           ${canWatch && movie ? watchBtn(host, 'This movie', !!movie.monitored, !!busy, (e) => gate(host, host.kidSafe, (pinned) => {
           reopen(pinned);

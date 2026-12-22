@@ -157,6 +157,33 @@ const shots = [
   ['phone-media-mv-add-preview-open', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreviewOpen'],
   ['phone-media-mv-add-preview-kiosk', 390, 844, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'mvAddPreview'],
   ['phone-media-mv-add-preview-down', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'mvAddPreviewDown'],
+  // v0.32: the Marked for delete list and its button, Missing only with Watching off, Find's "N more", Replace on a show's sheet
+  ['tablet-media-marked-side', 1097, 617, `?now=${morning}&sun=up&arr=1&arrdel=1&view=media`, 'markedSide'],
+  ['tablet-media-marked-side-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&arrdel=1&view=media`, 'markedSide'],
+  ['phone-media-marked-side', 390, 844, `?now=${morning}&sun=up&arr=1&arrdel=1&view=media`, 'markedSide'],
+  ['phone-media-marked-side-evening', 390, 844, `?now=${evening}&sun=down&arr=1&arrdel=1&view=media`, 'markedSide'],
+  ['tablet-media-marked-sheet', 1097, 617, `?now=${morning}&sun=up&arr=1&arrdel=1&view=media`, 'markedSheet'],
+  ['tablet-media-marked-sheet-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&arrdel=1&view=media`, 'markedSheet'],
+  ['phone-media-marked-sheet', 390, 844, `?now=${morning}&sun=up&arr=1&arrdel=1&view=media`, 'markedSheet'],
+  ['phone-media-marked-sheet-evening', 390, 844, `?now=${evening}&sun=down&arr=1&arrdel=1&view=media`, 'markedSheet'],
+  ['tablet-media-missing-unwatched', 1097, 617, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'missUnwatched'],
+  ['tablet-media-missing-unwatched-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&arrunwatched=1&view=media`, 'missUnwatched'],
+  ['phone-media-missing-unwatched', 390, 844, `?now=${morning}&sun=up&arr=1&arrunwatched=1&view=media`, 'missUnwatched'],
+  ['phone-media-missing-unwatched-evening', 390, 844, `?now=${evening}&sun=down&arr=1&arrunwatched=1&view=media`, 'missUnwatched'],
+  ['tablet-media-find-more', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'findMore'],
+  ['tablet-media-find-more-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&view=media`, 'findMore'],
+  ['phone-media-find-more', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'findMore'],
+  ['phone-media-find-more-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'findMore'],
+  ['tablet-media-show-downloading', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'showDl'],
+  ['tablet-media-show-downloading-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&view=media`, 'showDl'],
+  ['phone-media-show-downloading', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'showDl'],
+  ['phone-media-show-downloading-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'showDl'],
+  ['tablet-media-show-replace-confirm', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media`, 'showDlConfirm'],
+  ['tablet-media-show-replace-confirm-evening', 1097, 617, `?now=${evening}&sun=down&arr=1&view=media`, 'showDlConfirm'],
+  ['phone-media-show-replace-confirm', 390, 844, `?now=${morning}&sun=up&arr=1&view=media`, 'showDlConfirm'],
+  ['phone-media-show-replace-confirm-evening', 390, 844, `?now=${evening}&sun=down&arr=1&view=media`, 'showDlConfirm'],
+  ['tablet-media-marked-side-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&arrdel=1&view=media&user=kiosk&pins=1`, 'markedSide'],
+  ['tablet-media-show-downloading-kiosk', 1097, 617, `?now=${morning}&sun=up&arr=1&view=media&user=kiosk&pins=1`, 'showDl'],
 ];
 
 // Open a detail sheet before the shot.
@@ -229,6 +256,13 @@ const sheets = {
   mvShowLocked: async (p, page) => { await page.evaluate(() => window.dash.el.go('media')); await page.waitForTimeout(700); await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await page.waitForTimeout(700); await p.locator('button.poster', { hasText: 'Under the Old Oak' }).click(); await page.waitForTimeout(1000); },
   setPreviews: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal input.arrpreview').scrollIntoViewIfNeeded(); },
   tvShow: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(1000); },
+  // v0.32. On the phone the side column is under the posters.
+  markedSide: async (p, page) => { await sheets.tv(p, page); await p.locator('button.markedbtn').scrollIntoViewIfNeeded(); },
+  markedSheet: async (p, page) => { await sheets.tv(p, page); await p.locator('button.markedbtn').click(); await page.waitForTimeout(800); },
+  missUnwatched: async (p, page) => { await sheets.tv(p, page); await p.locator('button.missonly').click(); await p.locator('button.watching').click(); await page.waitForTimeout(500); },
+  findMore: async (p, page) => { await sheets.tv(p, page); await p.locator('input.libq').fill('paper boats'); await page.waitForTimeout(500); },
+  showDl: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Backyard Rangers' }).click(); await page.waitForTimeout(1000); },
+  showDlConfirm: async (p, page) => { await sheets.showDl(p, page); await p.locator('dash-modal .showdl button.qrepl').click(); await page.waitForTimeout(500); },
   settingsArt: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal select.artstyle').selectOption('custom'); await page.waitForTimeout(200); await p.locator('dash-modal select.artfit').scrollIntoViewIfNeeded(); },
   artCover: async (p, page) => {
     await page.evaluate(() => { const all = JSON.parse(localStorage.getItem('mock-system-data')); window.dash.sysSet('family-dash-settings', { ...all['family-dash-settings'], art: { ...all['family-dash-settings'].art, fit: 'cover' } }); });

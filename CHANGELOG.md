@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.32.0
+- **Marked for delete:** Media > TV and Movies show **N marked for delete**. It lists what Delete hid, with **Undo** to bring a title back (a grown-up's PIN first on the kid-safe tablet). Nothing is deleted.
+- **Fixed:** **Missing only** now follows the **Watching** switch. With Watching off it lists the titles that aren't watched and have something out that isn't here.
+- **Changed:** TV and Movies each remember **To do first** or **A–Z** on this screen.
+- **Changed:** when Find comes up empty because a switch hides the title, it says how many more there are and which switch.
+- **Replace** is now on a show's or movie's page too, while it is downloading (hold to confirm; a grown-up's PIN first on the kid-safe tablet).
+- **Run the `--arr` installer line again** (Undo needs a new call; until then the list shows without Undo).
+- **Run the `--chores` installer line again** (only its version number changed, so it can wait).
+
 ## v0.31.1
 - **Fixed:** chores no longer grey out after a couple of quiet minutes. The dash now asks the House chores integration for the list every 30 seconds, so only a real loss of connection turns the ticks off.
 - **Fixed:** after Home Assistant restarts, a tablet that was left open now takes the new list at once instead of showing the old one. Importing or adding several chores stops if the PIN time ends. (This needs the `--chores` line below to be fully right; the dash still recovers without it.)
