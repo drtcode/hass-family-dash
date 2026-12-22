@@ -24,6 +24,13 @@
 //   ?chores=1         House chores: a made-up integration with about 20 chores (empty: none; many: 80; offline: the socket drops after the first
 //                     snapshot; 0 or no flag: the integration is missing); more at the top of src/dev/chores-mock.ts
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
+//   ?update_ok=1       Hold to update succeeds (else the signature check fails); &update_ha=1: and Home Assistant's files then wait for a restart
+//   ?hafiles=old|restart|other   the marker sensor: missing (an updater from before v0.34.0); installed files waiting for a restart;
+//                     files that don't match and that a restart wouldn't change. Without it: the marker this build expects.
+//   &checkcfg=fail|fail2|lost   the configuration check says no until the update is undone; always; or the connection drops during it
+//   &restartha=refuse|same|lost|never   Home Assistant refuses the restart; restarts and loads the same files; drops the connection before
+//                     it answers; or goes down and stays down. &undo=fail: the updater can't undo.
+//                     window.dash.socket(false|true) drops the connection; window.dash.haRestart() restarts from elsewhere.
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players: the first TV and the first speaker that is not a group
@@ -52,6 +59,7 @@ import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
 import { adults, mediaKind } from '../model';
+import { FILES_SENSOR } from '../updater';
 import { pinKids } from '../kids';
 import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
@@ -70,6 +78,18 @@ const userData = (): Record<string, unknown> => { try { return JSON.parse(sessio
 const SYS_DATA = 'mock-system-data';
 const sysData = (): Record<string, unknown> => { try { return JSON.parse(localStorage.getItem(SYS_DATA) ?? '{}'); } catch { return {}; } };
 const sysSubs = new Set<() => void>();
+/** What the pretend Home Assistant loaded at its last start and what is on its disk, per browser context, so a reload and a second screen see it. */
+const HA_FILES = 'mock-ha-files';
+/** A marker from an earlier release. */
+const OLD_MARKER = '0000000000aa';
+interface HaFiles { loaded: string; disk: string; undone?: boolean; /** The release the updater put in place: it is no longer offered. */ installed?: string }
+const haFiles = (): HaFiles => {
+  const saved = localStorage.getItem(HA_FILES);
+  if (saved) return JSON.parse(saved) as HaFiles;
+  const how = new URLSearchParams(location.search).get('hafiles');
+  return how === 'restart' ? { loaded: OLD_MARKER, disk: __DASH_HA_FILES__ } : how === 'other' ? { loaded: OLD_MARKER, disk: OLD_MARKER } : { loaded: __DASH_HA_FILES__, disk: __DASH_HA_FILES__ };
+};
+const saveHa = (h: HaFiles) => localStorage.setItem(HA_FILES, JSON.stringify(h));
 const userSubs = new Set<() => void>();
 window.addEventListener('storage', (e) => { if (e.key === SYS_DATA) sysSubs.forEach((f) => f()); });
 const q = new URLSearchParams(location.search);
@@ -248,6 +268,10 @@ async function boot() {
   const states: Record<string, HassEntity> = Object.fromEntries(list.map((e) => [e.entity_id, e]));
   if (q.get('update') === 'none') delete states['sensor.family_dash_latest']; // a house without the signed-update sensor, whatever the snapshot has
   else if (q.get('update')) states['sensor.family_dash_latest'] = { entity_id: 'sensor.family_dash_latest', state: q.get('update')!, attributes: {}, last_changed: '', last_updated: '' };
+  delete states[FILES_SENSOR]; // a snapshot of a house that has it must not decide what this build is compared with
+  if (states['sensor.family_dash_latest'] && q.get('hafiles') !== 'old') states[FILES_SENSOR] = { entity_id: FILES_SENSOR, state: haFiles().loaded, attributes: {}, last_changed: '', last_updated: '' };
+  // What an install put in place runs now: the pretend build can't change, so that release is no longer offered.
+  if (states['sensor.family_dash_latest'] && states['sensor.family_dash_latest'].state === haFiles().installed) states['sensor.family_dash_latest'] = { ...states['sensor.family_dash_latest'], state: 'v0.0.1' };
   if (q.get('sun')) states['sun.sun'] = { ...states['sun.sun'], state: q.get('sun') === 'up' ? 'above_horizon' : 'below_horizon' };
   const sample = q.get('sample') === '1' || q.get('hidelist') === '1';
   // Made-up calendars. The entity id of Chores says "trash" because discover.ts marks chore calendars by that kind of word.
@@ -437,6 +461,38 @@ async function boot() {
     const loadMs = pv === 'slow' ? 1 : q.get('arrfast') ? 1000 : undefined;
     if (loadMs !== undefined) window.__DASH_PREVIEW_LOAD_MS__ = loadMs;
   }
+  // ---------- Home Assistant's own files: the updater, the check and the restart (I-063) ----------
+  const listeners = { ready: new Set<() => void>(), disconnected: new Set<() => void>() };
+  const socket = (up: boolean) => {
+    hass.connected = up;
+    el.hass = { ...hass, states: { ...states } };
+    for (const cb of [...listeners[up ? 'ready' : 'disconnected']]) cb();
+  };
+  const drop = (ms: number) => { socket(false); window.setTimeout(() => socket(true), ms); };
+  const haRestart = () => {
+    socket(false);
+    window.setTimeout(() => {
+      const f = haFiles();
+      if (q.get('restartha') !== 'same') saveHa({ ...f, loaded: f.disk, undone: false });
+      if (states[FILES_SENSOR]) set({ [FILES_SENSOR]: { state: haFiles().loaded } });
+      socket(true);
+    }, 1500);
+  };
+  const ok = (stdout: string) => ({ returncode: 0, stdout, stderr: '' });
+  const no = (returncode: number, stdout: string) => ({ returncode, stdout, stderr: '' });
+  const updater = (word: string) => {
+    const f = haFiles();
+    if (word === 'status') return ok(`installed v0.0.1 disk ${f.disk} undo ${f.loaded !== f.disk ? 'yes' : 'no'}\n`);
+    if (word === 'undo') {
+      if (q.get('undo') === 'fail' || f.loaded === f.disk) return no(10, 'Nothing to take back.');
+      saveHa({ loaded: __DASH_HA_FILES__, disk: __DASH_HA_FILES__, undone: true }); // the old dash.js is back, and it expects what is loaded
+      return ok('Taken back.\n');
+    }
+    if (q.get('update_ok') !== '1') return no(6, `Signature check FAILED for ${word}. Nothing installed.`);
+    if (q.get('update_ha') !== '1') { saveHa({ ...f, installed: word }); return ok('Installed'); }
+    saveHa({ loaded: OLD_MARKER, disk: __DASH_HA_FILES__, installed: word }); // the new dash.js expects other files than Home Assistant has loaded
+    return ok(`Installed ${word} (sha256 0123456789ab). Not running yet: open Home as an admin and hold Hold to restart.\nrestart\n`);
+  };
   const hass: Hass = {
     states,
     ...reg,
@@ -446,7 +502,8 @@ async function boot() {
       // a user whose name isn't on the list, linked to the kid-safe person (whose name is)
       : q.get('user') === 'tablet' ? { id: String(states[personNamed(KID_NAME) ?? '']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
       : { id: 'd', name: 'Admin', is_admin: true },
-    config: { time_zone: TZ, unit_system: { temperature: '°C' }, ...(q.get('chores') ? { components: chores ? chores.components : ['light'] } : {}) },
+    connected: true,
+    config: { time_zone: TZ, unit_system: { temperature: '°C' }, state: 'RUNNING', ...(q.get('chores') ? { components: chores ? chores.components : ['light'] } : {}) },
     async callService(domain, service, data = {}) {
       const id = String(data.entity_id);
       console.info('[mock] callService', domain, service, data);
@@ -469,7 +526,21 @@ async function boot() {
         set({ [id]: { state: q.get('checkto') ?? states[id]?.state ?? 'unknown', attributes: states[id]?.attributes ?? {} } });
         return [];
       }
-      if (domain === 'shell_command') return { response: q.get('update_ok') === '1' ? { returncode: 0, stdout: 'Installed', stderr: '' } : { returncode: 6, stdout: 'Signature check FAILED for ' + data.version + '. Nothing installed.', stderr: '' } };
+      if (domain === 'shell_command') return { response: updater(String(data.version)) };
+      if (domain === 'homeassistant' && service === 'check_config') {
+        const how = q.get('checkcfg');
+        if (how === 'lost') { drop(1500); throw new Error('Connection lost'); }
+        if (how === 'fail2' || (how === 'fail' && !haFiles().undone)) throw { code: 'home_assistant_error', message: 'Invalid config for the pretend house' };
+        return { context: { id: 'mock' } };
+      }
+      if (domain === 'homeassistant' && service === 'restart') {
+        const how = q.get('restartha');
+        if (how === 'refuse') throw { code: 'home_assistant_error', message: 'The database is being upgraded' };
+        if (how === 'never') { window.setTimeout(() => socket(false), 300); return { context: { id: 'mock' } }; }
+        if (how === 'lost') { haRestart(); throw new Error('Connection lost'); }
+        window.setTimeout(haRestart, 300);
+        return { context: { id: 'mock' } };
+      }
       if (service === 'turn_on' && domain === 'light' && data.brightness_pct != null) set({ [id]: { state: 'on', attributes: { ...states[id].attributes, brightness: Math.round(Number(data.brightness_pct) * 2.55) } } });
       else if (service === 'turn_on' && domain !== 'scene') set({ [id]: { state: 'on' } });
       else if (service === 'set_hvac_mode') set({ [id]: { state: String(data.hvac_mode) } });
@@ -534,6 +605,8 @@ async function boot() {
       return null as T;
     },
     connection: {
+      addEventListener(ev: 'ready' | 'disconnected', cb: () => void) { listeners[ev].add(cb); },
+      removeEventListener(ev: 'ready' | 'disconnected', cb: () => void) { listeners[ev].delete(cb); },
       async subscribeMessage<T>(cb: (m: T) => void, msg: Record<string, unknown>) {
         if (chores && msg.type === 'house_chores/subscribe') return chores.subscribe(cb as (m: unknown) => void);
         if (msg.type === 'camera/webrtc/offer') {
@@ -606,7 +679,7 @@ async function boot() {
   if (q.get('kid')) window.setTimeout(kidNow, 0);
   /** System data as if an admin wrote it from their phone (tests). */
   const sysSet = (key: string, value: unknown) => { localStorage.setItem(SYS_DATA, JSON.stringify({ ...sysData(), [key]: value })); sysSubs.forEach((f) => f()); };
-  (window as any).dash = { el, set, states, adult, kid, sysSet };
+  (window as any).dash = { el, set, states, adult, kid, sysSet, socket, haRestart };
 }
 
 boot();

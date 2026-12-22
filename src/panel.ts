@@ -23,7 +23,7 @@ import './modal';
 import './show-preview';
 import { activeAt, previewBelongs } from './preview';
 import { classify, Gestures, SwipeNav, swipeBlocked } from './gestures';
-import { isNewer, reloadTo, served } from './freshness';
+import { isOther, reloadTo, served } from './freshness';
 import { anyPause, parseAdmin, PIN_ADMIN_KEY, type PinAdmin, type PinRecord, type SetupWindow } from './pin';
 import { adults, alerts, eventShown, isUnavailable, lights, people, round, scenes, eventTitle, type ClimateVM } from './model';
 import { ART_KEY, ArtHistory, choose, nextCandidate, periodMs, pickIndex, provider, readPick, slotOf, type Art, type Candidates, type Pick, type Provider } from './art';
@@ -37,7 +37,8 @@ import {
 import { styles } from './styles';
 import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
-import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser } from './screens/shared';
+import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser, takeFilesMsg, watchFiles } from './screens/shared';
+import type { FilesState, StatusAnswer } from './updater';
 import { loadPins, onPinAdmin, padKids, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
@@ -52,7 +53,6 @@ import {
   type ChoresUi,
 } from './screens/chores';
 import { choresAvailable } from './chores-api';
-import type { InstallId } from './install-line';
 import type { ChoresSnapshot } from './chores-types';
 import { renderSecurity, sheetCamera } from './screens/security';
 
@@ -92,6 +92,12 @@ export class FamilyDashPanel extends LitElement {
   @state() error = '';
   @state() camTick = 0;
   @state() updating = '';
+  /** Home Assistant's own files (I-063): the judgement, the updater's last `status` answer, and what to say about the last update. */
+  @state() files: FilesState = 'ok';
+  @state() filesStatus: { loaded: string; answer: StatusAnswer | null } | null = null;
+  @state() filesMsg = takeFilesMsg();
+  /** The loaded marker `status` was asked for; '' after a reconnect, so it is asked again. */
+  filesAsked = '';
   @state() loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
   @state() phone = false;
   @state() private lastTouch = Date.now();
@@ -123,8 +129,7 @@ export class FamilyDashPanel extends LitElement {
   @state() setDraft: Stored | null = null;
   @state() setMsg = '';
   @state() setFind = '';
-  /** Settings → Updates: the installer line picked ('' = the first that is needed), and what the last Copy said, under which box. */
-  @state() instPick: InstallId | '' = '';
+  /** Settings → Updates: what the last Copy said, under which box. */
   @state() copied: { at: string; cmd: string; msg: string } | null = null;
   /** The painting on screen in art mode (kept per screen, so a reload keeps it). */
   @state() private artPick: Pick | null = null;
@@ -406,7 +411,7 @@ export class FamilyDashPanel extends LitElement {
     if (changed.has('panel')) this.applyEffective();
     if (!this.hass) return;
     if (changed.has('hass')) {
-      if (!this.started) { this.started = true; this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }
+      if (!this.started) { this.started = true; this.watchConnection(); this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }
       choresHass(this);
       // Drop optimistic states once HA agrees (or after they go stale)
       const p = { ...this.pending };
@@ -416,6 +421,7 @@ export class FamilyDashPanel extends LitElement {
       }
       if (dirty) this.pending = p;
     }
+    watchFiles(this);
     if (this.sheet && (this.sleeping || this.artOn)) { this.sheet = null; this.preview = null; }
     if (this.preview && !previewBelongs(this.preview.key, this.sheet)) this.preview = null; // whatever swapped the sheet, no trailer starts on its own later
     if (changed.has('view') && this.view === 'calendar') loadCalendar(this);
@@ -424,6 +430,14 @@ export class FamilyDashPanel extends LitElement {
   }
 
   // ---------- data ----------
+
+  /** A socket that comes back means Home Assistant may have restarted: ask the updater again. */
+  private watchConnection() {
+    const c = this.hass!.connection;
+    const ready = () => { this.filesAsked = ''; this.requestUpdate(); };
+    c.addEventListener?.('ready', ready);
+    this.unsubs.push(async () => { c.removeEventListener?.('ready', ready); });
+  }
 
   private async subscribe() {
     const h = this.hass!;
@@ -757,7 +771,7 @@ export class FamilyDashPanel extends LitElement {
 
   // ---------- idle, sheets, freshness ----------
 
-  /** The idle clock, every 5 s: close a forgotten sheet; reload to a newer install. */
+  /** The idle clock, every 5 s: close a forgotten sheet; reload to another install. */
   private idleTick() {
     arrTick(this);
     const idle = Date.now() - this.lastReal;
@@ -768,13 +782,15 @@ export class FamilyDashPanel extends LitElement {
     if (this.newer && idle > quiet && !this.sheet && !this.updating) reloadTo(this.newer);
   }
 
-  /** Is a newer release installed on the server than the one running here? */
+  /** Is another release installed on the server than the one running here? */
   private async checkFresh() {
     if (/-dev$/.test(__DASH_VERSION__) && !(window as any).__DASH_SERVED__) return;
     const url = import.meta.url.split('?')[0]; // this file: /local/family-dash/dash.js
     const v = await served(url);
     const running = (window as any).__DASH_RUNNING__ ?? __DASH_VERSION__; // dev harness
-    if (v && isNewer(v, running)) { this.newer = v; this.idleTick(); }
+    if (!v) return;
+    this.newer = isOther(v, running) ? v : ''; // '' again when an update was taken back before the reload
+    if (this.newer) this.idleTick();
   }
 
   openSheet(s: Sheet, e?: Event) {

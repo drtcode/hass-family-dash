@@ -1,4 +1,4 @@
-// What the screens share: the icon helper, kid-safe checks, time text, poster image, the update notice's two calls and the types the panel and screens pass around.
+// What the screens share: the icon helper, kid-safe checks, time text, poster image, the update and restart calls and the types the panel and screens pass around.
 import type { FamilyDashPanel } from '../panel';
 import { html, nothing, type TemplateResult } from 'lit';
 import { config } from '../config';
@@ -6,6 +6,11 @@ import type { EventFields } from '../model';
 import type { ArrTab } from '../arr';
 import { clock } from '../time';
 import type { CalEvent, Hass } from '../types';
+import { socketUp } from '../chores-api';
+import {
+  FILES_SENSOR, NOT_BACK, RESTARTING, RESTART_WAIT_MS, filesState, needsStatus, nextStep, parseStatus, restartKey, wantsRestart,
+  type Call, type FilesFacts, type Flow, type Next,
+} from '../updater';
 
 export type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
 
@@ -80,21 +85,144 @@ export function availableUpdate(host: FamilyDashPanel): string | null {
   return newer > 0 ? latest : null;
 }
 
+// ---------- Hold to update, Hold to restart, and Home Assistant's own files (I-063) ----------
+// updater.ts decides; these only make the calls.
+
+/** This tab's memory across a reload: the message to show once, and the restart it asked for. */
+const MSG_KEY = 'family-dash-files-msg', TRIED_KEY = 'family-dash-restart-tried';
+const recall = (k: string): string => { try { return sessionStorage.getItem(k) ?? ''; } catch { return ''; /* private mode */ } };
+const remember = (k: string, v: string) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch { /* private mode: only this page knows */ } };
+
+/** The message the last reload carried: read once, then gone. */
+export function takeFilesMsg(): string {
+  const m = recall(MSG_KEY);
+  remember(MSG_KEY, '');
+  return m;
+}
+
+function filesFacts(host: FamilyDashPanel): FilesFacts {
+  const h = host.hass!;
+  const loaded = h.states[FILES_SENSOR]?.state;
+  const s = host.filesStatus;
+  return { expected: __DASH_HA_FILES__, loaded, status: s && s.loaded === loaded ? s.answer : null, up: socketUp(h), running: (h.config.state ?? 'RUNNING') === 'RUNNING', tried: recall(TRIED_KEY) };
+}
+
+/** The updater's shell command with one word: a version, `status` or `undo`. */
+async function updater(host: FamilyDashPanel, version: string): Promise<{ returncode?: number; stdout?: string }> {
+  const r = await host.hass!.callService('shell_command', 'family_dash_update', { version }, undefined, false, true);
+  return r?.response ?? r ?? {};
+}
+
+async function askStatus(host: FamilyDashPanel, loaded: string) {
+  let answer = null;
+  try { answer = parseStatus(await updater(host, 'status')); } catch { /* no answer: nothing is shown, and it is asked again after a reconnect */ }
+  host.filesStatus = { loaded, answer };
+}
+
+/**
+ * Called when `hass`, the connection or the updater's answer changes. Admins only, on a house with the update sensor. Asks `status`
+ * once per loaded marker and connection. While the socket is down, or an update or restart is running, the last judgement stays.
+ */
+export function watchFiles(host: FamilyDashPanel) {
+  const h = host.hass!;
+  if (!h.user?.is_admin || !h.states[config.updateSensor]) { host.files = 'ok'; return; }
+  if (!socketUp(h) || host.updating) return;
+  const f = filesFacts(host);
+  if (needsStatus(f) && host.filesAsked !== f.loaded) { host.filesAsked = f.loaded!; askStatus(host, f.loaded!); }
+  host.files = filesState(f);
+}
+
+/** Runs `then` the next time the socket is back. Returns how to stop waiting. */
+function onceBack(host: FamilyDashPanel, then: () => void): () => void {
+  const c = host.hass!.connection;
+  const off = () => c.removeEventListener?.('ready', back);
+  const back = () => { off(); then(); };
+  c.addEventListener?.('ready', back);
+  return off;
+}
+
+function reloadIn(ms: number) {
+  try { localStorage.setItem('family-dash-bust', String(Date.now())); } catch { /* ignore */ }
+  window.setTimeout(() => location.reload(), ms);
+}
+
+/** One of the flow's calls. Home Assistant's own error pop-ups are off: the dashboard says what happened. */
+async function flowCall(host: FamilyDashPanel, call: Call) {
+  if (call === 'undo') {
+    const res = await updater(host, 'undo');
+    if (res.returncode !== 0) throw { code: 'undo', message: String(res.stdout ?? '') };
+    return;
+  }
+  await host.hass!.callService('homeassistant', call === 'restart' ? 'restart' : 'check_config', {}, undefined, false);
+}
+
+/** Check, and then what nextStep says: undo and check again, restart, reload or stop. */
+async function runFlow(host: FamilyDashPanel, flow: Flow, version = '') {
+  let call: Call = 'check';
+  for (;;) {
+    let off: (() => void) | null = null;
+    if (call === 'restart') {
+      host.updating = RESTARTING;
+      const f = filesFacts(host);
+      if (f.loaded && f.status) remember(TRIED_KEY, restartKey(f.loaded, f.status.disk));
+      off = onceBack(host, () => reloadIn(0)); // before the call: the socket may drop before it answers
+    }
+    let error: unknown;
+    try { await flowCall(host, call); } catch (e) { error = e ?? new Error('lost'); }
+    const next: Next = nextStep(flow, call, error, socketUp(host.hass!), version);
+    if ('call' in next) { call = next.call; continue; }
+    if (off && next.end !== 'restarting') { off(); remember(TRIED_KEY, ''); }
+    if (next.end === 'reload') {
+      if (next.keep) remember(MSG_KEY, next.msg);
+      host.updating = next.msg;
+      reloadIn(1200);
+    } else if (next.end === 'stay') {
+      host.updating = '';
+      host.filesMsg = next.msg;
+      if (next.onReady) onceBack(host, () => reloadIn(0));
+    } else {
+      host.updating = next.msg;
+      window.setTimeout(() => {
+        if (host.updating !== next.msg) return;
+        off?.();
+        host.updating = '';
+        host.filesMsg = NOT_BACK;
+      }, RESTART_WAIT_MS);
+    }
+    return;
+  }
+}
+
 export async function applyUpdate(host: FamilyDashPanel, version: string) {
+  if (host.updating) return;
+  host.filesMsg = '';
   host.updating = 'Installing ' + version + '…';
   try {
-    const r = await host.hass!.callService('shell_command', 'family_dash_update', { version }, undefined, false, true);
-    const res = r?.response ?? r;
-    if (res?.returncode === 0) {
-      host.updating = `Installed ${version}. Reloading…`;
-      try { localStorage.setItem('family-dash-bust', String(Date.now())); } catch { /* ignore */ }
-      window.setTimeout(() => location.reload(), 1200);
+    const res = await updater(host, version);
+    if (res.returncode === 0) {
+      remember(TRIED_KEY, ''); // other files now: a restart is worth offering again
+      if (wantsRestart(res.stdout)) await runFlow(host, 'update', version); // checks, never restarts
+      else {
+        host.updating = `Installed ${version}. Reloading…`;
+        reloadIn(1200);
+      }
     } else {
       host.updating = '';
-      host.error = `Update not installed: ${String(res?.stdout ?? 'no answer').trim().slice(0, 120)}`;
+      host.error = `Update not installed: ${String(res.stdout ?? 'no answer').trim().slice(0, 120)}`;
     }
   } catch {
     host.updating = '';
     host.error = 'Update not installed: Home Assistant refused the request';
   }
 }
+
+/** Hold to restart: the configuration is checked again, as it can change while the files wait, then Home Assistant restarts. */
+export async function restartHa(host: FamilyDashPanel) {
+  if (host.updating) return;
+  host.filesMsg = '';
+  host.updating = 'Checking the configuration…';
+  await runFlow(host, 'restart');
+}
+
+export const RESTART_TITLE = 'Restart Home Assistant to finish the update';
+export const RESTART_DETAIL = 'Automations stop for about a minute.';

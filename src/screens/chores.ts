@@ -668,7 +668,7 @@ async function saveRow(host: FamilyDashPanel, ch: Chore) {
     const now = r.snapshot.open.find((x) => x.chore_id === ch.id)?.due;
     // An integration from before v0.31.1 ignores next_due: say so instead of pretending the day moved.
     toast(host, { text: !next ? `${input.name} saved. The open one keeps its due date.` : now === next ? `${input.name} saved. Next due ${dayText(next)}.`
-      : `${input.name} saved, but the due day didn't move. Run the --chores installer line again.`, ...(!next || now === next ? {} : { err: true }) });
+      : `${input.name} saved, but the due day didn't move. Run the installer line (Settings → Updates).`, ...(!next || now === next ? {} : { err: true }) });
   } catch (e) { if (host.choresUi.rows[ch.id]) putRow(host, ch.id, { ...d, busy: false, error: why(e) }); }
 }
 

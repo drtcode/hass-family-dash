@@ -4,12 +4,15 @@ import { defineConfig, type Plugin } from 'vite';
 import { transform } from 'esbuild';
 import { minifyTemplateLiterals } from 'rollup-plugin-minify-template-literals';
 import { pickSet } from './scripts/fixture-set.mjs';
+import { markerIn, UPDATER_YAML } from './scripts/ha-files.mjs';
 
 // Release builds set DASH_VERSION to the git tag (vX.Y.Z); local builds say vX.Y.Z-dev.
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const version = process.env.DASH_VERSION ?? `v${pkg.version}-dev`;
 // The installer line shown in Settings → Movies & TV (repo and public key, as in the README).
 const upd = JSON.parse(readFileSync('deploy/updater.json', 'utf8'));
+// The marker of this release's restart files (I-063), which the dashboard compares with what Home Assistant loaded.
+const haFiles: string = markerIn(readFileSync(UPDATER_YAML, 'utf8'));
 
 /**
  * The commit the installer lines pin (Settings → Updates). release.yml sets DASH_COMMIT; a local build doesn't, and its lines name the
@@ -113,7 +116,7 @@ export default defineConfig({
   // The panel's and the screens' HTML stays as written: the template minifier gives up on the whole panel.ts (a placeholder error), so
   // those templates were never minified, and minifying them moves inline parts by a few pixels. Screen CSS (*.css.ts) is minified.
   plugins: [minifyTemplateLiterals({ exclude: [/\/src\/(panel\.ts$|screens\/(?!.*\.css\.ts$))/] }), minifyChunk(), fixtureSet()],
-  define: { __DASH_VERSION__: JSON.stringify(version), __DASH_REPO__: JSON.stringify(upd.repo ?? ''), __DASH_PUBKEY__: JSON.stringify(upd.pubkey ?? ''), __DASH_COMMIT__: JSON.stringify(dashCommit(process.env.DASH_COMMIT)) },
+  define: { __DASH_VERSION__: JSON.stringify(version), __DASH_REPO__: JSON.stringify(upd.repo ?? ''), __DASH_PUBKEY__: JSON.stringify(upd.pubkey ?? ''), __DASH_COMMIT__: JSON.stringify(dashCommit(process.env.DASH_COMMIT)), __DASH_HA_FILES__: JSON.stringify(haFiles) },
   build: {
     lib: { entry: 'src/main.ts', formats: ['es'], fileName: () => 'dash.js' },
     outDir: 'dist',
