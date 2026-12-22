@@ -210,12 +210,18 @@ export function validate(raw: unknown, layer: Layer): Stored {
 /** YAML ← house ← tablet. Objects (night, art) merge key by key; lists and name maps replace. */
 export function effective(yaml: Partial<DashConfig> | undefined, house: Stored, tablet: Stored): Partial<DashConfig> & { art?: ArtCfg; kids: KidsCfg } {
   const out: Record<string, unknown> = { ...(yaml ?? {}) };
-  for (const layer of [house, tablet]) {
+  const merge = (layer: Stored) => {
     for (const [k, v] of Object.entries(layer)) {
       if (v === undefined) continue;
       out[k] = (k === 'night' || k === 'art' || k === 'kids') && out[k] && typeof out[k] === 'object' ? { ...(out[k] as object), ...v } : v;
     }
-  }
+  };
+  merge(house);
+  // Who is hidden is the house's to say: a tablet's own hide list replaces the house's, so it must not hide or show anyone.
+  // Never left unset (applyConfig skips that, and isHidden would then read the tablet's list).
+  const hidePeople = Array.isArray(out.hide) ? [...out.hide] : [];
+  merge(tablet);
+  out.hidePeople = hidePeople;
   out.kids = { ...KIDS_DEFAULTS, ...((out.kids as object) ?? {}) };
   if (out.art) { const { diff: _, ...art } = out.art as Record<string, unknown>; out.art = { ...ART_DEFAULTS, ...art }; }
   return out as Partial<DashConfig> & { art?: ArtCfg; kids: KidsCfg };

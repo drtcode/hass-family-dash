@@ -4,6 +4,7 @@ import { css } from 'lit';
 export const securityStyles = css`
   /* Security view */
   .sgrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; align-items: start; }
+  .sgrid.one { grid-template-columns: minmax(0, 1fr); }
   .door { display: flex; flex-direction: column; gap: var(--s4); }
   .door .big { display: flex; align-items: center; gap: var(--s4); }
   .door .big svg.i { width: 52px; height: 52px; }

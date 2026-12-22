@@ -38,6 +38,8 @@ export interface House {
   appliances: Appliance[];
   /** Every calendar the house lists or discovers, hidden ones too, with colours assigned by position here. Only Settings → Calendars reads it. */
   calendarsAll: Required<CalendarCfg>[];
+  /** Every person the house lists or discovers, hidden ones too, with colours assigned by position here. Settings reads it. */
+  peopleAll: Array<PersonCfg & { color: string }>;
   /** Whether the registries were there to group by room. */
   hasRooms: boolean;
 }
@@ -67,6 +69,16 @@ function hiddenBy(pattern: string, id: string, area?: string): boolean {
   if (!pattern.includes('*')) return false;
   const re = new RegExp('^' + pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
   return re.test(id);
+}
+
+/**
+ * Is this entity hidden by the settings? A person's id reads `hidePeople` (the house's list, without a tablet's own),
+ * every other id reads `hide`.
+ */
+export function isHidden(h: Hass, id: string): boolean {
+  const area = areaLookup(h)(id);
+  const list = id.startsWith('person.') ? config.hidePeople ?? config.hide : config.hide;
+  return list.some((p) => hiddenBy(p, id, area));
 }
 
 /** One entry of the hide list as Settings shows it. `key` is the entry as stored in `config.hide`. */
@@ -107,7 +119,7 @@ export function hiddenRows(h: Hass, hide: string[], names: Record<string, string
     if (e) {
       const a = areaOf(key);
       const label = names[key] ?? sentence(String(e.attributes.friendly_name ?? key.slice(key.indexOf('.') + 1).replace(/_/g, ' ')), keep);
-      return { key, label, sub: a ? roomName(a) : 'No room', kind: 'entity' };
+      return { key, label, sub: key.startsWith('person.') ? 'A person' : a ? roomName(a) : 'No room', kind: 'entity' };
     }
     if (h.areas?.[key]) return { key, label: roomName(key), sub: 'A whole room', kind: 'room' };
     return { key, label: 'Something removed from Home Assistant', sub: 'Not in Home Assistant now', kind: 'gone' };
@@ -136,10 +148,7 @@ function build(h: Hass): House {
   const friendly = (id: string) => sentence(String(h.states[id]?.attributes.friendly_name ?? id.slice(id.indexOf('.') + 1).replace(/_/g, ' ')));
 
   /** The settings' hide list: ids, room ids and patterns. It wins over every list, also one the settings name. */
-  const hiddenByConfig = (id: string): boolean => {
-    const a = areaOf(id);
-    return config.hide.some((p) => hiddenBy(p, id, a));
-  };
+  const hiddenByConfig = (id: string): boolean => isHidden(h, id);
   /** The registry's own rules: not hidden there, not a config or diagnostic entity. */
   const registryShown = (id: string): boolean => {
     const e = reg[id];
@@ -190,10 +199,13 @@ function build(h: Hass): House {
   // ---- weather, people, calendars ----
   const weather = config.weather ?? byDomain('weather')[0] ?? 'weather.home';
   const kidUsers = new Set(config.kidSafeUsers.map((u) => u.toLowerCase()));
-  const people = (config.people ?? byDomain('person')
-    .filter((id) => !kidUsers.has(friendly(id).toLowerCase()))
+  // As with calendars: colours come from the full list (discovery by the registry rules only), so nobody's colour moves when
+  // someone is hidden.
+  const peopleAll = (config.people ?? Object.keys(h.states)
+    .filter((id) => domain(id) === 'person' && registryShown(id) && !kidUsers.has(friendly(id).toLowerCase()))
     .map((entity) => ({ entity } as PersonCfg)))
     .map((p, i) => ({ ...p, color: p.color ?? PALETTE[i % PALETTE.length] }));
+  const people = peopleAll.filter((p) => !p.entity || !hiddenByConfig(p.entity));
 
   // Colours come from the full list, so a calendar keeps its colour when another is hidden. Discovery here uses the registry rules only.
   const calendarsAll = (config.calendars ?? Object.keys(h.states).filter((id) => domain(id) === 'calendar' && registryShown(id)).map((entity) => ({ entity } as CalendarCfg)))
@@ -249,7 +261,8 @@ function build(h: Hass): House {
   let door: Door | undefined;
   const fd = config.frontDoor;
   const lockId = fd?.lock ?? byDomain('lock').sort((a, b) => Number(/front/i.test(b)) - Number(/front/i.test(a)))[0];
-  if (lockId) {
+  // A hidden lock takes its card and alerts away; a named one never falls back to another lock.
+  if (lockId && !hiddenByConfig(lockId)) {
     const bs = (o: string) => domain(o) === 'binary_sensor';
     door = {
       lock: lockId,
@@ -307,7 +320,7 @@ function build(h: Hass): House {
     .sort((x, y) => Number(x.area === OTHER) - Number(y.area === OTHER)); // appliances with no room go last
   if (loose.length) floors.push({ id: '_other', name: floors.length ? 'Other rooms' : 'Rooms', rooms: loose });
 
-  return { weather, people, calendars, calendarsAll, scenes, lights, climate, leaks, cameras, media, door, floors, appliances, hasRooms };
+  return { weather, people, peopleAll, calendars, calendarsAll, scenes, lights, climate, leaks, cameras, media, door, floors, appliances, hasRooms };
 }
 
 /** The room an entity is in, as the dashboard names it ("Study"). */

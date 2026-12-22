@@ -1,6 +1,7 @@
 // test:ui block 52: Settings → PINs (I-058). The admin's row per person, "Set now" for one person, giving and removing a kid PIN, and
 // what the tablet then does. The admin's page and the tablet's share one browser context, as two screens on one house do.
-// Harness flags: ?kids=1|setup|login, &intl=1, ?noadults=1. Run alone: npm run test:ui -- --only 52
+// Adding a person to People (I-065) too.
+// Harness flags: ?kids=1|setup|login, &intl=1, ?noadults=1, ?addperson=1|yaml. Run alone: npm run test:ui -- --only 52
 import { check, settled, ready, panel, hold, typePad, until, browser, base, PIN } from '../helpers.mjs';
 export const title = '52. Settings → PINs: a row per person, Set now, kid PINs';
 export default async function () {
@@ -264,6 +265,75 @@ export default async function () {
     await openSettings(admin);
     const got = await summary(admin);
     check('?noadults=1: every row says why, with "Give a kid PIN"', got.length > 0 && got.every((r) => /No Home Assistant login is linked to them\./.test(r[1]) && r[2] === 'Give a kid PIN'), JSON.stringify(got));
+    await h.ctx.close();
+  }
+
+  // Add a person to People (I-065): the admin's page and the tablet's share one house
+  for (const vp of [T, PH]) {
+    const at = vp.width;
+    const h = await house();
+    const admin = await h.page('?sun=up&addperson=1', vp);
+    const tab = await h.page('?sun=up&user=kiosk&addperson=1&pins=1', { width: 1097, height: 617 });
+    await admin.bringToFront();
+    await openSettings(admin);
+    const sheet = panel(admin).locator('.setsheet');
+    const people = () => sheet.locator('.personrow .pname').allTextContents().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim()));
+    const row = (name) => sheet.locator('.personrow', { hasText: name });
+    check(`Add person (${at}): the list has one adult, and "Add a person (2)" with Kai and Sam`, (await people()).join() === 'Robin'
+      && /Add a person \(2\)/.test(await sheet.locator('.padd summary').textContent()), (await people()).join() + ' ' + await sheet.locator('.padd summary').textContent());
+    await press(admin, sheet.locator('.padd summary'));
+    const tall = await sheet.locator('.paddbtn').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    check(`Add person (${at}): Add is ${at < 760 ? '48 px or more' : '56 px'}`, tall.length === 2 && tall.every((s) => (at < 760 ? s >= 48 : s === 56)), tall.join(','));
+    const add = (name) => press(admin, sheet.locator('.addrow', { hasText: name }).locator('.paddbtn'));
+    await add('Sam');
+    check(`Add person (${at}): a login means "Counts as a grown-up"`, /Counts as a grown-up, because they have a Home Assistant login\./.test(await row('Sam').textContent()), await row('Sam').textContent());
+    await press(admin, row('Sam').locator('.premove'));
+    check(`Add person (${at}): Remove before Save stores nothing`, (await people()).join() === 'Robin' && !(await stored(admin, 'family-dash-settings'))?.people);
+    await add('Sam');
+    await add('Kai');
+    check(`Add person (${at}): without a login, "no grown-up PIN"`, /No Home Assistant login, so no grown-up PIN\./.test(await row('Kai').textContent()), await row('Kai').textContent());
+    check(`Add person (${at}): nobody left to add, no block`, await sheet.locator('.padd').count() === 0);
+    check(`Add person (${at}): nothing overflows sideways`, await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth + 1) && await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await press(admin, sheet.locator('.save-people'));
+    const saved = (await stored(admin, 'family-dash-settings'))?.people ?? [];
+    check(`Add person (${at}): saved at the end of the list, each with a colour`, saved.map((p) => p.entity).join() === 'person.robin_example,person.sam_example,person.kai_example'
+      && new Set(saved.slice(1).map((p) => p.color)).size === 2 && saved.slice(1).every((p) => !!p.color), JSON.stringify(saved));
+    check(`Add person (${at}): the rows are no longer new`, await sheet.locator('.premove').count() === 0 && await sheet.locator('.addnote').count() === 0);
+    const names = () => panel(tab).locator('header.top .person span').allTextContents().then((l) => l.map((x) => x.trim()).join());
+    check(`Add person (${at}): both are on the tablet's Now`, await until(async () => (await names()) === 'Robin,Sam,Kai'), await names());
+    await tab.bringToFront();
+    await tab.evaluate(() => window.dash.el.go('climate')); await settled(tab);
+    await press(tab, panel(tab).locator('.grown .gbtn'));
+    check(`Add person (${at}): the tablet's pad offers the new grown-up`, /Sam/.test(await padText(tab)), await padText(tab));
+    await close(tab);
+    await admin.bringToFront();
+    check(`Add person (${at}): PINs says "Grown-up" with no reload`, (await rowOf(admin, 'Sam').locator('small').textContent()) === 'Grown-up');
+    await press(admin, rowOf(admin, 'Sam').locator('.mkkid'));
+    check(`Add person (${at}): Make this a kid PIN works`, await until(async () => (await rowOf(admin, 'Sam').locator('small').textContent()) === 'Kid PIN')
+      && JSON.stringify((await stored(admin, 'family-dash-settings'))?.pinKids) === '["person.sam_example"]');
+    await h.ctx.close();
+  }
+
+  {
+    const h = await house();
+    const admin = await h.page('?sun=up&addperson=yaml');
+    await openSettings(admin);
+    const sheet = panel(admin).locator('.setsheet');
+    await press(admin, sheet.locator('.padd summary'));
+    await press(admin, sheet.locator('.addrow', { hasText: 'Sam' }).locator('.paddbtn'));
+    const note = await sheet.locator('.personrow', { hasText: 'Sam' }).textContent();
+    check('Add person with a YAML adults list: "Not a grown-up"', /Not a grown-up: adults in the YAML settings doesn’t name them\./.test(note), note);
+    await h.ctx.close();
+  }
+
+  {
+    const h = await house();
+    const tab = await h.page('?sun=up&user=kiosk&addperson=1&adult=1', { width: 1097, height: 617 });
+    await until(async () => (await tab.evaluate(() => window.dash.el.adultActive)) === true);
+    await press(tab, panel(tab).locator('nav.rail button.gear'));
+    const sheet = panel(tab).locator('.setsheet');
+    check('Add person, tablet mode: no Add, and who can', await sheet.locator('.padd').count() === 0 && await sheet.locator('.paddbtn').count() === 0
+      && /To add someone, an admin does it from their phone\./.test(await sheet.locator('.paddtab').textContent()));
     await h.ctx.close();
   }
 }

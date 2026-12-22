@@ -14,6 +14,24 @@ export default async function () {
     check('#28 phone: no overlap with the next card', r.bottom <= r.nextTop, JSON.stringify(r));
     await page.close();
   }
+  // Phone header (I-064): the weather line never runs into a name; when they don't fit one row, the names go below.
+  for (const width of [390, 360]) {
+    for (const [name, qs] of [['2 people', '?sun=up&people=2'], ['3 people', '?sun=up&people=3'], ['4 people', '?sun=up&people=4'], ['6 people', '?sun=up&people=6'], ['kid signed in', '?sun=up&user=kiosk&kids=1&kid=1']]) {
+      const { page } = await open(qs, { width, height: 844 }, { fixtures: 'sample' });
+      // The text itself (a Range): the line's box is squeezed on a narrow row, only its text runs over.
+      const r = await panel(page).locator('header.top').evaluate((h) => {
+        const box = (el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
+        const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        const lines = [...h.querySelectorAll('.wx .t, .wx .d')].map(box);
+        const persons = [...h.querySelectorAll('.person')].map((e) => e.getBoundingClientRect());
+        return { lines: lines.length, persons: persons.length, hits: persons.filter((p) => lines.some((l) => hit(l, p))).length };
+      });
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      check(`Header at ${width}, ${name}: the weather line and no name overlap`, r.lines === 2 && r.persons >= 2 && r.hits === 0, JSON.stringify(r));
+      check(`Header at ${width}, ${name}: the page doesn't scroll sideways`, wide <= 1, String(wide));
+      await page.close();
+    }
+  }
   {
     const { page } = await open('?sun=up&user=kiosk&pins=1&nologin=1');
     const p = panel(page);

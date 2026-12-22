@@ -161,3 +161,14 @@ test('arr.limits (I-043): good keys and whole numbers 0 to 4, 30 at most; house 
   assert.equal(Object.keys(limits(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`name:kid-${i}`, 1])))!).length, 30);
   assert.equal(limits({ 'person.kai': 2 }, 'tablet'), undefined);
 });
+
+test('effective: hidePeople is the house’s hide list (YAML, then house); a tablet’s own list changes `hide` only (I-045)', () => {
+  assert.deepEqual(effective({ hide: ['person.a'] }, {}, {}).hidePeople, ['person.a']);
+  assert.deepEqual(effective({ hide: ['person.a'] }, { hide: ['person.b'] }, {}).hidePeople, ['person.b']);
+  const t = effective({}, { hide: ['person.b'] }, { hide: ['light.x'] });
+  assert.deepEqual([t.hide, t.hidePeople], [['light.x'], ['person.b']]);
+  assert.deepEqual(effective({}, {}, { hide: ['person.a'] }).hidePeople, [], 'no list in YAML or house: nobody is hidden');
+  assert.deepEqual(effective(undefined, {}, {}).hidePeople, []);
+  assert.deepEqual(effective({ hidePeople: ['person.z'] }, {}, {}).hidePeople, [], 'a YAML hidePeople is ignored');
+  for (const layer of ['house', 'tablet'] as const) assert.equal('hidePeople' in validate({ hidePeople: ['person.z'] }, layer), false, layer);
+});

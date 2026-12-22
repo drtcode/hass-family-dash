@@ -5,7 +5,7 @@
 
 import type { Hass } from './types.ts';
 import { config } from './config.ts';
-import { house } from './discover.ts';
+import { house, isHidden } from './discover.ts';
 import { adults, people, type AdultVM } from './model.ts';
 import { addNeedsPin, personKey, type Kids, type Quality } from './arr.ts';
 import { previewNeedsPin } from './preview.ts';
@@ -95,12 +95,12 @@ export function pinRows(h: Hass): PinRow[] {
   return rows;
 }
 
-/** People in Home Assistant with a login who are not on Now's list (so they have no row, and no PIN). Never the kid-safe login's own. */
+/** People in Home Assistant with a login who are not on Now's list (so they have no row, and no PIN). Never the kid-safe login's own, nor someone hidden (Settings → Hidden now lists them). */
 export function offDashboard(h: Hass): string[] {
   const listed = new Set([...people(h).map(personKey), ...adults(h).map((a) => a.id)]);
   return Object.values(h.states).flatMap((e) => {
     const name = String(e.attributes.friendly_name ?? e.entity_id.slice(7));
-    return e.entity_id.startsWith('person.') && e.attributes.user_id && !listed.has(e.entity_id) && !isKidSafePerson(h, e.entity_id, name) ? [name] : [];
+    return e.entity_id.startsWith('person.') && e.attributes.user_id && !listed.has(e.entity_id) && !isHidden(h, e.entity_id) && !isKidSafePerson(h, e.entity_id, name) ? [name] : [];
   });
 }
 

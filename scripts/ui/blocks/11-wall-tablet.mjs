@@ -30,6 +30,22 @@ export default async function () {
     await night.page.close();
   }
   {
+    // Security's wide layout (I-060): door and leaks left, cameras right and level with the door; on the phone one column.
+    const cards = async (vp) => {
+      const { page } = await open('?sun=up&view=security', vp, { fixtures: 'sample' });
+      const door = await panel(page).locator('.sgrid .card.door').boundingBox();
+      const cams = await panel(page).locator('.sgrid section[aria-labelledby="cm"]').boundingBox();
+      await page.close();
+      return { door, cams };
+    };
+    for (const vp of [{ width: 1097, height: 617 }, { width: 1280, height: 800 }]) {
+      const { door, cams } = await cards(vp);
+      check(`Security at ${vp.width}×${vp.height}: cameras are right of the door card and level with it`, cams.x >= door.x + door.width && Math.abs(cams.y - door.y) <= 1, JSON.stringify({ door, cams }));
+    }
+    const { door, cams } = await cards({ width: 390, height: 844 });
+    check('Security at 390: cameras sit below the door card', cams.y >= door.y + door.height, JSON.stringify({ door, cams }));
+  }
+  {
     // Now's right column fits at odd numbers of scenes and lights, and the page keeps answering. The fit rule used to send the column
     // back and forth for ever at some counts and heights, which froze the tablet. A frozen page answers nothing, so each step is raced
     // against 5 s (real time). The tablet's own size comes first (1097×617, the plan's check); then the same counts open at nearby heights,

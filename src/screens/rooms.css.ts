@@ -1,6 +1,5 @@
 // The rooms and climate views and their appliance tiles: CSS rules, in the order they sit in the panel's sheet (the order is the cascade).
 import { css } from 'lit';
-import { choresStyles } from './chores.css';
 
 export const roomsStyles = css`
   /* Rooms view */
@@ -56,8 +55,6 @@ export const roomsStyles = css`
   .stepper button:disabled { opacity: .35; cursor: default; }
   .stepper b { text-align: center; font-size: 20px; font-weight: 600; }
   .stepper small { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
-
-  ${choresStyles}
 `;
 
 export const appliancesStyles = css`
