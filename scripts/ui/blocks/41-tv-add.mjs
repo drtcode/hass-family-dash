@@ -440,8 +440,8 @@ export default async function (part) {
         const save = async () => { await p.locator('dash-modal button.save-arr').click(); await settled(page); };
         const at = `${vp.width}`;
         await p.locator(vp.width > 600 ? 'button.gear' : 'button.setlink').click(); await more.locator('summary').waitFor(); await settled(page);
-        check(`Hidden tags (${at}): closed at first, with the count, 56 px high`, (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)' && !(await more.evaluate((d) => d.open))
-          && !(await sonarr.locator('input.arrtag').first().isVisible()) && Math.round((await more.locator('summary').boundingBox()).height) === 56);
+        check(`Hidden tags (${at}): closed at first, with the count, ${vp.width < 760 ? 48 : 56} px high`, (await more.locator('summary').textContent()).trim() === 'Hidden tags (3)' && !(await more.evaluate((d) => d.open))
+          && !(await sonarr.locator('input.arrtag').first().isVisible()) && Math.round((await more.locator('summary').boundingBox()).height) === (vp.width < 760 ? 48 : 56));
         if (vp.width > 600) {
           await more.locator('summary').click();
           const field = sonarr.locator('input.arrtag[data-tag="2"]');

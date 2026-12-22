@@ -296,23 +296,23 @@ export default async function (part) {
     await page.close();
   }
   if (part(1)) {
-    // Phone: 44 px taps, the icon buttons under the text, nothing sideways; reduced motion rests
+    // Phone: 48 px taps, the icon buttons under the text, nothing sideways; reduced motion rests
     const { page } = await rooms(1, P);
     const p = panel(page);
     const [tw] = await size(p.locator('section.room .ch-line .ch-tick'));
-    check('Phone (390): the tick is 44 px (D18)', tw === 44, `${tw}`);
+    check('Phone (390): the tick is 48 px (D18)', tw === 48, `${tw}`);
     check('Phone (390): nothing overflows sideways', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await press(page, p.locator('section.room', { hasText: 'Vacuum' }).locator('.ch-open'));
     const m = p.locator('dash-modal');
     const g = await m.locator('.ch-row').first().evaluate((r) => { const a = r.querySelector('.ch-acts').getBoundingClientRect(), t = r.querySelector('.ch-main').getBoundingClientRect(); return { under: a.top >= t.bottom - 1, left: Math.round(a.left - t.left), w: Math.round(a.width / 3) }; });
     check('Phone (390): the icon buttons sit under the text, aligned with it', g.under && Math.abs(g.left) <= 1, JSON.stringify(g));
-    check('Phone (390): the icon buttons are 44 px', (await size(m.locator('.ch-ibtn')))[0] === 44);
+    check('Phone (390): the icon buttons are 48 px', (await size(m.locator('.ch-ibtn')))[0] === 48);
     await page.keyboard.press('Escape'); await settled(page);
     await press(page, p.getByRole('tab', { name: /All chores/ }));
     check('Phone (390): All chores fits the width', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await press(page, p.getByRole('button', { name: 'Manage chores' }));
-    check('Phone (390): Manage chores scrolls its table sideways, the fields are 44 px, and the page does not move', await p.locator('dash-modal .ch-scroll').first().evaluate((el) => el.scrollWidth > el.clientWidth)
-      && (await size(p.locator('dash-modal .ch-ri')))[1] === 44 && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    check('Phone (390): Manage chores scrolls its table sideways, the fields are 48 px, and the page does not move', await p.locator('dash-modal .ch-scroll').first().evaluate((el) => el.scrollWidth > el.clientWidth)
+      && (await size(p.locator('dash-modal .ch-ri')))[1] === 48 && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await page.close();
     const rm = await open('?sun=up&view=rooms&chores=1', T, { fixtures: 'sample' });
     await rm.page.emulateMedia({ reducedMotion: 'reduce' });

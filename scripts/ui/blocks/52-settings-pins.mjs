@@ -95,7 +95,7 @@ export default async function (part) {
     check(`PINs (${at}): says where to see who has a PIN, and claims nothing about it`, /To see who has a PIN: on the tablet/.test(await panel(admin).locator('dash-modal .pinwhere').textContent())
       && !/PIN set|No PIN/.test((await rows(admin).allTextContents()).join(' ')));
     const sizes = await panel(admin).locator('dash-modal .personrow .pbtns > *').evaluateAll((els) => els.flatMap((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
-    check(`PINs (${at}): every row button is 56 px square`, sizes.length >= 24 && sizes.every((s) => s === 56), [...new Set(sizes)].join(','));
+    check(`PINs (${at}): every row button is ${at < 760 ? 48 : 56} px square`, sizes.length >= 24 && sizes.every((s) => s === (at < 760 ? 48 : 56)), [...new Set(sizes)].join(','));
     const order = await rows(admin).evaluateAll((els) => els.map((li) => [...li.querySelectorAll('.pbtns > *')].map((e) => (e.matches('hold-button') ? 'remove' : e.classList.contains('pinbtn') ? 'pin' : e.getAttribute('aria-label').split(' ').pop())).join(' ')));
     check(`PINs (${at}): up and down are furthest right, after Remove PIN and the PIN button`, order.join('|') === 'pin up down|pin up down|remove pin up down|remove pin up down', order.join('|'));
     const lefts = await rows(admin).evaluateAll((els) => ['.pinbtn', 'button[aria-label$=" up"]', 'button[aria-label$=" down"]'].map((s) => new Set(els.map((li) => Math.round(li.querySelector(s).getBoundingClientRect().left))).size));
