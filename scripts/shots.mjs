@@ -461,14 +461,14 @@ const sheets = {
   // v0.41: Kai's More line, its Link line (the same first name is picked), and Kai removed, above Save
   moreLine: async (p, page) => {
     await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .personrow[data-row="name:Kai"] .pmore').click();
-    await p.locator('dash-modal .moreline').evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+    await p.locator('dash-modal .moreline:popover-open').evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
   },
   linkLine: async (p, page) => {
-    await sheets.moreLine(p, page); await p.locator('dash-modal .mlink').click(); await page.waitForTimeout(300);
+    await sheets.moreLine(p, page); await p.locator('dash-modal .moreline:popover-open .mlink').click(); await page.waitForTimeout(300);
     await p.locator('dash-modal .linkline').evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
   },
   removed: async (p, page) => {
-    await sheets.moreLine(p, page); await p.locator('dash-modal .mremove').click(); await page.waitForTimeout(300);
+    await sheets.moreLine(p, page); await p.locator('dash-modal .moreline:popover-open .mremove').click(); await page.waitForTimeout(300);
     await p.locator('dash-modal .goneline').evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
   },
   ownPeople: async (p, page) => { await page.waitForTimeout(300); await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .ownlist[data-own="people"]').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
