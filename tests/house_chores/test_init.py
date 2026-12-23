@@ -539,6 +539,28 @@ async def test_summary_survives_a_missing_notify_target(hass, setup, hass_ws_cli
     assert len(calls) == 1
 
 
+async def test_summary_names_who_a_chore_is_for_and_skips_a_person_who_is_gone(hass, setup, hass_ws_client, freezer):
+    calls = async_mock_service(hass, "notify", "mobile_app_example")
+    hass.states.async_set("person.robin", "home", {"friendly_name": "Robin Example"})
+    client = await hass_ws_client(hass)
+    await add_chore(client, setup, name="Toilet", reset_days=1, person="person.robin")
+    await add_chore(client, setup, name="Oven", reset_days=2, person="person.gone")
+    freezer.move_to("2026-01-08 13:00:00+00:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    hass.config_entries.async_update_entry(
+        setup["entry"], options={"summary_targets": ["mobile_app_example"], "summary_time": "08:00"})
+    await hass.async_block_till_done()
+    await hass.data[DOMAIN].update_settings({"summary_enabled": True})
+    freezer.move_to("2026-01-08 14:00:00+00:00")
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert [c.data["message"] for c in calls] == ["2 overdue: Toilet (Robin), Oven."]
+    # the sensors' attributes don't carry the person
+    listed = hass.states.get("sensor.house_chores_overdue").attributes["chores"]
+    assert [set(c) for c in listed] == [{"id", "name", "due"}] * 2
+
+
 async def test_options_flow_lists_notify_services_and_writes_settings(hass, setup, hass_ws_client):
     async_mock_service(hass, "notify", "mobile_app_example")
     async_mock_service(hass, "notify", "send_message")

@@ -135,6 +135,41 @@ def test_summary_message():
     assert rp.summary_message([{"name": "Oven", "bucket": "today", "due": "x", "id": "1"}]) == "1 due today: Oven."
 
 
+def urgent(name, person=None, bucket="today"):
+    return {"id": name, "name": name, "due": "2026-01-01", "bucket": bucket, "person": person}
+
+
+NAMES = {"person.robin": "Robin", "name:kai": "Kai", "person.gone": None}
+
+
+def test_classify_carries_the_person():
+    snap = {**SNAP, "chores": [{**SNAP["chores"][0], "person": "person.robin"}, *SNAP["chores"][1:]]}
+    got = {i["name"]: i["person"] for i in rp.classify(snap)}
+    assert got["Toilet"] == "person.robin" and got["Oven"] is None
+
+
+def test_summary_message_names_who_each_chore_is_for():
+    one = [urgent("Toilet", "person.robin", "overdue"), urgent("Oven")]
+    assert rp.summary_message(one, NAMES) == "1 overdue, 1 due today: Toilet (Robin), Oven."
+    mix = [urgent("Toilet", "person.robin"), urgent("Oven"), urgent("Gutters", "name:kai"),
+           urgent("Filter", "person.gone"), urgent("Shower", "person.unknown")]
+    assert rp.summary_message(mix, NAMES) == "5 due today: Toilet (Robin), Oven, Gutters (Kai), Filter, Shower."
+    assert rp.summary_message([urgent("Oven")], NAMES) == "1 due today: Oven."
+    many = [urgent(f"Chore {n}", "person.robin") for n in range(7)]
+    assert rp.summary_message(many, NAMES) == (
+        "7 due today: Chore 0 (Robin), Chore 1 (Robin), Chore 2 (Robin), Chore 3 (Robin), Chore 4 (Robin) and 2 more.")
+
+
+def test_first_name():
+    assert rp.first_name("person.robin", "Robin Example") == "Robin"
+    assert rp.first_name("name:kai", None) == "Kai"
+    assert rp.first_name("name:mary-jane", None) == "Mary"
+    assert rp.first_name("person.robin", None) is None   # no such person
+    assert rp.first_name("person.robin", "  ") is None
+    assert rp.first_name("name:", None) is None
+    assert rp.first_name(None, "Robin") is None
+
+
 def credited(person="person.robin", late=False):
     return {"person": person, "due": "2026-03-10", "closed_on": "2026-03-11" if late else "2026-03-10"}
 
