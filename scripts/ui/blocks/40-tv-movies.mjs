@@ -162,8 +162,8 @@ export default async function (part) {
       }
     }
     if (part(2)) { // Settings → Movies & TV (admins): addresses, Test, no key field
-      const settings = async (qs) => {
-        const o = await open(qs);
+      const settings = async (qs, vp) => {
+        const o = await open(qs, vp);
         const ws = [];
         o.page.on('console', (m) => { if (m.text().startsWith('[mock] callWS') && m.text().includes('input_text/')) ws.push(JSON.parse(m.text().slice(m.text().indexOf('{')))); });
         await panel(o.page).locator('button.gear').click(); await settled(o.page);
@@ -193,7 +193,7 @@ export default async function (part) {
         const save = p.locator('button.arrsave').first();
         const before = await line(page);
         check('Movies & TV address (moved): the old address is offered, with the sentence, muted, and Save on', await p.locator('input.arrurl.sonarr').inputValue() === 'http://nas.local:8989'
-          && before.text === 'Check the address, then tap Save. Only an admin can change it now.' && !before.ok && !before.bad && await save.isEnabled() && await p.locator('button.arrtest').first().isDisabled(), JSON.stringify(before));
+          && before.text === 'Check the address: http://nas.local:8989. Then tap Save. After that, only an admin can change it.' && !before.ok && !before.bad && await save.isEnabled() && await p.locator('button.arrtest').first().isDisabled(), JSON.stringify(before));
         await advance(page, 1500);
         check('Movies & TV address (moved): nothing is saved by itself', !ws.length && await entry(page) === null, JSON.stringify(ws));
         await page.evaluate(() => window.dash.socket(false)); await settled(page);
@@ -206,6 +206,28 @@ export default async function (part) {
         const kid = await media('?sun=up&arr=1&arraddr=moved&user=kiosk');
         check('Movies & TV address (moved): a family login has no TV tab', await panel(kid.page).locator('.mediah').count() === 0);
         await kid.page.close();
+      }
+      { // the offered address is longer than the field: the line shows all of it, wrapped, on a phone too
+        const { page } = await settings('?sun=up&arr=1&arraddr=moved', { width: 390, height: 844 });
+        const p = panel(page);
+        const long = 'http://sonarr.home.example.com.other.example.net:8989/sonarr/with/a/long/path';
+        await page.evaluate((url) => { const id = 'input_text.family_dash_sonarr_url'; window.dash.set({ [id]: { state: url, attributes: window.dash.el.hass.states[id].attributes } }); }, long);
+        await says(page, /other\.example/);
+        const l = await line(page);
+        const fit = await p.locator('.arrst').first().evaluate((e) => ({ line: e.scrollWidth - e.clientWidth, sheet: e.closest('.arrconn').scrollWidth - e.closest('.arrconn').clientWidth }));
+        const cut = await p.locator('input.arrurl.sonarr').evaluate((e) => e.scrollWidth > e.clientWidth);
+        check('Movies & TV address (moved): an address longer than the field is all in the line, which doesn’t overflow at 390', cut && l.text === `Check the address: ${long}. Then tap Save. After that, only an admin can change it.`
+          && !l.ok && !l.bad && fit.line <= 0 && fit.sheet <= 0, JSON.stringify({ l, fit, cut }));
+        await page.close();
+      }
+      { // after Save, while the state doesn't yet carry the new address, the progress line is muted, not alert red
+        const { page } = await settings('?sun=up&arr=1&arraddr=moved');
+        await page.evaluate(() => { const h = window.dash.el.hass, real = h.callWS.bind(h); h.callWS = async (m) => (m.type === 'input_text/create' ? { id: 'family_dash_sonarr_address' } : real(m)); });
+        await panel(page).locator('button.arrsave').first().click();
+        await says(page, /Testing…/);
+        const l = await line(page);
+        check('Movies & TV address: "Saved. Testing…" is muted', l.text === 'Saved. Testing…' && !l.ok && !l.bad, JSON.stringify(l));
+        await page.close();
       }
       { // a package from before v0.43.0: it works from the old helper, and Save waits for the restart
         const { page } = await settings('?sun=up&arr=1&arraddr=old');

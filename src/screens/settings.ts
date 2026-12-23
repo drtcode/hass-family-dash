@@ -249,7 +249,9 @@ function installBlock(host: FamilyDashPanel): TemplateResult {
     </div>`;
 }
 
-const CHECK_ADDRESS = 'Check the address, then tap Save. Only an admin can change it now.';
+/** The whole offered address is in the line: the field can cut its end off, and the end says whose host it is. */
+const checkAddress = (url: string) => `Check the address: ${url}. Then tap Save. After that, only an admin can change it.`;
+const SAVED_TESTING = 'Saved. Testing…';
 const AFTER_RESTART = 'Saved. Used after the restart.';
 
 /** Admins: where Sonarr and Radarr live (input_text helpers), and a Test per app. Keys stay in secrets.yaml. */
@@ -272,8 +274,9 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
     const draft = host.arrUrlDraft[app] ?? saved ?? offer ?? '';
     // never saved without a tap: someone else may have set the offered address
     const confirm = !arrOldPackage(h, app) && offer !== null && draft === offer;
-    const st = host.arrTest[app] ?? (confirm ? CHECK_ADDRESS : setup[app] === 'ready' ? '' : 'Not set up');
-    const tone = /✓/.test(st) ? 'ok' : st === 'Testing…' || st === CHECK_ADDRESS || st === AFTER_RESTART ? '' : 'bad';
+    const ask = confirm ? checkAddress(offer) : '';
+    const st = host.arrTest[app] ?? (ask || (setup[app] === 'ready' ? '' : 'Not set up'));
+    const tone = /✓/.test(st) ? 'ok' : [ask, 'Testing…', SAVED_TESTING, AFTER_RESTART].includes(st) ? '' : 'bad';
     return html`<div class="arrconn">
         <div class="arrline">
           <label class="fld arrlbl"><span>${name} address</span><input type="url" class=${`arrurl ${app}`} inputmode="url" maxlength="255" placeholder=${app === 'sonarr' ? 'http://nas.local:8989' : 'http://nas.local:7878'}
@@ -444,7 +447,7 @@ export async function saveArrUrl(host: FamilyDashPanel, app: ArrApp, raw: string
     host.arrLibAt = 0;
     if (old) { say(AFTER_RESTART); return; }
     if (!u) { say('Not set up'); return; }
-    say('Saved. Testing…');
+    say(SAVED_TESTING);
     if (await addressShown(host, app, u)) await testArr(host, app);
     else say('Couldn’t save');
   } catch { say('Couldn’t save'); }
