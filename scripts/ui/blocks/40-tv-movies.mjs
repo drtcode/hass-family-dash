@@ -2,7 +2,8 @@
 // Run alone: npm run test:ui -- --only 40
 import { check, settled, open, panel, advance, sheetLoaded, until } from '../helpers.mjs';
 export const title = '40. TV & Movies (made-up Sonarr and Radarr behind the rest_commands)';
-export default async function () {
+export const parts = 2; // 1: the library screens; 2: Settings, the Watching switch and the rest
+export default async function (part) {
   {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
     async function media(qs, vp = { width: 1097, height: 617 }) {
@@ -13,18 +14,18 @@ export default async function () {
       return o;
     }
     const arrCalls = (page) => page.evaluate(() => window.__ARR__?.calls.map((c) => c[0]) ?? []);
-    {
+    if (part(1)) {
       const { page } = await media('?sun=up');
       check('TV & Movies: no tabs without the rest_commands', await panel(page).locator('.mediah').count() === 0 && await panel(page).locator('.page-h h1', { hasText: 'Media' }).count() === 1);
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await media('?sun=up&arr=tv');
       let tabs = [];
       check('TV & Movies: only the configured tabs (TV only)', await until(async () => { tabs = await panel(page).locator('.mediah [role=tab]').allTextContents(); return tabs.length === 2 && /Playing/.test(tabs[0]) && /TV\s*12/.test(tabs[1]); }), tabs.join('|'));
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page, calls } = await media('?sun=up&arr=1&arrfast=1');
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
@@ -67,7 +68,7 @@ export default async function () {
       check('TV & Movies: no library calls while Media is closed (only the light status check)', (await lists()).length === n0, `${n0} → ${(await lists()).length}`);
       await page.close();
     }
-    {
+    if (part(1)) {
       const { page } = await media('?sun=up&arr=1&arrfast=1&user=kiosk');
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
@@ -81,7 +82,7 @@ export default async function () {
       check('TV & Movies: no calls while the screen sleeps', await p.locator('.night, .artmode').count() === 1 && (await arrCalls(page)).length === n0, `${n0} → ${(await arrCalls(page)).length}`);
       await page.close();
     }
-    { // &arrqueue=states (v0.37): each download says what it is doing
+    if (part(1)) { // &arrqueue=states (v0.37): each download says what it is doing
       const { page } = await media('?sun=up&arr=1&arrqueue=states');
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
@@ -97,7 +98,7 @@ export default async function () {
       await page.close();
     }
     // I-098: the library says it is old while the screen is offline or Home Assistant is disconnected, with no Try again
-    for (const [form, vp] of [['1097', { width: 1097, height: 617 }], ['phone', { width: 390, height: 844 }]]) {
+    if (part(1)) for (const [form, vp] of [['1097', { width: 1097, height: 617 }], ['phone', { width: 390, height: 844 }]]) {
       const { page } = await media('?sun=up&arr=1&arrqueue=library', vp);
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
@@ -127,7 +128,7 @@ export default async function () {
       }
       await page.close();
     }
-    { // &arrqueue=library (v0.38): posters and a movie's line say what the Downloading card says
+    if (part(1)) { // &arrqueue=library (v0.38): posters and a movie's line say what the Downloading card says
       for (const [form, vp] of [['1097', { width: 1097, height: 617 }], ['phone', { width: 390, height: 844 }]]) {
         const { page } = await media('?sun=up&arr=1&arrqueue=library', vp);
         const p = panel(page);
@@ -160,18 +161,85 @@ export default async function () {
         await page.close();
       }
     }
-    { // Settings → Movies & TV (admins): addresses, Test, no key field
-      const settings = async (qs) => { const o = await open(qs); await panel(o.page).locator('button.gear').click(); await settled(o.page); return o; };
+    if (part(2)) { // Settings → Movies & TV (admins): addresses, Test, no key field
+      const settings = async (qs) => {
+        const o = await open(qs);
+        const ws = [];
+        o.page.on('console', (m) => { if (m.text().startsWith('[mock] callWS') && m.text().includes('input_text/')) ws.push(JSON.parse(m.text().slice(m.text().indexOf('{')))); });
+        await panel(o.page).locator('button.gear').click(); await settled(o.page);
+        return { ...o, ws };
+      };
+      /** The status line of one app's address row: its words and whether it is coloured (ok or bad). */
+      const line = async (page, i = 0) => panel(page).locator('.arrst').nth(i).evaluate((e) => ({ text: e.textContent.trim(), ok: e.classList.contains('ok'), bad: e.classList.contains('bad') }));
+      const says = (page, re, i = 0) => until(async () => re.test((await line(page, i)).text));
+      const SONARR = 'input_text.family_dash_sonarr_address';
+      const entry = (page, id = SONARR) => page.evaluate((e) => window.dash.el.hass.states[e]?.attributes.unit_of_measurement ?? null, id);
       {
-        const { page, calls } = await settings('?sun=up&arr=1');
+        const { page, calls, ws } = await settings('?sun=up&arr=1');
         const p = panel(page);
         check('Movies & TV settings: both address fields for an admin', await p.locator('input.arrurl').count() === 2);
         check('Movies & TV settings: no API key field anywhere', await p.locator('dash-modal input').evaluateAll((els) => !els.some((e) => e.type === 'password' || /key/i.test((e.closest('label')?.textContent ?? '') + e.placeholder + e.className))));
         await p.locator('input.arrurl.sonarr').fill('ftp://nope'); await p.locator('button.arrsave').first().click(); await settled(page);
-        check('Movies & TV settings: a bad address is refused before saving', !calls.some((c) => c.includes('input_text set_value')) && /http:\/\/host:port/.test(await p.locator('.arrst').first().textContent()));
+        check('Movies & TV settings: a bad address is refused before saving', !ws.length && /http:\/\/host:port/.test(await p.locator('.arrst').first().textContent()));
         await p.locator('input.arrurl.sonarr').fill('http://media.local:8989/'); await p.locator('button.arrsave').first().click(); await until(async () => /Connected ✓/.test(await p.locator('.arrst').first().textContent()));
-        check('Movies & TV settings: saving calls input_text.set_value with the clean address', calls.some((c) => c.includes('input_text set_value') && c.includes('family_dash_sonarr_url') && c.includes('http://media.local:8989') && !c.includes('8989/')), calls.filter((c) => c.includes('input_text')).join('|'));
+        const sent = ws.find((m) => m.type === 'input_text/update');
+        check('Movies & TV settings: saving writes the address entry with the clean address, and never calls set_value', sent?.input_text_id === 'family_dash_sonarr_address' && sent?.unit_of_measurement === 'http://media.local:8989' && !calls.some((c) => c.includes('input_text set_value')), JSON.stringify(ws));
         check('Movies & TV settings: then Test says Connected with the version', /Connected ✓ \(v4\.0\)/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
+        await page.close();
+      }
+      { // a new package, the addresses only in the old helpers: offered, never saved without a tap
+        const { page, ws } = await settings('?sun=up&arr=1&arraddr=moved');
+        const p = panel(page);
+        const save = p.locator('button.arrsave').first();
+        const before = await line(page);
+        check('Movies & TV address (moved): the old address is offered, with the sentence, muted, and Save on', await p.locator('input.arrurl.sonarr').inputValue() === 'http://nas.local:8989'
+          && before.text === 'Check the address, then tap Save. Only an admin can change it now.' && !before.ok && !before.bad && await save.isEnabled() && await p.locator('button.arrtest').first().isDisabled(), JSON.stringify(before));
+        await advance(page, 1500);
+        check('Movies & TV address (moved): nothing is saved by itself', !ws.length && await entry(page) === null, JSON.stringify(ws));
+        await page.evaluate(() => window.dash.socket(false)); await settled(page);
+        check('Movies & TV address (moved): Home Assistant disconnected: Save is off', await save.isDisabled());
+        await page.evaluate(() => window.dash.socket(true)); await settled(page);
+        await save.click();
+        check('Movies & TV address (moved): Save makes the entry and says Connected', await says(page, /Connected ✓/) && await entry(page) === 'http://nas.local:8989' && ws.some((m) => m.type === 'input_text/create' && m.name === 'Family dash Sonarr address' && m.unit_of_measurement === 'http://nas.local:8989'), JSON.stringify(ws));
+        check('Movies & TV address (moved): then Save is off and Test on', await save.isDisabled() && await p.locator('button.arrtest').first().isEnabled());
+        await page.close();
+        const kid = await media('?sun=up&arr=1&arraddr=moved&user=kiosk');
+        check('Movies & TV address (moved): a family login has no TV tab', await panel(kid.page).locator('.mediah').count() === 0);
+        await kid.page.close();
+      }
+      { // a package from before v0.43.0: it works from the old helper, and Save waits for the restart
+        const { page } = await settings('?sun=up&arr=1&arraddr=old');
+        const p = panel(page);
+        await p.locator('button.arrtest').first().click();
+        check('Movies & TV address (old package): works from the old helper', await says(page, /Connected ✓/) && await p.locator('input.arrurl.sonarr').inputValue() === 'http://nas.local:8989' && await p.locator('.arrnew').count() === 1);
+        await p.locator('button.arrsave').first().click();
+        await says(page, /Used after the restart/);
+        const l = await line(page);
+        await advance(page, 1500);
+        check('Movies & TV address (old package): Save says "Used after the restart", muted, with no test', l.text === 'Saved. Used after the restart.' && !l.ok && !l.bad && (await line(page)).text === l.text && await entry(page) === 'http://nas.local:8989', JSON.stringify(l));
+        await page.close();
+      }
+      { // Home Assistant refuses the save
+        const { page } = await settings('?sun=up&arr=1&arraddr=moved');
+        await page.evaluate(() => { const h = window.dash.el.hass, real = h.callWS.bind(h); h.callWS = async (m) => { if (m.type === 'input_text/create') throw { code: 'unauthorized' }; return real(m); }; });
+        await panel(page).locator('button.arrsave').first().click();
+        check('Movies & TV address: a refused save says "Couldn’t save"', await says(page, /^Couldn’t save$/) && await entry(page) === null);
+        await page.close();
+      }
+      { // clearing a saved address, with another one in the old helper
+        const { page, ws } = await settings('?sun=up&arr=1');
+        const p = panel(page);
+        const field = p.locator('input.arrurl.sonarr');
+        await page.evaluate(() => window.dash.set({ 'input_text.family_dash_sonarr_url': { state: 'http://other.example' } }));
+        const tests = () => page.evaluate(() => window.__ARR__?.calls.filter((c) => c[0] === 'family_dash_sonarr_status').length ?? 0);
+        const n = await tests();
+        await field.fill(''); await p.locator('button.arrsave').first().click();
+        await until(async () => await entry(page) === null && (await line(page)).text === 'Not set up');
+        await advance(page, 1500);
+        check('Movies & TV address: cleared: the field stays empty, "Not set up", and no test', await entry(page) === null && await field.inputValue() === '' && (await line(page)).text === 'Not set up' && await tests() === n && ws.some((m) => m.type === 'input_text/update' && !('unit_of_measurement' in m)), JSON.stringify(ws));
+        await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
+        await p.locator('button.gear').click(); await settled(page);
+        check('Movies & TV address: cleared: still empty after Settings is opened again', await field.inputValue() === '' && await p.locator('button.arrsave').first().isDisabled(), await field.inputValue());
         await page.close();
       }
       { // self-signed HTTPS: a per-app switch; on → the _insecure twin of every call
@@ -223,14 +291,14 @@ export default async function () {
         await kid.page.close();
       }
     }
-    {
+    if (part(2)) {
       const { page } = await media('?sun=up&arr=401');
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
       check('TV & Movies: a wrong key says so', /key is wrong \(see DEPLOY\)/.test(await p.locator('.arrerr').textContent()));
       await page.close();
     }
-    { // v0.28 "Not watching" chips, v0.29 the Watching switch. The filter reads Sonarr's and Radarr's `monitored` flag, never the chip's flag (&arrunwatched=1)
+    if (part(2)) { // v0.28 "Not watching" chips, v0.29 the Watching switch. The filter reads Sonarr's and Radarr's `monitored` flag, never the chip's flag (&arrunwatched=1)
       const { page } = await media('?sun=up&arr=1&arrfast=1&arrunwatched=1');
       const p = panel(page);
       const tab = async (t) => { await p.locator('.mediah [role=tab]', { hasText: t }).click(); await settled(page); await until(async () => await p.locator('button.poster').count() > 0 || await p.locator('.posters .empty').count() > 0); };
@@ -270,7 +338,7 @@ export default async function () {
       check('Watching: on with Missing only lists what is missing among the watched', await p.locator('button.poster .pchip').count() > 0 && (await p.locator('button.poster .pchip').allTextContents()).every((c) => /^(Missing|Downloading)$/.test(c.trim())) && !(await titles()).includes('Sea of Lanterns'));
       await page.close();
     }
-    { // v0.30 (I-040): each tab remembers Watching and Missing only on this screen (localStorage "family-dash-library")
+    if (part(2)) { // v0.30 (I-040): each tab remembers Watching and Missing only on this screen (localStorage "family-dash-library")
       const { page } = await media('?sun=up&arr=1&arrfast=1');
       const p = panel(page);
       const tab = async (t) => { await p.locator('.mediah [role=tab]', { hasText: t }).click(); await settled(page); };
@@ -300,7 +368,7 @@ export default async function () {
       check('Library memory: a broken stored value gives the defaults', await pressed('watching') === 'true' && await pressed('missonly') === 'false');
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await media('?sun=up&arr=1&arrfast=1');
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'Movies' }).click(); await settled(page);
@@ -309,7 +377,7 @@ export default async function () {
       check('Watching (Movies): off with every movie watched → "Everything is watched"', /^Everything is watched$/.test((await p.locator('.posters .empty b').textContent()).trim()));
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await media('?sun=up&arr=1&arrfast=1');
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
@@ -320,7 +388,7 @@ export default async function () {
       check('TV & Movies: without the flag no "Not watching" chip (movies)', await p.locator('.pchip', { hasText: 'Not watching' }).count() === 0);
       await page.close();
     }
-    {
+    if (part(2)) {
       const { page } = await media('?sun=up&arr=1', { width: 390, height: 844 });
       const p = panel(page);
       await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);

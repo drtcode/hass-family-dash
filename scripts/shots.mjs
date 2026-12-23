@@ -344,6 +344,14 @@ const shots = [
       [`${vp}-v42-chores-entry${grade}`, w, h, q, 'partChoresEntry'],
     ];
   })),
+  // v0.43: the address rows before an admin confirms the addresses, and TV & Movies after an add whose check failed
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    return [
+      [`${vp}-v43-arr-moved${grade}`, w, h, `${q}&arr=1&arraddr=moved`, 'arrRows'],
+      [`${vp}-v43-arr-nocheck${grade}`, w, h, `${q}&addparts=1&partsyaml=1`, 'partArrNoCheck'],
+    ];
+  })),
 ];
 
 /** ?addparts: writes what an add (and a restart) left in the pretend house, opens Settings and scrolls to that part's section. */
@@ -362,6 +370,13 @@ const sheets = {
   partArr: partSheet('arr'),
   partArrSteps: partSheet('arr', ['arr']),
   partArrStepsEnd: async (p, page) => { await sheets.partArrSteps(p, page); await p.locator('dash-modal .partsec[data-part=arr] hold-button').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
+  partArrNoCheck: async (p, page) => {
+    await sheets.partArr(p, page);
+    await page.evaluate(() => window.dash.partsStatus(false));
+    await p.locator('dash-modal .partsec[data-part=arr] hold-button').evaluate((el) => el.dispatchEvent(new CustomEvent('confirm')));
+    await p.locator('dash-modal .partsec[data-part=arr][data-view=failed]').waitFor();
+  },
+  arrRows: async (p) => { await sheets.settings(p); await p.locator('dash-modal .arrconn').first().evaluate((el) => el.previousElementSibling.scrollIntoView()); },
   partChores: partSheet('chores'),
   partChoresEntry: partSheet('chores', ['chores'], ['chores']),
   batteries: (p) => p.locator('button.chip', { hasText: 'batteries' }).click(),

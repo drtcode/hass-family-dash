@@ -17,6 +17,8 @@ import { RESTART_DETAIL, RESTART_TITLE, cutOff, restartHa, updater } from './sha
 export interface PartsUi {
   answer: PartsSeen | null;
   failed: boolean;
+  /** An add was started and no `status` has answered since: the last answer may be wrong. */
+  stale: boolean;
   /** `manifest/get` found House chores, so Home Assistant has restarted with its files. */
   entry: boolean;
   /** The part whose hold was used, its message, and which of its holds the message answers. */
@@ -27,7 +29,7 @@ export interface PartsUi {
   again: boolean;
 }
 
-export const newPartsUi = (): PartsUi => ({ answer: null, failed: false, entry: false, used: null, msg: '', at: 'add', again: false });
+export const newPartsUi = (): PartsUi => ({ answer: null, failed: false, stale: false, entry: false, used: null, msg: '', at: 'add', again: false });
 
 const PARTS: PartName[] = ['arr', 'chores'];
 const KEYS = 'sonarr_api_key: "paste-the-sonarr-key"\nradarr_api_key: "paste-the-radarr-key"';
@@ -56,7 +58,7 @@ export async function askParts(host: FamilyDashPanel): Promise<boolean> {
   host.partsUi = { ...host.partsUi, failed: false };
   let answer: PartsSeen | null = null;
   try { answer = seen(await updater(host, 'status')); } catch { /* no answer: `failed`, asked again on Check again or a reconnect */ }
-  if (!answer) { host.partsUi = { ...host.partsUi, failed: true }; return false; }
+  if (!answer) { host.partsUi = { ...host.partsUi, failed: true, answer: host.partsUi.stale ? null : host.partsUi.answer }; return false; }
   let entry = false;
   if (answer !== 'older' && answer.chores && !loaded(host, 'chores')) {
     try {
@@ -64,7 +66,7 @@ export async function askParts(host: FamilyDashPanel): Promise<boolean> {
       entry = true;
     } catch { /* not_found: no restart since the files came. Anything else (HA5): the steps end with the same Add integration step */ }
   }
-  host.partsUi = { ...host.partsUi, answer, entry, msg: host.partsUi.msg === LOST_ADD ? '' : host.partsUi.msg };
+  host.partsUi = { ...host.partsUi, answer, stale: false, entry, msg: host.partsUi.msg === LOST_ADD ? '' : host.partsUi.msg };
   return answer !== 'older';
 }
 
@@ -77,7 +79,7 @@ export function askAgain(host: FamilyDashPanel) {
 
 async function add(host: FamilyDashPanel, part: PartName) {
   if (host.updating || cutOff(host)) return;
-  host.partsUi = { ...host.partsUi, used: part, msg: '', at: 'add' };
+  host.partsUi = { ...host.partsUi, used: part, msg: '', at: 'add', stale: true };
   host.updating = `Installing ${PART_NAME[part]}…`;
   let res: AddResult;
   try { res = await updater(host, `add-${part}`); } catch (e) { res = { threw: e, up: socketUp(host.hass!) }; }
@@ -131,8 +133,8 @@ export function partSection(host: FamilyDashPanel, part: PartName): TemplateResu
     : html`<hold-button label=${label} ?disabled=${off} @confirm=${run}></hold-button>`}</div>`;
   const msg = mine && ui.msg && !host.updating
     ? said(ui.msg !== ADDED_BAD ? ui.msg : `${ADDED_BAD} ${part === 'arr' ? 'Check the line and the keys, then try again.' : 'See its logs.'}`) : nothing;
-  // Under its hold. Once Hold to install has made way for the steps, its answer goes above them, where the hold was.
-  const above = view === 'steps' && ui.at === 'add';
+  // Under its hold. Once Hold to install has made way for the steps, or for Check again after a failed check, its answer goes above.
+  const above = view === 'failed' || (view === 'steps' && ui.at === 'add');
   const restartHold = () => slot('Hold to restart', () => restart(host, part));
   const body = view === 'wait' ? note(`${RESTART_TITLE}.`, 'partwait')
     : view === 'asking' ? note('Checking what’s installed…', 'partask')
@@ -152,7 +154,7 @@ export function partSection(host: FamilyDashPanel, part: PartName): TemplateResu
     : html`<ol class="partsteps">
       <li><p>Restart Home Assistant.</p>${restartHold()}${above ? nothing : msg}</li>
       <li><p>In Home Assistant: Settings → Devices &amp; services → Add integration → House chores. Then reload this page.</p></li></ol>`;
-  return html`<div class="partsec" data-part=${part} data-view=${view}>${above ? msg : nothing}${body}${view === 'steps' ? nothing : msg}</div>`;
+  return html`<div class="partsec" data-part=${part} data-view=${view}>${above ? msg : nothing}${body}${above || view === 'steps' ? nothing : msg}</div>`;
 }
 
 /** House chores has a section of its own, only while there is something to do here. */

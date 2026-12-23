@@ -1,6 +1,7 @@
 // TV & Movies: Sonarr and Radarr through fixed Home Assistant rest_commands (deploy/family_dash_arr.yaml, added
 // by `install.sh --arr`). The keys stay in HA's secrets.yaml; the addresses are two input_text helpers an admin
-// sets in Settings. The browser only ever names a command and passes whole-number ids.
+// makes in Settings, the address in `unit_of_measurement`, which only an admin can write (any signed-in user can set
+// a helper's state). The browser only ever names a command and passes whole-number ids.
 
 import type { Hass } from './types.ts';
 
@@ -76,8 +77,16 @@ export const ADD_CMDS: Record<ArrApp, { lookup: ArrCmd; roots: ArrCmd; add: ArrC
 export const appOf = (tab: ArrTab): ArrApp => (tab === 'tv' ? 'sonarr' : 'radarr');
 export type ArrCmd = (typeof ARR)[keyof typeof ARR];
 
-/** The helpers holding each app's address (set in Settings → Movies & TV). */
+/** The package's helpers from before v0.43.0, whose state holds the address. Any signed-in user can set it. */
 export const ARR_URL: Record<ArrApp, string> = { sonarr: 'input_text.family_dash_sonarr_url', radarr: 'input_text.family_dash_radarr_url' };
+
+/** The address entries (v0.43.0), made by Settings: the address is their `unit_of_measurement`. */
+export const ARR_ADDRESS: Record<ArrApp, string> = { sonarr: 'input_text.family_dash_sonarr_address', radarr: 'input_text.family_dash_radarr_address' };
+
+const ADDRESS_ITEM: Record<ArrApp, { name: string; icon: string }> = {
+  sonarr: { name: 'Family dash Sonarr address', icon: 'mdi:television-classic' },
+  radarr: { name: 'Family dash Radarr address', icon: 'mdi:movie-open-outline' },
+};
 
 /** Each app's "Accept self-signed certificate" switch (input_boolean). On → the _insecure twin of every call (verify_ssl: false). */
 export const ARR_INSECURE: Record<ArrApp, string> = { sonarr: 'input_boolean.family_dash_sonarr_insecure', radarr: 'input_boolean.family_dash_radarr_insecure' };
@@ -95,18 +104,58 @@ export function arrUrl(raw: string | undefined | null): string | null {
   return /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/(?![.]+(\/|$))[A-Za-z0-9._~-]+)*$/.test(u) ? u : null;
 }
 
+/**
+ * The loaded package is from before v0.43.0, so it calls the old helper's address. A new package gives that helper a
+ * `unit_of_measurement`; no old helper at all counts as new, so a later release can drop it.
+ */
+export function arrOldPackage(h: Hass, app: ArrApp): boolean {
+  const old = h.states[ARR_URL[app]];
+  return !!old && old.attributes?.unit_of_measurement === undefined;
+}
+
+export interface ArrAddress {
+  /** What the loaded package calls. */
+  used: string | null;
+  /** The address entry's address. */
+  saved: string | null;
+  /** The old helper's state. */
+  before: string | null;
+  /**
+   * `before`, while there is no address entry yet. Any signed-in user can set the old helper, so once an admin has
+   * saved or cleared an address, Settings never offers it again.
+   */
+  offer: string | null;
+}
+
+export function arrAddress(h: Hass, app: ArrApp): ArrAddress {
+  const entry = h.states[ARR_ADDRESS[app]];
+  const saved = arrUrl(entry?.attributes?.unit_of_measurement as string | undefined);
+  const before = arrUrl(h.states[ARR_URL[app]]?.state);
+  return { used: arrOldPackage(h, app) ? before : saved, saved, before, offer: entry ? null : before };
+}
+
+/** Make, change or (with '') clear an app's address entry. Admins only in Home Assistant; errors go to the caller. */
+export async function saveArrAddress(h: Hass, app: ArrApp, url: string): Promise<void> {
+  const id = `family_dash_${app}_address`;
+  const items = await h.callWS<Array<{ id: string }>>({ type: 'input_text/list' });
+  // an update replaces every field, so all of them go each time
+  const fields = { ...ADDRESS_ITEM[app], max: 255, ...(url ? { unit_of_measurement: url } : {}) };
+  if (items.some((i) => i.id === id)) await h.callWS({ type: 'input_text/update', input_text_id: id, ...fields });
+  else if (url) await h.callWS({ type: 'input_text/create', ...fields });
+}
+
 /** Per app: not installed (no package), no address yet, or ready. */
 export type ArrSetup = 'missing' | 'noaddress' | 'ready';
 export function arrSetup(h: Hass): Record<ArrApp, ArrSetup> {
   const rc = h.services?.rest_command ?? {};
-  const one = (app: ArrApp, cmd: string): ArrSetup => (!(cmd in rc) ? 'missing' : arrUrl(h.states[ARR_URL[app]]?.state) ? 'ready' : 'noaddress');
+  const one = (app: ArrApp, cmd: string): ArrSetup => (!(cmd in rc) ? 'missing' : arrAddress(h, app).used ? 'ready' : 'noaddress');
   return { sonarr: one('sonarr', ARR.series), radarr: one('radarr', ARR.movies) };
 }
 
-/** An installed app whose package lacks calls this dashboard makes: Settings (and its installer lines) ask for a new run. */
+/** An installed app whose package is from before v0.43.0 or lacks calls this dashboard makes: Settings (and its installer lines) ask for a new run. */
 export function arrOld(h: Hass): boolean {
   const setup = arrSetup(h);
-  return (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (!arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a) || (a === 'sonarr' && !arrCanMissOff(h))));
+  return (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (arrOldPackage(h, a) || !arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a) || (a === 'sonarr' && !arrCanMissOff(h))));
 }
 
 /** Which tabs this house has: ready, or (admins) installed with no address yet, to say where to set it. */

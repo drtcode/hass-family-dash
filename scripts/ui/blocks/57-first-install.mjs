@@ -160,6 +160,19 @@ export default async function (part) {
       ok('status fails: the last answer stays on screen', await view(page, 'chores') === 'steps');
       await page.close();
     }
+    { // I-119: the check after an add fails: the old answer (nothing added) is gone, so no hold offers it again
+      const { page } = await settings('&addparts=1&partsyaml=1');
+      await isView(page, 'arr', 'add');
+      await page.evaluate(() => window.dash.partsStatus(false));
+      await doHold(page, 'arr');
+      await says(page, 'arr', 'Couldn’t check what’s installed.');
+      const t = await text(page, 'arr');
+      ok('add, then no check: "Installed." once, "Couldn’t check" and Check again, no hold', await view(page, 'arr') === 'failed' && t.split('Installed.').length === 2 && t.indexOf('Installed.') < t.indexOf('Couldn’t check') && await holdOf(page, 'arr').count() === 0 && await sec(page, 'arr').locator('.partagain').count() === 1, t);
+      await page.evaluate(() => window.dash.partsStatus(true));
+      await sec(page, 'arr').locator('.partagain').click();
+      ok('add, then no check: Check again shows the steps', await isView(page, 'arr', 'steps') && (await text(page, 'arr')).split('Installed.').length === 2, await text(page, 'arr'));
+      await page.close();
+    }
     for (const [p, more] of [['arr', 'Check the line and the keys, then try again.'], ['chores', 'See its logs.']]) { // The configuration check says no
       const { page, calls } = await settings('&addparts=1&partsyaml=1&checkcfg=fail');
       await isView(page, p, 'add');
@@ -195,6 +208,22 @@ export default async function (part) {
       // A sheet nobody touches for 2 minutes closes: tap it each minute, as someone waiting by it would.
       for (let i = 0; i < 5; i++) { await advance(page, 61_000); await sheet(page).locator('h3.sh', { hasText: 'House chores' }).click(); }
       ok('not back in 5 minutes: says so in the section, not on Now', await says(page, 'chores', 'Home Assistant isn’t back yet. Check it before you try again.') && await filesMsg(page) === '', await text(page, 'chores'));
+      await page.close();
+    }
+    { // I-120: the same with nobody by the sheet: it closes after 2 minutes, so Now and the top of Settings say it
+      const { page } = await settings('&addparts=1&restartha=never');
+      const words = 'Home Assistant isn’t back yet. Check it before you try again.';
+      await isView(page, 'chores', 'add');
+      await doHold(page, 'chores');
+      await isView(page, 'chores', 'steps');
+      await doHold(page, 'chores');
+      await says(page, 'chores', 'Restarting Home Assistant.');
+      for (let i = 0; i < 5; i++) await advance(page, 61_000);
+      // With enough urgent alerts in the house, Now lists it behind "+N more", which names it.
+      const notice = panel(page).locator('button.chip.wide, button.chip.smore').filter({ hasText: words });
+      ok('not back, sheet closed: the notice is on Now', await sheet(page).count() === 0 && await until(async () => await notice.count() === 1), `${await filesMsg(page)}`);
+      await openSettings(page);
+      ok('not back, sheet closed: and at the top of Settings', await until(async () => await sheet(page).locator('.setmsg', { hasText: words }).count() === 1) && await filesMsg(page) === words, (await sheet(page).locator('.setmsg').allTextContents()).join(' | '));
       await page.close();
     }
     for (const [flag, words] of [['6', 'Not installed: Signature check FAILED for v0.0.1.'], ['refuse', 'Not installed: Home Assistant refused the request.']]) {
