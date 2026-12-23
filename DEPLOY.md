@@ -149,9 +149,12 @@ missing, what's downloading, and **Find missing**. Set up either one, or both.
 
 **How it works.** One small package, `packages/family_dash_arr.yaml`, holds fixed `rest_command`s. They read, search,
 add, change a quality profile, turn Watching on or off (v0.22) and mark a show or movie for delete (v0.24: make the
-"delete" tag and add it to one title), undo that (v0.32: take one tag off one title), and replace a download (v0.30: remove one queue item from the download client, blocklist that copy and search again): nothing in the library is deleted (Replace removes one download from the download client) and there is no free-form path, and ids are whole numbers. The addresses live in two
-helpers (`input_text.family_dash_sonarr_url`, `…_radarr_url`) that you set from the dashboard; HA checks each one is a
-plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's `secrets.yaml`: the dashboard has no
+"delete" tag and add it to one title), undo that (v0.32: take one tag off one title), and replace a download (v0.30: remove one queue item from the download client, blocklist that copy and search again): nothing in the library is deleted (Replace removes one download from the download client) and there is no free-form path, and ids are whole numbers. Each address lives in a
+helper that the dashboard makes when you tap **Save** (`input_text.family_dash_sonarr_address`, `…_radarr_address`; HA's
+helper list shows them as "Family dash Sonarr address" and "… Radarr address"), as its unit of measurement. Only an
+admin can make or change one: HA refuses everyone else. Each call checks that it is a plain `http(s)://host[:port][/path]`
+before using it. Two older helpers (`…_sonarr_url`, `…_radarr_url`, marked "(old)") held the address before v0.43.0.
+Any signed-in user can set them, so no call reads them. The API keys stay in HA's `secrets.yaml`: the dashboard has no
 key field, and the browser never sees them.
 
 1. **Install, once.** Signed in as an admin: Settings → **Movies & TV** → **Hold to install**. The updater puts in the
@@ -188,7 +191,13 @@ key field, and the browser never sees them.
    Later releases update the package with **Hold to update**, whichever way it came.
 3. **Addresses.** Signed in as an admin: Settings → **Movies & TV**. Enter the address HA uses to reach each app,
    e.g. `http://192.0.2.10:8989` (include a URL base like `/sonarr` if it has one), tap **Save**, then **Test**:
-   **Connected ✓ (v4.0)**, **Key wrong (401)** or **Can't reach**.
+   **Connected ✓ (v4.0)**, **Key wrong (401)** or **Can't reach**. Only an admin can change an address.
+
+**Once, after updating to v0.43.0** (from an earlier version): **Hold to update**, then **Hold to restart**. Settings →
+**Movies & TV** then offers the address you had. Check each one and tap **Save**. Until you do, the TV and Movies tabs
+are hidden for the family. Nothing is saved without your tap: before v0.43.0 any signed-in user could change the
+address. If someone you don't trust could sign in to Home Assistant before v0.43.0, make a new API key in each app
+(Settings → General), put it in `secrets.yaml` and restart.
 
 **Self-signed HTTPS.** If Sonarr or Radarr uses its own certificate, tick **Accept self-signed certificate** under its
 address in Settings → Movies & TV (Test says **Certificate not trusted** until you do). HA then uses a twin of each call
@@ -204,6 +213,8 @@ restart to load it. An older updater needs the installer line once.
 - **"Certificate not trusted":** a self-signed certificate. Tick **Accept self-signed certificate** (above).
 - **"Can't reach":** the address isn't reachable from HA's own network, or Sonarr is down.
 - **Tabs show "Not set up"** (admins only): the package is installed but no address is saved yet. Others see no tabs.
+  Right after the update to v0.43.0 this is expected: open Settings → **Movies & TV**, check each address and tap **Save**.
+- **"Couldn't save"** under an address: that login isn't an admin, or the address helper was renamed in HA. Rename it back.
 - **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.
 - **Movie previews (v0.23.0+).** A movie's **Preview** button plays its trailer from `www.youtube-nocookie.com`, so the tablet must reach that host (and YouTube's video hosts). A network that blocks them shows *The preview didn't load*, or the browser's own error page inside the window. Settings → Movies & TV → **Movie previews** turns it off. No new `--arr` line is needed: Radarr already sends the trailer id.
 
@@ -266,7 +277,9 @@ from the season counts, as before.
 shows a notice until it's back. Away from Media, the dashboard checks each app's status every 5 minutes (2 while one is down).
 
 **Know the limit.** Every signed-in HA user, the kid-safe tablet included, can run these actions; any rest_command
-is open to any user. Reading and searching are harmless, but the add and quality calls work too: someone who opens
+is open to any user. Only an admin can change the two addresses, but any signed-in user can read them, and can turn on
+**Accept self-signed certificate** or call an `_insecure` twin. Then someone who can also pretend to be Sonarr or Radarr
+on your home network could read the key. Reading and searching are harmless, but the add and quality calls work too: someone who opens
 HA's developer tools (or its API) as the tablet user could add a show above the kids' limit. The limits, like hiding
 things on the tablet, are a choice the dashboard makes, not something HA enforces. Gated in the dashboard only:
 - adding a title above the kids' limit (or unrated, unless allowed); a signed-in PIN kid's own limit takes the house's place;
@@ -563,7 +576,7 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 | Tablet | the kid-safe login's user data `family-dash-settings` | a `settingsAdults` grown-up in adult mode | per-tablet overrides, except house-only ones |
 | PIN admin / PINs | system data `family-dash-pin-admin`; user data `family-dash-pins` (hashed) | admins / adults and PIN kids | the setup window (and who it is for); the PINs, kids' apart, the wrong-try counts, and `linksSeen` (the links already carried out) |
 | Secrets | HA `secrets.yaml`: `sonarr_api_key`, `radarr_api_key` | you: the file, then restart HA | never in the dashboard, the browser, `/local` or the repo |
-| Arr helpers | `input_text.family_dash_{sonarr,radarr}_url`, `input_boolean.family_dash_{sonarr,radarr}_insecure` | admins, from ⚙ | the addresses; the self-signed switch |
+| Arr helpers | `input_text.family_dash_{sonarr,radarr}_address` (the address, as its unit of measurement; `…_url` held it before v0.43.0), `input_boolean.family_dash_{sonarr,radarr}_insecure` | the addresses: admins (HA checks). The switches: from ⚙ by admins, and by any signed-in user through HA | the addresses; the self-signed switch |
 | This browser | localStorage | each screen on its own | `family-dash-grade` (the day/evening override); `family-dash-calendar` (the calendar range, which calendars you hid and the one you used last, by entity id: these ids can contain names); `family-dash-art` (the current painting); `family-dash-loader-hint` (a dismissed reminder); `family-dash-bust` (a cache stamp). No secrets |
 
 **Art mode** (off by default) fetches paintings from `openaccess-api.clevelandart.org` / `openaccess-cdn.clevelandart.org`,
