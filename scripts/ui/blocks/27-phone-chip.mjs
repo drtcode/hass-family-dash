@@ -16,10 +16,11 @@ export default async function () {
   }
   // Phone header (I-064): the weather line never runs into a name; when they don't fit one row, the names go below.
   // I-086: two names never touch either: a column is 58 to 76 px, and a long name ends in "…".
-  for (const width of [390, 360]) {
+  // I-102: the same on the short wall tablet, where a column is 60 to 76 px and Now still fits.
+  for (const [width, height, narrow] of [[390, 844, 58], [360, 844, 58], [1097, 617, 60]]) {
     for (const [name, qs] of [['2 people', '?sun=up&people=2'], ['3 people', '?sun=up&people=3'], ['4 people', '?sun=up&people=4'], ['6 people', '?sun=up&people=6'], ['kid signed in', '?sun=up&user=kiosk&kids=1&kid=1'],
       ...[2, 3, 4, 6].map((n) => [`${n} long names`, `?sun=up&people=${n}&names=long`])]) {
-      const { page } = await open(qs, { width, height: 844 }, { fixtures: 'sample' });
+      const { page } = await open(qs, { width, height }, { fixtures: 'sample' });
       // The text itself (a Range): the line's box is squeezed on a narrow row, only its text runs over.
       const r = await panel(page).locator('header.top').evaluate((h) => {
         const box = (el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect(); };
@@ -37,7 +38,8 @@ export default async function () {
       });
       check(`Header at ${width}, ${name}: no two names are closer than 3 px`, r.gap >= 3, JSON.stringify(r));
       check(`Header at ${width}, ${name}: no column is wider than 76 px`, r.widths.every((w) => w <= 76), r.widths.join(' '));
-      if (/^[234] people$/.test(name)) check(`Header at ${width}, ${name}: short names keep 58 px columns`, r.widths.every((w) => w === 58), r.widths.join(' '));
+      if (/^[234] people$/.test(name)) check(`Header at ${width}, ${name}: short names keep ${narrow} px columns`, r.widths.every((w) => w === narrow), r.widths.join(' '));
+      if (width === 1097) check(`Header at ${width}, ${name}: Now fits`, await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       check(`Header at ${width}, ${name}: the weather line and no name overlap`, r.lines === 2 && r.persons >= 2 && r.hits === 0, JSON.stringify(r));
       check(`Header at ${width}, ${name}: the page doesn't scroll sideways`, wide <= 1, String(wide));

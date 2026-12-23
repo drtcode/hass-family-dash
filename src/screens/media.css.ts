@@ -4,7 +4,6 @@ import { css } from 'lit';
 export const mediaStyles = css`
   /* Media: TV and Movies (Sonarr, Radarr) */
   .page-h.mediah { align-items: center; justify-content: flex-start; flex-wrap: wrap; }
-  .mediah .seg button { min-height: 48px; }
   .mediah .cnt { color: var(--muted); font-weight: 500; }
   /* The library bar's two switches, Watching and Missing only: label 16/600 (D10) */
   .libtoggle { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--well); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; }
@@ -27,9 +26,8 @@ export const mediaStyles = css`
   .arrstale { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 12px; border-radius: 14px; background: var(--well); }
   .arrstale svg.i { width: 22px; height: 22px; flex: none; color: var(--muted); }
   .arrstale span { flex: 1; min-width: 0; }
-  .arrstale .sbtn { min-height: 40px; }
   .tagchips { display: flex; gap: 8px; flex-wrap: wrap; }
-  .tagchip { min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+  .tagchip { min-height: var(--tap); padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
   .tagchip[aria-pressed='true'] { background: var(--ink); color: var(--bg); font-weight: 600; }
   .tagchip svg.i { width: 18px; height: 18px; }
   .tabwrap { overflow-x: auto; position: relative; } /* relative: the hidden labels in the cells scroll with the table, not the sheet */
@@ -37,15 +35,15 @@ export const mediaStyles = css`
   .foldtab th, .foldtab td { padding: 6px 8px 6px 0; text-align: left; font-size: 14px; }
   .foldtab thead th { color: var(--muted); font-weight: 600; }
   .foldtab tbody th { font-weight: 600; white-space: nowrap; }
-  .foldtab select { min-height: 44px; min-width: 160px; width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; padding: 0 10px; }
+  .foldtab select { min-height: var(--tap); min-width: 160px; width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; padding: 0 10px; }
   .foldtab td:last-child { width: 1%; }
   .limtext { font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
   .who1 { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; }
   .av.wav { width: 28px; height: 28px; font-size: 13px; }
   .av.wav svg.i { width: 18px; height: 18px; }
-  .qone { min-height: 48px; padding: 0 16px; border-radius: 16px; background: var(--well); display: inline-flex; align-items: center; font-weight: 600; margin-left: auto; }
+  .qone { min-height: var(--tap); padding: 0 16px; border-radius: 16px; background: var(--well); display: inline-flex; align-items: center; font-weight: 600; margin-left: auto; }
   .qualtab th[scope='row'] { font-size: 16px; color: var(--ink); }
-  .arrdefq, .arrdefp { min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .arrdefq, .arrdefp { min-height: var(--tap); padding: 0 12px; border-radius: 12px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
   .arrdefq:disabled { opacity: .45; cursor: default; }
   .arrdefq.on, .arrdefp.on { background: var(--glow); color: var(--glow-ink); cursor: default; }
   .arrdefq svg.i, .arrdefp svg.i { width: 16px; height: 16px; }
@@ -62,10 +60,10 @@ export const mediaStyles = css`
   .tagrow .fld span { min-width: 120px; }
   .tagrow .seg.tagmode { margin-left: auto; }
   .tagrow .seg button:disabled { opacity: .45; cursor: default; }
-  .tagrow input { flex: 1; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; }
+  .tagrow input { flex: 1; min-height: var(--tap); padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 15px; }
   .addsheet { display: flex; flex-direction: column; gap: 12px; }
   .addsearch { display: flex; gap: 8px; }
-  .addsearch input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; }
+  .addsearch input { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--well); color: var(--ink); font: inherit; font-size: 16px; }
   .addsearch .sbtn { display: inline-flex; align-items: center; gap: 6px; }
   .found { display: flex; flex-direction: column; gap: 8px; }
   .frow { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
@@ -98,9 +96,11 @@ export const mediaStyles = css`
   .addpop .seg button { flex: 1 0 auto; justify-content: center; padding: 0 12px; }
   .addpop .qone { align-self: flex-start; margin: 0; }
   /* The For bar on one row in the 420 px popover: compact avatar buttons (Family keeps its label). */
-  .addpop .who { gap: 6px; flex-wrap: nowrap; }
+  .addpop .who { gap: 8px; flex-wrap: nowrap; }
   .addpop .wholbl { margin: 0 2px 0 0; }
-  .addpop .wbtn { min-width: 48px; padding: 0 6px; flex: none; }
+  /* 48 px wide, so the bar fits one row; the tap area reaches 4 px into the gap on each side (D18) */
+  .addpop .wbtn { min-width: 48px; padding: 0 6px; flex: none; position: relative; }
+  .addpop .wbtn::after { content: ''; position: absolute; inset: 0 -4px; }
   .addpop .wbtn.fam { padding: 0 12px 0 8px; }
   .addpop .popfoot { display: flex; gap: 10px; margin-top: 4px; }
   .addpop .popfoot button { flex: 1; min-height: var(--tap); border-radius: var(--r-ctl); font: inherit; font-weight: 600; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
@@ -128,7 +128,6 @@ export const mediaStyles = css`
   .libq::-webkit-search-cancel-button { display: none; }
   .libx { position: absolute; right: 0; width: var(--tap); height: var(--tap); border-radius: 16px; display: grid; place-items: center; color: var(--muted); background: none; }
   .libx svg.i { width: 22px; height: 22px; }
-  .libsort button { min-height: 46px; }
   /* Find with no match (v0.30): Search for it (ink), then Clear (card with a line edge), stacked. Label 16/600, --tap tall (D10, D18). */
   .libacts { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); width: min(100%, 320px); }
   .libacts button { min-height: var(--tap); padding: 0 var(--s4); border-radius: 16px; font: inherit; font-weight: 600; font-size: 16px; }
@@ -248,7 +247,6 @@ export const mediaStyles = css`
   .previewbtn:active { transform: scale(.98); }
   .qualrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; }
   .qualrow .qlbl { font-size: 15px; font-weight: 600; color: var(--muted); }
-  .qualrow .seg button { min-height: 48px; }
   .seasons { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .watchnote { margin: 4px 0 8px; }
   .watch { flex: none; width: 132px; min-height: 56px; border-radius: 16px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 600;

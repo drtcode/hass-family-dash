@@ -35,6 +35,28 @@ export default async function () {
     await k.page.evaluate(() => { window.dash.el.go('now'); }); await settled(k.page);
     check('1097: adult mode + appliances still fits', await panel(k.page).locator('.adultbar').count() === 1 && await fits(k.page) && await colFits(k.page));
     await k.page.close();
+    // I-104: long light names (two lines at most) and one of those lights offline, as wider text would draw them.
+    const l = await open('?sun=up&appliances=1&user=kiosk', vp, { fixtures: 'sample' });
+    await grownUp(l.page);
+    await l.page.evaluate(() => {
+      const { el, states } = window.dash;
+      const ids = Object.keys(states).filter((id) => id.startsWith('light.'));
+      // The list is needed: without one, an offline light isn't found for Now.
+      el.panel = { config: { ...el.panel.config, lights: ids.map((entity) => ({ entity, name: 'Upstairs hallway reading corner lamp' })) } };
+      window.dash.set({ [ids[0]]: { state: 'unavailable' } });
+    });
+    await settled(l.page);
+    const lamps = await panel(l.page).locator('.card.lights').evaluate((c) => ({
+      offline: [...c.querySelectorAll('.tile.off-line')].map((t) => t.querySelector('small')?.textContent),
+      lines: [...c.querySelectorAll('.tile .nm')].map((n) => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight))),
+      titles: [...c.querySelectorAll('button.tile.light')].map((b) => b.title),
+    }));
+    const col = await panel(l.page).locator('.col.right').evaluate((c) => [c.scrollHeight, c.clientHeight]);
+    check('1097: long light names, one offline: Now still fits', await fits(l.page) && await colFits(l.page), col.join(' in '));
+    check('1097: an offline light with a long name still says Offline', lamps.offline.length === 1 && lamps.offline[0] === 'Offline', JSON.stringify(lamps.offline));
+    check('1097: a long light name takes two lines at most', lamps.lines.length > 1 && lamps.lines.every((n) => n <= 2), lamps.lines.join(' '));
+    check('1097: the light button keeps the full name as its tooltip', lamps.titles.length > 0 && lamps.titles.every((t) => t === 'Upstairs hallway reading corner lamp'), JSON.stringify(lamps.titles));
+    await l.page.close();
     const big = await open('?sun=up&appliances=1', { width: 1920, height: 1080 });
     check('1920×1080: every scene shows (no "more")', await panel(big.page).locator('.card.scenes .tile.moret').count() === 0);
     await big.page.close();

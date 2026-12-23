@@ -41,6 +41,8 @@ export const stripStyles = css`
   .chip svg.i { color: var(--muted); width: 22px; height: 22px; }
   .chip b { font-weight: 600; white-space: nowrap; }
   button.chip { text-align: left; transition: transform .15s ease; }
+  /* 52 px on the short tablet: the tap area makes it 56. Not on a phone, where the chip wraps and clips its detail. */
+  @container (min-width: 761px) { button.chip { position: relative; } button.chip::after { content: ''; position: absolute; inset: -2px 0; } }
   button.chip:active { transform: scale(.98); }
   svg.chev { width: 20px; height: 20px; color: var(--muted); flex: none; }
   .card.link { cursor: pointer; transition: transform .15s ease; }
@@ -108,6 +110,7 @@ export const nowStyles = css`
     transition: transform .15s ease, background-color .2s ease, color .2s ease;
   }
   .tile span { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+  .card.lights .tile .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .tile small { display: block; font-size: 13px; font-weight: 500; color: inherit; opacity: .75; }
   .tile.on { background: var(--glow); color: var(--glow-ink); }
   /* Every part of a tile, so the finger never lands on something that lets the browser take a sideways move. */
@@ -161,7 +164,7 @@ export const nowAppliancesStyles = css`
   .aacts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
   .aacts > * { flex: 1 1 180px; }
   .gbtn.big { min-height: 56px; justify-content: center; background: var(--well); }
-  .appsheet .fld select { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; padding: 0 12px; }
+  .appsheet .fld select { width: 100%; min-height: var(--tap); border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; padding: 0 12px; }
   .appsheet .facts { margin-top: 12px; }
   .strip.col { flex-direction: column; }
   .chip.smore .d { font-size: 13px; }

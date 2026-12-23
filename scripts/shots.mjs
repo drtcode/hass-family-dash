@@ -284,6 +284,24 @@ const shots = [
       [`${vp}-v38-all-chores${grade}`, w, h, `${q}&view=rooms&chores=1`, 'allChores'],
     ];
   })),
+  // v0.39: the stale library offline, Replace on a download that can't be added, the holds off while disconnected, the bigger tap
+  // targets, long names in the header, Now and Folders with wider text; tablet and phone, day and evening
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    const dl = `${q}&arr=1&arrqueue=library&view=media`;
+    return [
+      [`${vp}-v39-library-offline${grade}`, w, h, dl, 'tvOffline'],
+      [`${vp}-v39-replace-blocked${grade}`, w, h, dl, 'sideTop'],
+      [`${vp}-v39-security-disconnected${grade}`, w, h, `${q}&view=security`, 'disconnect'],
+      [`${vp}-v39-adult-appliances${grade}`, w, h, `${q}&appliances=1&user=kiosk`, 'grownupNow'],
+      [`${vp}-v39-long-names${grade}`, w, h, `${q}&people=4&names=long`],
+      [`${vp}-v39-calendar${grade}`, w, h, `${q}&sample=1&view=calendar`],
+      [`${vp}-v39-climate-kiosk${grade}`, w, h, `${q}&view=climate&user=kiosk`],
+      [`${vp}-v39-rooms-chores${grade}`, w, h, `${q}&view=rooms&chores=1`],
+      [`${vp}-v39-folders${grade}`, w, h, `${q}&arr=1&people=1&names=long`, 'folders'],
+      [`${vp}-v39-add-pop${grade}`, w, h, `${q}&arr=1&view=media`, 'tvAddPop'],
+    ];
+  })),
 ];
 
 // Open a detail sheet before the shot.
@@ -352,6 +370,9 @@ const sheets = {
   // v0.37: the Media side column from its top, and scrolled to its end (on a phone it is under the posters)
   sideTop: async (p, page) => { await sheets.tv(p, page); await p.locator('.libside').evaluate((el) => { if (getComputedStyle(el).position === 'static') el.scrollIntoView(); }); },
   sideEnd: async (p, page) => { await sheets.tv(p, page); await page.evaluate(() => scrollTo(0, 400)); await p.locator('.libside').evaluate((el) => { el.scrollTop = el.scrollHeight; if (getComputedStyle(el).position === 'static') scrollTo(0, document.documentElement.scrollHeight); }); },
+  // v0.39: the screen offline after the library has loaded; Home Assistant disconnected.
+  tvOffline: async (p, page) => { await sheets.tv(p, page); await page.evaluate(() => { window.__DASH_OFFLINE__ = true; window.dispatchEvent(new Event('offline')); }); },
+  disconnect: (p, page) => page.evaluate(() => window.dash.socket(false)),
   kidPad: (p) => p.locator('.grown .gbtn').click(), // who's unlocking: grown-ups, then the PIN kids
   installer: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(400); await p.locator('dash-modal .instline').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
   // The restart notice on Now; a house with more urgent notices has it behind "+N more".

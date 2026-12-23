@@ -4,7 +4,7 @@ import { css } from 'lit';
 export const roomsStyles = css`
   /* Rooms view */
   .seg { display: flex; gap: 6px; background: var(--well); border-radius: 999px; padding: 5px; align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .seg button { flex-shrink: 0; min-height: 46px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 500; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  .seg button { flex-shrink: 0; min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 500; color: var(--muted); white-space: nowrap; display: flex; align-items: center; gap: 8px; }
   .seg button small { font-size: 13px; color: var(--lamp-icon); font-weight: 600; }
   .seg button[aria-selected='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
   .rgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); grid-auto-rows: 200px; }
@@ -18,7 +18,9 @@ export const roomsStyles = css`
   .rtog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .rtog.full { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .room { display: flex; flex-direction: column; overflow: hidden; }
-  .room > .rhead { width: 100%; text-align: left; min-height: 44px; align-items: center; margin-bottom: 8px; }
+  .room > .rhead { width: 100%; text-align: left; min-height: 44px; align-items: center; margin-bottom: 8px; position: relative; }
+  /* The heading keeps its height; a finger reaches 12 px up, inside the card's padding (D18) */
+  .room > .rhead::after { content: ''; position: absolute; inset: -12px 0 0; }
   .rmore { margin-top: auto; align-self: flex-start; display: flex; align-items: center; gap: 2px; min-height: var(--tap); padding: 0 6px 0 2px; color: var(--muted); font-size: 14px; font-weight: 600; }
   .roomsheet .rsum { margin-bottom: 14px; }
   .roomsheet .rsum .rt { font-size: 22px; }
@@ -46,7 +48,7 @@ export const roomsStyles = css`
   .setrow.pinadmin { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .cc .range { margin-top: auto; display: grid; gap: 8px; }
   .modes { display: flex; gap: 4px; background: var(--well); border-radius: var(--r-ctl); padding: 4px; flex-wrap: wrap; }
-  .modes button { flex: 1 1 auto; min-height: 48px; padding: 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .modes button { flex: 1 1 auto; min-width: var(--tap); min-height: var(--tap); padding: 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; color: var(--muted); white-space: nowrap; }
   .modes button[aria-checked='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line); }
   .modes button:disabled { cursor: default; }
   .stepper { margin-top: auto; display: grid; grid-template-columns: var(--tap) 1fr var(--tap); align-items: center; gap: 6px; background: var(--well); border-radius: var(--r-ctl); }
