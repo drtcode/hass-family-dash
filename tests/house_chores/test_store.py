@@ -370,9 +370,98 @@ def test_a_failure_half_way_leaves_version_1_whole(tmp_path, monkeypatch):
     assert err.value.code == "storage"
     assert rows(store, schema) == before
     assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}]
+    assert copy_rows(tmp_path, "SELECT version FROM schema_version") == [(1,)]  # the copy is there after the failure
     monkeypatch.undo()
     store.init(NOW)  # and the next start finishes the job
     assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}, {"version": 2}]
+
+
+# ---- the copy before an upgrade --------------------------------------------------------------
+
+
+def copy_of(tmp_path):
+    return tmp_path / "chores.before-upgrade.db"
+
+
+def copy_rows(tmp_path, sql):
+    con = sqlite3.connect(copy_of(tmp_path))
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+
+def test_an_upgrade_leaves_a_version_1_copy_with_every_row(tmp_path):
+    path = str(tmp_path / "chores.db")
+    v1_file(path)
+    open_db = sqlite3.connect(path)  # stays open, so the new row stays in the WAL file
+    try:
+        open_db.execute("PRAGMA journal_mode=WAL")
+        open_db.execute("PRAGMA wal_autocheckpoint=0")
+        open_db.execute("INSERT INTO settings (key, value) VALUES ('in_wal', 'yes')")
+        open_db.commit()
+        assert Path(path + "-wal").stat().st_size > 0
+        ChoreStore(path).init(NOW)
+    finally:
+        open_db.close()
+    assert copy_rows(tmp_path, "PRAGMA integrity_check") == [("ok",)]
+    assert copy_rows(tmp_path, "SELECT version FROM schema_version") == [(1,)]
+    assert copy_rows(tmp_path, "SELECT id FROM chores") == [("c1",)]
+    assert copy_rows(tmp_path, "SELECT id FROM occurrences ORDER BY id") == [("o1",), ("o2",)]
+    assert copy_rows(tmp_path, "SELECT occurrence_id FROM events") == [("o1",)]
+    assert copy_rows(tmp_path, "SELECT key FROM settings ORDER BY key") == [("in_wal",), ("summary_time",)]
+    assert sorted(p.name for p in tmp_path.glob("chores.before-upgrade.db*")) == ["chores.before-upgrade.db"]
+
+
+def test_a_second_start_leaves_the_copy_alone(tmp_path):
+    path = str(tmp_path / "chores.db")
+    v1_file(path)
+    store = ChoreStore(path)
+    store.init(NOW)
+    before = (copy_of(tmp_path).read_bytes(), copy_of(tmp_path).stat().st_mtime_ns)
+    add(store, category_id="pets", where_kind="house", where_id=None)
+    store.init(NOW)
+    assert (copy_of(tmp_path).read_bytes(), copy_of(tmp_path).stat().st_mtime_ns) == before
+
+
+def test_a_new_house_gets_no_copy(store, tmp_path):
+    store.init(NOW)
+    assert not list(tmp_path.glob("*.before-upgrade.db*"))
+
+
+def test_an_older_copy_and_a_leftover_part_are_replaced(tmp_path):
+    path = str(tmp_path / "chores.db")
+    v1_file(path)
+    copy_of(tmp_path).write_bytes(b"the copy from the upgrade before")
+    Path(str(copy_of(tmp_path)) + ".part").write_bytes(b"half a copy")
+    ChoreStore(path).init(NOW)
+    assert copy_rows(tmp_path, "SELECT id FROM chores") == [("c1",)]
+    assert not Path(str(copy_of(tmp_path)) + ".part").exists()
+
+
+@pytest.mark.parametrize("failure", [OSError("No space left on device"), sqlite3.OperationalError("database or disk is full")])
+def test_no_copy_no_upgrade(tmp_path, monkeypatch, failure):
+    path = str(tmp_path / "chores.db")
+    v1_file(path)
+    copy_of(tmp_path).write_bytes(b"a good older copy")
+    store = ChoreStore(path)
+    schema = "SELECT type, name, sql FROM sqlite_master ORDER BY type, name"
+    before = rows(store, schema)
+
+    def fail(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(store_module.os, "replace", fail)
+    with pytest.raises(StoreError) as err:
+        store.init(NOW)
+    assert (err.value.code, err.value.message) == ("storage", "Chores could not be copied before the upgrade.")
+    assert rows(store, schema) == before
+    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}]
+    assert copy_of(tmp_path).read_bytes() == b"a good older copy"  # a half-made copy never replaces a good one
+    monkeypatch.undo()
+    store.init(NOW)
+    assert rows(store, "SELECT version FROM schema_version") == [{"version": 1}, {"version": 2}]
+    assert copy_rows(tmp_path, "SELECT id FROM chores") == [("c1",)]
 
 
 # ---- assigned person -------------------------------------------------------------------------

@@ -1,9 +1,12 @@
 // Dev harness: a made-up Sonarr and Radarr behind the dashboard's rest_commands (?arr=1, ?arr=tv, ?arr=mv, ?arr=401,
-// ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down|selfsigned: what Test finds; &arrold=1: a package from
+// ?arr=nourl: installed, no addresses yet; ?arrstatus=401|down|selfsigned: what Test finds (selfsigned: https addresses, and
+// only the _insecure twin gets through); &arrold=1: a package from
 // before v0.19, without add / quality; &arrold=019: v0.19.0, without the tag list; &arrtwins=0: before v0.18.1, without the _insecure twins;
 // ?arr=big: about 120 more invented titles on each tab, for search and A–Z, some with a Radarr-style sortTitle;
 // &arrold=021: v0.21, without the Watching calls; &arrold=023: v0.23, without the Delete calls).
-// &arraddr=moved (v0.43): a new package whose addresses are only in the old helpers; &arraddr=old: a package from before v0.43.0.
+// &arrold=044: a v0.44 package: every call, and the old self-signed switches (any &arrold= has them).
+// As in a real house, a call without a valid address in the app's entry fails ("invalid:…"), and so does a new package's twin
+// without the admin's tick.
 // &arrold=032 (v0.34): a v0.32 package, everything but the unwatched-missing call (Undo stays). window.__ARR__.failOff = true makes that call fail.
 // &arrdel=1: Delete (v0.24) has run before: a show (Backyard Rangers, with a missing episode and a queue item) and a movie
 // (Clockwork Fox, with a queue item) already carry the "delete" tag (id 9), which exists in both apps; &arrdel=fail: both
@@ -32,6 +35,7 @@
 // The Watching switch (v0.29) filters on the monitored flag: Tiny Inventors and Paper Boats are not monitored in every ?arr=1 library; &arrunwatched=1 adds
 // one more unmonitored movie that has its file (Quiet Harvest), which has no chip ("All here") but is still in the Watching-off list.
 // Titles are invented; posters use https://posters.example/ (tests route it; elsewhere the placeholder shows).
+import { arrUrl, SELF_SIGNED } from '../arr';
 
 const DAY = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString();
@@ -174,7 +178,8 @@ export function arrMock(mode: string, now: Date) {
     ...(tv ? ['status', 'series', 'episodes', 'queue', 'missing', 'profiles', 'search_missing', 'series_search', 'episode_search'].map((n) => `family_dash_sonarr_${n}`) : []),
     ...(mv ? ['status', 'movies', 'queue', 'profiles', 'search_missing', 'movie_search'].map((n) => `family_dash_radarr_${n}`) : []),
   ];
-  const old = new URLSearchParams(location.search).get('arrold');
+  const version = new URLSearchParams(location.search).get('arrold');
+  const old = version === '044' ? null : version; // v0.44 had every call
   const v19 = ['lookup', 'rootfolders', 'add', 'set_profile', ...(old === '019' ? [] : ['tags'])];
   if (old !== '1') names.push(
     ...(tv ? v19.map((n) => `family_dash_sonarr_${n}`) : []),
@@ -212,25 +217,25 @@ export function arrMock(mode: string, now: Date) {
     return list.filter((x) => t === '*' || x.title.toLowerCase().includes(t));
   };
   const twins = new URLSearchParams(location.search).get('arrtwins') !== '0'; // &arrtwins=0: an older package without the _insecure calls
+  const switches = !!version && twins; // the self-signed switches of a package from before v0.45
   const services = {
     rest_command: Object.fromEntries([...names, ...(twins ? names.map((n) => `${n}_insecure`) : [])].map((n) => [n, {}])),
-    input_text: { set_value: {} }, ...(twins ? { input_boolean: { turn_on: {}, turn_off: {} } } : {}),
+    input_text: { set_value: {} }, ...(switches ? { input_boolean: { turn_on: {}, turn_off: {} } } : {}),
   };
-  const insecure: Record<string, string> = twins ? { 'input_boolean.family_dash_sonarr_insecure': 'off', 'input_boolean.family_dash_radarr_insecure': 'off' } : {};
-  // The address helpers. A new package (the default) has its address entries saved; &arraddr=moved: the addresses are only in
-  // the old helpers; &arraddr=old: a package from before v0.43.0 (as &arrold= and &arrtwins=0 stand for). ?arr=nourl: none.
-  const query = new URLSearchParams(location.search);
-  const kind = query.get('arraddr') ?? (query.get('arrold') || !twins ? 'old' : 'new');
-  const ADDRESS = { sonarr: 'http://nas.local:8989', radarr: 'http://nas.local:7878' };
+  const insecure: Record<string, string> = switches ? { 'input_boolean.family_dash_sonarr_insecure': 'off', 'input_boolean.family_dash_radarr_insecure': 'off' } : {};
+  // The address entries, saved unless ?arr=nourl. https under &arrstatus=selfsigned, so there's a certificate to check.
+  const status = new URLSearchParams(location.search).get('arrstatus');
+  const scheme = status === 'selfsigned' ? 'https' : 'http';
+  const ADDRESS = { sonarr: `${scheme}://nas.local:8989`, radarr: `${scheme}://nas.local:7878` };
   const helpers: Record<string, { state: string; attributes: Record<string, unknown> }> = {};
-  for (const app of ['sonarr', 'radarr'] as const) {
-    const url = mode === 'nourl' ? '' : ADDRESS[app];
-    helpers[`input_text.family_dash_${app}_url`] = { state: kind === 'new' ? '' : url, attributes: { max: 255, ...(kind === 'old' ? {} : { unit_of_measurement: 'before v0.43.0' }) } };
-    if (kind === 'new' && url) helpers[`input_text.family_dash_${app}_address`] = { state: 'unknown', attributes: { max: 255, unit_of_measurement: url } };
-  }
+  if (mode !== 'nourl') for (const app of ['sonarr', 'radarr'] as const) helpers[`input_text.family_dash_${app}_address`] = { state: 'unknown', attributes: { max: 255, unit_of_measurement: ADDRESS[app] } };
+  type Entries = Record<string, { attributes: Record<string, unknown> }>;
   /** Home Assistant's input_text/list, create and update. The entry's state follows a moment after the answer, as there. */
-  const ws = async (msg: Record<string, unknown>, admin: boolean, states: Record<string, unknown>, write: (id: string, p: Record<string, unknown>) => void) => {
-    const items = Object.keys(states).flatMap((id) => /^input_text\.(family_dash_\w+_address)$/.exec(id)?.[1] ?? []).map((id) => ({ id }));
+  const ws = async (msg: Record<string, unknown>, admin: boolean, states: Entries, write: (id: string, p: Record<string, unknown>) => void) => {
+    const items = Object.entries(states).flatMap(([entity, e]) => {
+      const id = /^input_text\.(family_dash_\w+_address)$/.exec(entity)?.[1];
+      return id ? [{ id, unit_of_measurement: e.attributes.unit_of_measurement, pattern: e.attributes.pattern }] : [];
+    });
     if (msg.type === 'input_text/list') return items;
     if (!admin) throw { code: 'unauthorized', message: 'Unauthorized' };
     const { type, input_text_id, name, ...attributes } = msg;
@@ -240,7 +245,6 @@ export function arrMock(mode: string, now: Date) {
     setTimeout(() => write(`input_text.${id}`, { entity_id: `input_text.${id}`, state: 'unknown', attributes: { ...attributes, friendly_name: name } }), 150);
     return { id, name, ...attributes };
   };
-  const status = new URLSearchParams(location.search).get('arrstatus');
 
   /** A held call (window.__ARR__.hold): a copy of the answer as it was when the call was made, given at release(). */
   const held = <T>(which: 'series' | 'movies' | 'episodes', answer: T): T | Promise<T> => {
@@ -250,18 +254,24 @@ export function arrMock(mode: string, now: Date) {
     return new Promise<T>((done) => { st.release = () => done(copy); });
   };
 
-  async function call(called: string, data: Record<string, unknown>) {
+  async function call(called: string, data: Record<string, unknown>, states: Entries) {
     st.calls.push([called, data]);
-    if (called.endsWith('_insecure') && !twins) throw new Error(`Action rest_command.${called} not found`);
+    const twin = called.endsWith('_insecure');
+    if (twin && !twins) throw new Error(`Action rest_command.${called} not found`);
     const service = called.replace(/_insecure$/, '');
+    // where the package sends it: the app's entry, or nowhere (a new package's twin also needs the admin's tick)
+    const entry = states[`input_text.family_dash_${service.includes('radarr') ? 'radarr' : 'sonarr'}_address`]?.attributes;
+    const address = arrUrl(entry?.unit_of_measurement as string | undefined);
+    const resource = (url: string) => new Error(`Client error occurred when calling resource "${url}/api/v3/"`);
+    if (!address || (twin && !version && entry?.pattern !== SELF_SIGNED)) throw resource('invalid:');
     // an outage: &arrdown=1 (can't connect) or =html (a proxy's page with 200), or window.__ARR__.down at any time
     // 'sonarr' or 'radarr': only that app is down
     const down = st.down || new URLSearchParams(location.search).get('arrdown');
     const appDown = down === 'sonarr' || down === 'radarr' ? service.includes(down) : !!down;
     if (down === 'html') return { response: { status: 200, content: '<html><body>Sign in</body></html>', headers: {} } };
     if (down && appDown) throw new Error('Client error: Cannot connect to host nas.local:8989');
-    // &arrstatus=selfsigned: only the _insecure twin gets through
-    if (status === 'selfsigned' && !called.endsWith('_insecure')) throw new Error('Client error: certificate verify failed: self-signed certificate');
+    // &arrstatus=selfsigned: only the _insecure twin gets through, and Home Assistant doesn't say it's the certificate
+    if (status === 'selfsigned' && !twin) throw resource(address);
     if (!names.includes(service)) throw new Error(`Action rest_command.${service} not found`);
     if (mode === '401' || (service.endsWith('_status') && status === '401')) return { response: { status: 401, content: 'Unauthorized', headers: {} } };
     if (service.endsWith('_status') && status === 'down') throw new Error('Client error: Cannot connect to host');

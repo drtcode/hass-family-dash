@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, pbkdf2Sync } from 'node:crypto';
 import { pbkdf2, sha256, utf8 } from '../src/pbkdf2.ts';
 import {
-  anyPause, applyReset, changeKidPin, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, movePins, parseAdmin, parseRecord, parseWindow, setKidPin,
-  setPin, SETUP_MS, setupWindow, STALE_MS, succeeded, verifyPin,
+  anyPause, applyReset, changeKidPin, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, keepTries, lockedFor, lockOf, movePins, parseAdmin, parseRecord, parseWindow, setKidPin,
+  setPin, SETUP_MS, setupWindow, STALE_MS, succeeded, verifyPin, type PinRecord,
 } from '../src/pin.ts';
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString('hex');
@@ -237,4 +237,36 @@ test('movePins: once per id, the same object when nothing is new, survives stora
   assert.equal(movePins(again, [link()]).kidPins!['name:kai'], later);
   assert.deepEqual(parseRecord(JSON.parse(JSON.stringify(moved))).linksSeen, ['linkid01']);
   assert.deepEqual(applyReset({ reset: { id: 'abcdef123', at: 0 } }, moved)!.linksSeen, ['linkid01']);
+});
+
+// ---------- tries made while disconnected (I-128) ----------
+
+const rec = (change: Partial<PinRecord> = {}): PinRecord => ({ ...emptyRecord(), kidPins: { 'name:kai': 'AA==.BB==' }, ...change });
+
+test('keepTries: the higher count and the later lock end win, from either side', () => {
+  const read = rec({ lock: { fails: 2, until: 500 } });
+  assert.deepEqual(keepTries(read, rec({ lock: { fails: 5, until: 900 } })).lock, { fails: 5, until: 900 });
+  assert.deepEqual(keepTries(read, rec({ lock: { fails: 1, until: 900 } })).lock, { fails: 2, until: 900 });
+  assert.deepEqual(keepTries(read, rec({ lock: { fails: 7, until: 100 } })).lock, { fails: 7, until: 500 });
+  assert.deepEqual(keepTries(read, rec({ lock: { fails: 7, until: 100 } })).kidPins, read.kidPins, 'nothing else changes');
+});
+
+test('keepTries: a kid’s pad, only while the record read still has a PIN for them', () => {
+  const mine = rec({ kidLocks: { 'name:kai': { fails: 5, until: 900 }, 'name:noor': { fails: 3, until: 0 } } });
+  const out = keepTries(rec(), mine);
+  assert.deepEqual(out.kidLocks, { 'name:kai': { fails: 5, until: 900 } });
+  assert.deepEqual(out.lock, { fails: 0, until: 0 });
+  const none = rec({ kidPins: {} });
+  assert.equal(keepTries(none, mine), none);
+});
+
+test('keepTries: another resetSeen is an admin’s reset, so the record read stands', () => {
+  const read = rec({ resetSeen: 'reset-222' });
+  assert.equal(keepTries(read, rec({ resetSeen: 'reset-111', lock: { fails: 9, until: 900 } })), read);
+});
+
+test('keepTries: the same object when the record read already covers these tries', () => {
+  const read = rec({ lock: { fails: 5, until: 900 }, kidLocks: { 'name:kai': { fails: 2, until: 0 } } });
+  assert.equal(keepTries(read, rec()), read);
+  assert.equal(keepTries(read, rec({ lock: { fails: 5, until: 900 }, kidLocks: { 'name:kai': { fails: 2, until: 0 } } })), read);
 });

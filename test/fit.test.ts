@@ -11,7 +11,7 @@ function measure(f: Fake, scenes: number, lights: number, room: number, s: FitSt
   const sc = scenes === 0 ? 0 : s.sceneRows ?? rowsFor(scenes);
   const li = lights === 0 ? 0 : s.lightRows ?? rowsFor(lights);
   const used = f.base + (s.tight ? 0 : f.titles) + sc * f.sceneRow + li * f.lightRow;
-  return { room, free: room - used, sceneRowH: scenes ? f.sceneRow : null, lightRowH: lights ? f.lightRow : null, titlesH: f.titles,
+  return { room, limit: room, others: f.base, free: room - used, sceneRowH: scenes ? f.sceneRow : null, lightRowH: lights ? f.lightRow : null, titlesH: f.titles,
     sceneRows: sc, lightRows: li, allSceneRows: rowsFor(scenes), allLightRows: rowsFor(lights) };
 }
 
@@ -151,9 +151,9 @@ test('Fitter: stops after too many changes with no input changing, says so once,
   // A measure that lies: a column that overflows at an even number of scene rows and has room at an odd one, and light rows that read
   // differently on every call, so no state is ever remembered as overflowed. A rule that never settled would change the column for ever.
   let n = 0;
-  const lying = (room: number, s: FitState): FitMeasure => ({ room, free: s.sceneRows !== null && s.sceneRows % 2 === 0 ? -50 : 500, sceneRowH: 70, lightRowH: 86, titlesH: 60,
-    sceneRows: 4, lightRows: 100 + n++, allSceneRows: 6, allLightRows: 4 });
-  let s: FitState = { sceneRows: 4, lightRows: null, tight: false }, stops = 0, changes = 0;
+  const lying = (room: number, s: FitState): FitMeasure => ({ room, limit: room, others: 120, free: (s.sceneRows ?? 6) % 2 === 0 ? -50 : 500, sceneRowH: 70, lightRowH: 86, titlesH: 60,
+    sceneRows: 6, lightRows: 100 + n++, allSceneRows: 6, allLightRows: 4 });
+  let s: FitState = FULL, stops = 0, changes = 0;
   for (let i = 0; i < 100; i++) {
     const r = fitter.step(s, lying(400, s));
     if (r.stopped) stops++;
@@ -169,6 +169,46 @@ test('Fitter: stops after too many changes with no input changing, says so once,
   const again = fitter.step(s, lying(420, s));
   assert.equal(again.stopped, false);
   assert.ok(!same(again.state, frozen), 'fitting resumed');
+});
+
+/** What the panel does over a run of draws: one column, one Fitter, the state it is left in carried to the next room. */
+function column(f: Fake, scenes: number, lights: number) {
+  const fitter = new Fitter();
+  let s = FULL;
+  return (room: number) => {
+    for (let i = 0; i < 40; i++) {
+      const r = fitter.step(s, measure(f, scenes, lights, room, s));
+      assert.equal(r.stopped, false, `stopped at room ${room}, ${scenes}/${lights}`);
+      if (same(r.state, s)) return s;
+      s = r.state;
+    }
+    throw new Error(`did not settle at room ${room}, ${scenes}/${lights}`);
+  };
+}
+
+test('Fitter: room A, then B, then A gives what A gives alone (adult mode, a notice, the line while cut off)', () => {
+  for (const [scenes, lights] of [[6, 9], [3, 12], [6, 3], [0, 9], [6, 0]]) {
+    const alone = new Map<number, FitState>();
+    for (let room = 300; room <= 560; room += 10) alone.set(room, column(FAKE, scenes, lights)(room));
+    for (const [a, want] of alone) for (const b of alone.keys()) {
+      const run = column(FAKE, scenes, lights);
+      assert.deepEqual(run(a), want);
+      run(b);
+      assert.deepEqual(run(a), want, `${scenes} scenes, ${lights} lights: ${a}, ${b}, ${a}`);
+    }
+  }
+});
+
+test('Fitter: a new limit, other cards or row count starts again from all rows, and steps at once when all show', () => {
+  const at = (s: FitState, change: Partial<FitMeasure> = {}) => ({ ...measure(FAKE, 6, 9, 400, s), ...change });
+  const cut: FitState = { sceneRows: 1, lightRows: 1, tight: false };
+  for (const change of [{ limit: 399 }, { others: 121 }, { allSceneRows: 3 }, { allLightRows: 4 }]) {
+    const fitter = new Fitter();
+    fitter.step(cut, at(cut));
+    assert.deepEqual(fitter.step(cut, at(cut, change)).state, FULL, JSON.stringify(change));
+  }
+  const fitter = new Fitter();
+  assert.deepEqual(fitter.step(FULL, at(FULL)).state, { ...FULL, sceneRows: 1 }, 'all showing and it overflows: one row goes at once');
 });
 
 // ---------- Today on Now's left column (I-108) ----------

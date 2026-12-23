@@ -456,6 +456,35 @@ export default async function (part) {
   }
 
   if (part(2)) {
+    // I-130: Remove, then Add, on a sheet older than another screen's Link: the row comes back, linked, with their name and colour
+    const h = await house();
+    const admin = await h.page(adminQs());
+    const other = await h.page(adminQs());
+    await admin.bringToFront();
+    await openSettings(admin);
+    const colourOf = () => rowOf(admin, 'Kai').locator('input[type=color]').inputValue();
+    const colour = await colourOf();
+    await other.evaluate(() => {
+      const k = 'family-dash-settings', s = JSON.parse(localStorage.getItem('mock-system-data'))[k];
+      window.dash.sysSet(k, { ...s, people: s.people.map((p) => (p.name === 'Kai' ? { ...p, entity: 'person.kai_example' } : p)),
+        pinKids: s.pinKids.map((x) => (x === 'name:kai' ? 'person.kai_example' : x)), links: [{ id: 'linkelse02', from: 'name:kai', to: 'person.kai_example', pin: true }] });
+    });
+    await settled(admin);
+    await inMore(admin, 'Kai', '.mremove');
+    await press(admin, sheet(admin).locator('.padd summary'));
+    await press(admin, sheet(admin).locator('.addrow', { hasText: 'Kai' }).locator('.paddbtn'));
+    const one = async () => (await names(admin)).filter((n) => /Kai/.test(n));
+    check('Linked elsewhere, then Remove and Add: one row, with the name and colour Kai had, no "goes when you save" line, and focus on More',
+      JSON.stringify(await one()) === '["Kai"]' && (await colourOf()) === colour && (await sheet(admin).locator('.goneline').count()) === 0
+      && (await until(async () => (await focused(admin)) === 'person.kai_example|iconbtn pmore')), `${await one()} ${await focused(admin)}`);
+    await press(admin, sheet(admin).locator('.save-people'));
+    await until(async () => (await sheet(admin).locator('.setsave .setmsg').allTextContents()).includes('Saved for every screen.'));
+    const kai = (await stored(admin)).people.filter((p) => p.entity === 'person.kai_example' || p.name === 'Kai');
+    check('Linked elsewhere, then Remove, Add and Save: the one row is stored as it was', kai.length === 1 && kai[0].entity === 'person.kai_example' && kai[0].name === 'Kai', JSON.stringify(kai));
+    await h.ctx.close();
+  }
+
+  if (part(2)) {
     // I-084: a tablet with its own lists
     const h = await house();
     const tab = await h.page('?sun=up&user=kiosk&ownlists=1&adult=1', TAB);

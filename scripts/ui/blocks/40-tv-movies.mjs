@@ -172,27 +172,18 @@ export default async function (part) {
       };
       /** The status line of one app's address row: its words and whether it is coloured (ok or bad). */
       const line = async (page, i = 0) => panel(page).locator('.arrst').nth(i).evaluate((e) => ({ text: e.textContent.trim(), ok: e.classList.contains('ok'), bad: e.classList.contains('bad') }));
-      // The Sonarr row's lines: the one about an offered address, and any status under it. Found by their words.
-      const rowLines = (page) => panel(page).locator('.arrconn').first().locator('.arrask, .arrst');
-      const askLoc = (page) => rowLines(page).filter({ hasText: 'Check the address' });
-      const askLine = async (page) => ((await askLoc(page).allTextContents())[0] ?? '').trim();
-      const under = (page) => rowLines(page).evaluateAll((els) => {
-        const e = els.find((x) => x.textContent.trim() && !x.textContent.includes('Check the address'));
-        return { text: e?.textContent.trim() ?? '', ok: !!e?.classList.contains('ok'), bad: !!e?.classList.contains('bad') };
-      });
-      const sentence = (url) => `Check the address: ${url}. Then tap Save. After that, only an admin can change it.`;
-      const LONG = 'http://sonarr.home.example.com.other.example.net:8989/sonarr/with/a/long/path';
-      const OLD_SONARR = 'input_text.family_dash_sonarr_url';
-      /** Sets the old helper's address. `entry: true` also gives it the new package's form. */
-      const setOld = (page, url, entryForm) => page.evaluate(([id, state, isNew]) => {
-        const attributes = window.dash.el.hass.states[id].attributes;
-        window.dash.set({ [id]: { state, attributes: isNew ? { ...attributes, unit_of_measurement: 'before v0.43.0' } : attributes } });
-      }, [OLD_SONARR, url, entryForm]);
-      const tested = (page, re) => until(() => page.evaluate((src) => new RegExp(src).test(window.dash.el.arrTest.sonarr ?? ''), re.source));
-      const cutOffEnd = (p) => p.locator('input.arrurl.sonarr').evaluate((e) => e.scrollWidth > e.clientWidth);
       const says = (page, re, i = 0) => until(async () => re.test((await line(page, i)).text));
       const SONARR = 'input_text.family_dash_sonarr_address';
-      const entry = (page, id = SONARR) => page.evaluate((e) => window.dash.el.hass.states[e]?.attributes.unit_of_measurement ?? null, id);
+      const attr = (page, name, id = SONARR) => page.evaluate(([e, a]) => window.dash.el.hass.states[e]?.attributes[a] ?? null, [id, name]);
+      const entry = (page, id) => attr(page, 'unit_of_measurement', id);
+      const statusCalls = (page, app = 'sonarr') => page.evaluate((a) => (window.__ARR__?.calls ?? []).map((c) => c[0]).filter((n) => n.startsWith(`family_dash_${a}_status`)), app);
+      /** A status call as hass.callService makes it: true when Home Assistant refuses it for its url. */
+      const refused = (page) => page.evaluate(async () => { try { await window.dash.el.hass.callService('rest_command', 'family_dash_sonarr_status', {}, undefined, false, true); return false; } catch (e) { return /resource "invalid:/.test(String(e?.message)); } });
+      /** Replaces the WebSocket answer for one message type: 'refuse' throws, 'ignore' answers and writes nothing. */
+      const wsAnswer = (page, type, how) => page.evaluate(([t, h]) => {
+        const hass = window.dash.el.hass, real = hass.callWS.bind(hass);
+        hass.callWS = async (m) => { if (m.type !== t) return real(m); if (h === 'refuse') throw { code: 'unauthorized' }; return {}; };
+      }, [type, how]);
       {
         const { page, calls, ws } = await settings('?sun=up&arr=1');
         const p = panel(page);
@@ -206,131 +197,116 @@ export default async function (part) {
         check('Movies & TV settings: then Test says Connected with the version', /Connected ✓ \(v4\.0\)/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
         await page.close();
       }
-      { // a new package, the addresses only in the old helpers: offered, never saved without a tap
-        const { page, ws } = await settings('?sun=up&arr=1&arraddr=moved');
-        const p = panel(page);
-        const save = p.locator('button.arrsave').first();
-        const ask = await askLine(page);
-        const before = await under(page);
-        check('Movies & TV address (moved): the old address is offered, with the sentence, muted, and Save on', await p.locator('input.arrurl.sonarr').inputValue() === 'http://nas.local:8989'
-          && ask === sentence('http://nas.local:8989') && before.text === '' && await save.isEnabled() && await p.locator('button.arrtest').first().isDisabled(), JSON.stringify({ ask, before }));
-        await advance(page, 1500);
-        check('Movies & TV address (moved): nothing is saved by itself', !ws.length && await entry(page) === null, JSON.stringify(ws));
-        await page.evaluate(() => window.dash.socket(false)); await settled(page);
-        check('Movies & TV address (moved): Home Assistant disconnected: Save is off', await save.isDisabled());
-        await page.evaluate(() => window.dash.socket(true)); await settled(page);
-        await save.click();
-        check('Movies & TV address (moved): Save makes the entry and says Connected', await says(page, /Connected ✓/) && await entry(page) === 'http://nas.local:8989' && ws.some((m) => m.type === 'input_text/create' && m.name === 'Family dash Sonarr address' && m.unit_of_measurement === 'http://nas.local:8989'), JSON.stringify(ws));
-        check('Movies & TV address (moved): then Save is off and Test on', await save.isDisabled() && await p.locator('button.arrtest').first().isEnabled());
-        await page.close();
-        const kid = await media('?sun=up&arr=1&arraddr=moved&user=kiosk');
-        check('Movies & TV address (moved): a family login has no TV tab', await panel(kid.page).locator('.mediah').count() === 0);
-        await kid.page.close();
-      }
-      { // the offered address is longer than the field: the line shows all of it, wrapped, on a phone too
-        const { page } = await settings('?sun=up&arr=1&arraddr=moved', { width: 390, height: 844 });
-        const p = panel(page);
-        await setOld(page, LONG);
-        await until(async () => (await askLine(page)).includes('other.example'));
-        const ask = await askLine(page);
-        const fit = await askLoc(page).evaluate((e) => ({ line: e.scrollWidth - e.clientWidth, sheet: e.closest('.arrconn').scrollWidth - e.closest('.arrconn').clientWidth, color: getComputedStyle(e).color, muted: getComputedStyle(e.closest('.arrconn').parentElement.querySelector('.muted')).color }));
-        const cut = await cutOffEnd(p);
-        check('Movies & TV address (moved): an address longer than the field is all in the line, which doesn’t overflow at 390', cut && ask === sentence(LONG)
-          && fit.color === fit.muted && fit.line <= 0 && fit.sheet <= 0, JSON.stringify({ ask, fit, cut }));
-        await page.close();
-      }
-      { // a ✓ from the old address, then Home Assistant comes back with the new package and this page doesn't reload
-        const { page } = await settings('?sun=up&arr=1&arraddr=old', { width: 390, height: 844 });
-        const p = panel(page);
-        await p.locator('button.arrtest').first().click();
-        const first = await says(page, /Connected ✓/);
-        await setOld(page, LONG, true);
-        await until(async () => (await askLine(page)) !== '');
-        const ask = await askLine(page);
-        const l = await under(page);
-        check('Movies & TV address (moved): an earlier "Connected ✓" doesn’t hide the offered address, or stay under it', first && await cutOffEnd(p)
-          && ask === sentence(LONG) && l.text === '' && !l.ok && await p.locator('button.arrsave').first().isEnabled(), JSON.stringify({ first, ask, l }));
-        await page.close();
-      }
-      { // ticking the self-signed switch before Save runs a test: its result goes under the sentence, not over it
-        for (const [status, want] of [['', ''], ['down', 'Can’t reach']]) {
-          const { page } = await settings(`?sun=up&arr=1&arraddr=moved${status && `&arrstatus=${status}`}`, { width: 390, height: 844 });
-          const p = panel(page);
-          await setOld(page, LONG);
-          await until(async () => (await askLine(page)).includes('other.example'));
-          await p.locator('input.arrinsecure.sonarr').check();
-          const ran = await tested(page, status ? /reach/ : /Connected ✓/);
-          await settled(page);
-          const ask = await askLine(page);
-          const l = await under(page);
-          check(`Movies & TV address (moved): the self-signed tick keeps the offered address, and ${want ? `shows “${want}” under it` : 'shows no ✓ under it'}`, ran && await cutOffEnd(p)
-            && ask === sentence(LONG) && l.text === want && !l.ok && l.bad === !!want, JSON.stringify({ ran, ask, l }));
-          await page.close();
-        }
-      }
       { // after Save, while the state doesn't yet carry the new address, the progress line is muted, not alert red
-        const { page } = await settings('?sun=up&arr=1&arraddr=moved');
-        await page.evaluate(() => { const h = window.dash.el.hass, real = h.callWS.bind(h); h.callWS = async (m) => (m.type === 'input_text/create' ? { id: 'family_dash_sonarr_address' } : real(m)); });
+        const { page } = await settings('?sun=up&arr=1');
+        await wsAnswer(page, 'input_text/update', 'ignore');
+        await panel(page).locator('input.arrurl.sonarr').fill('http://other.example:8989');
         await panel(page).locator('button.arrsave').first().click();
         await says(page, /Testing…/);
         const l = await line(page);
         check('Movies & TV address: "Saved. Testing…" is muted', l.text === 'Saved. Testing…' && !l.ok && !l.bad, JSON.stringify(l));
         await page.close();
       }
-      { // a package from before v0.43.0: it works from the old helper, and Save waits for the restart
-        const { page } = await settings('?sun=up&arr=1&arraddr=old');
-        const p = panel(page);
-        await p.locator('button.arrtest').first().click();
-        check('Movies & TV address (old package): works from the old helper', await says(page, /Connected ✓/) && await p.locator('input.arrurl.sonarr').inputValue() === 'http://nas.local:8989' && await p.locator('.arrnew').count() === 1);
-        await p.locator('button.arrsave').first().click();
-        await says(page, /Used after the restart/);
-        const l = await line(page);
-        await advance(page, 1500);
-        check('Movies & TV address (old package): Save says "Used after the restart", muted, with no test', l.text === 'Saved. Used after the restart.' && !l.ok && !l.bad && (await line(page)).text === l.text && await entry(page) === 'http://nas.local:8989', JSON.stringify(l));
-        await page.close();
-      }
       { // Home Assistant refuses the save
-        const { page } = await settings('?sun=up&arr=1&arraddr=moved');
-        await page.evaluate(() => { const h = window.dash.el.hass, real = h.callWS.bind(h); h.callWS = async (m) => { if (m.type === 'input_text/create') throw { code: 'unauthorized' }; return real(m); }; });
+        const { page } = await settings('?sun=up&arr=1');
+        await wsAnswer(page, 'input_text/update', 'refuse');
+        await panel(page).locator('input.arrurl.sonarr').fill('http://other.example:8989');
         await panel(page).locator('button.arrsave').first().click();
-        const refused = await until(async () => (await under(page)).text === 'Couldn’t save');
-        const ask = await askLine(page);
-        check('Movies & TV address: a refused save says "Couldn’t save", with the offered address still above it', refused && ask === sentence('http://nas.local:8989') && (await under(page)).bad && await entry(page) === null, ask);
+        const said = await says(page, /^Couldn’t save$/);
+        check('Movies & TV address: a refused save says "Couldn’t save" in alert, and the address stays', said && (await line(page)).bad && await entry(page) === 'http://nas.local:8989', JSON.stringify(await line(page)));
         await page.close();
       }
-      { // clearing a saved address, with another one in the old helper
+      { // clearing a saved address takes the tick with it
         const { page, ws } = await settings('?sun=up&arr=1');
         const p = panel(page);
         const field = p.locator('input.arrurl.sonarr');
-        await page.evaluate(() => window.dash.set({ 'input_text.family_dash_sonarr_url': { state: 'http://other.example' } }));
-        const tests = () => page.evaluate(() => window.__ARR__?.calls.filter((c) => c[0] === 'family_dash_sonarr_status').length ?? 0);
-        const n = await tests();
+        await p.locator('input.arrinsecure.sonarr').check();
+        await until(async () => await attr(page, 'pattern') !== null && (await line(page)).ok);
+        const n = (await statusCalls(page)).length;
         await field.fill(''); await p.locator('button.arrsave').first().click();
         await until(async () => await entry(page) === null && (await line(page)).text === 'Not set up');
         await advance(page, 1500);
-        check('Movies & TV address: cleared: the field stays empty, "Not set up", and no test', await entry(page) === null && await field.inputValue() === '' && (await line(page)).text === 'Not set up' && await tests() === n && ws.some((m) => m.type === 'input_text/update' && !('unit_of_measurement' in m)), JSON.stringify(ws));
+        const sent = ws.filter((m) => m.type === 'input_text/update').at(-1);
+        check('Movies & TV address: cleared: the field stays empty, "Not set up", no box and no test, and neither address nor tick is sent',
+          await entry(page) === null && await attr(page, 'pattern') === null && await field.inputValue() === '' && (await line(page)).text === 'Not set up' && (await statusCalls(page)).length === n
+          && await p.locator('input.arrinsecure.sonarr').count() === 0 && !('unit_of_measurement' in sent) && !('pattern' in sent), JSON.stringify(ws));
+        check('Movies & TV address: cleared: a status call is refused, as in a real house (I-126)', await refused(page));
         await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
         await p.locator('button.gear').click(); await settled(page);
         check('Movies & TV address: cleared: still empty after Settings is opened again', await field.inputValue() === '' && await p.locator('button.arrsave').first().isDisabled(), await field.inputValue());
         await page.close();
       }
-      { // self-signed HTTPS: a per-app switch; on → the _insecure twin of every call
-        const { page, calls } = await settings('?sun=up&arr=1&arrstatus=selfsigned');
-        const p = panel(page);
-        check('Movies & TV settings: a self-signed switch per app, off', await p.locator('input.arrinsecure').count() === 2 && !(await p.locator('input.arrinsecure.sonarr').isChecked()));
-        await p.locator('button.arrtest').first().click(); await settled(page);
-        check('Movies & TV settings: switch off → Test says Certificate not trusted', await until(async () => /Certificate not trusted/.test(await p.locator('.arrst').first().textContent())));
-        await p.locator('input.arrinsecure.sonarr').check(); await until(async () => /Connected ✓/.test(await p.locator('.arrst').first().textContent()));
-        check('Movies & TV settings: switch on → input_boolean.turn_on, then the _insecure Test connects', calls.some((c) => c.includes('input_boolean turn_on') && c.includes('family_dash_sonarr_insecure')) && /Connected ✓/.test(await p.locator('.arrst').first().textContent()), await p.locator('.arrst').first().textContent());
-        check('Movies & TV settings: Radarr still uses the verified call', !calls.some((c) => c.includes('family_dash_radarr_') && c.includes('_insecure')));
+      { // ?arr=nourl: installed, no address entries: a call goes nowhere
+        const { page } = await settings('?sun=up&arr=nourl');
+        check('Movies & TV address (?arr=nourl): a status call is refused, as in a real house (I-126)', await refused(page));
+        check('Movies & TV address (?arr=nourl): no box without an address', await panel(page).locator('input.arrinsecure').count() === 0);
         await page.close();
       }
-      {
-        const { page } = await open('?sun=up&arr=1&arrtwins=0');
-        await page.evaluate(() => window.dash.set({ 'input_text.family_dash_sonarr_url': { state: 'https://nas.local:9898' } }));
-        await panel(page).locator('button.gear').click(); await settled(page);
+      { // I-127: the self-signed tick, kept by the address entry
+        const { page, calls, ws } = await settings('?sun=up&arr=1&arrstatus=selfsigned');
         const p = panel(page);
-        check('Movies & TV settings: older package + https → "run the installer again" with the line, no switch', await p.locator('input.arrinsecure').count() === 0 && await p.locator('.arrold').count() === 1 && await p.locator('.arrconn .cmdbox').count() === 1);
+        const box = p.locator('input.arrinsecure.sonarr');
+        check('Movies & TV settings: a self-signed box per app, unticked', await p.locator('input.arrinsecure').count() === 2 && !(await box.isChecked()));
+        await p.locator('button.arrtest').first().click();
+        check('Movies & TV settings: unticked → Test says it may be the certificate', await says(page, /^Can’t reach, or its certificate isn’t trusted$/) && (await line(page)).bad, JSON.stringify(await line(page)));
+        await box.check();
+        const ok = await says(page, /Connected ✓/);
+        const sent = ws.find((m) => m.type === 'input_text/update');
+        check('Movies & TV settings: ticking sends the address and the pattern to the entry, never input_boolean, and the Test connects through the twin',
+          ok && sent?.input_text_id === 'family_dash_sonarr_address' && sent?.unit_of_measurement === 'https://nas.local:8989' && sent?.pattern === 'self-signed|.*'
+          && !calls.some((c) => c.includes('input_boolean')) && (await statusCalls(page)).at(-1) === 'family_dash_sonarr_status_insecure' && await box.isChecked(), JSON.stringify(ws));
+        await p.locator('button.arrtest').nth(1).click();
+        await says(page, /certificate/, 1);
+        check('Movies & TV settings: Radarr still uses the verified call', (await statusCalls(page, 'radarr')).join() === 'family_dash_radarr_status');
+        await p.locator('input.arrurl.sonarr').fill('https://other.example:8989'); await p.locator('button.arrsave').first().click();
+        await until(async () => await entry(page) === 'https://other.example:8989' && (await line(page)).ok);
+        check('Movies & TV settings: a new address keeps the tick', ws.filter((m) => m.type === 'input_text/update').at(-1)?.pattern === 'self-signed|.*' && await box.isChecked(), JSON.stringify(ws));
+        await box.uncheck();
+        await says(page, /certificate/);
+        check('Movies & TV settings: an untick takes the pattern off and keeps the address', !('pattern' in ws.filter((m) => m.type === 'input_text/update').at(-1)) && await entry(page) === 'https://other.example:8989' && await attr(page, 'pattern') === null, JSON.stringify(ws));
+        await page.evaluate(() => window.dash.socket(false)); await settled(page);
+        check('Movies & TV settings: Home Assistant disconnected: the box and Save are off', await box.isDisabled() && await p.locator('button.arrsave').first().isDisabled());
+        await page.close();
+      }
+      { // Home Assistant refuses the tick
+        const { page } = await settings('?sun=up&arr=1');
+        await wsAnswer(page, 'input_text/update', 'refuse');
+        const box = panel(page).locator('input.arrinsecure.sonarr');
+        await box.click();
+        const said = await says(page, /^Couldn’t save$/);
+        await settled(page);
+        check('Movies & TV settings: a refused tick goes back and says "Couldn’t save"', said && !(await box.isChecked()) && await attr(page, 'pattern') === null && (await line(page)).bad);
+        await page.close();
+      }
+      { // a package from before the twins: no box, the installer line instead
+        const { page } = await settings('?sun=up&arr=1&arrtwins=0');
+        const p = panel(page);
+        check('Movies & TV settings: a package without twins → no box, and the installer line', await p.locator('input.arrinsecure').count() === 0 && await p.locator('.arrnew + .cmdwrap .cmdbox').count() === 1);
+        await page.close();
+      }
+      { // the handover: the new dashboard with a v0.44 package until the restart, the calls still follow its old switch
+        const { page, calls } = await settings('?sun=up&arr=1&arrold=044');
+        const p = panel(page);
+        const box = p.locator('input.arrinsecure.sonarr');
+        const tick = p.locator('.arrtick');
+        check('Movies & TV settings (old package): no line while the old switch is off, and the installer line shows', await tick.count() === 0 && await p.locator('.arrnew').count() === 1);
+        await page.evaluate(() => window.dash.set({ 'input_boolean.family_dash_sonarr_insecure': { state: 'on' } })); await settled(page);
+        check('Movies & TV settings (old package): old switch on, unticked → the muted line under the box', await tick.count() === 1
+          && (await tick.textContent()).trim() === 'Tick this again before the restart. Only an admin can turn it on now.' && !(await box.isChecked()));
+        await p.locator('button.arrtest').first().click();
+        await says(page, /Connected ✓/);
+        check('Movies & TV settings (old package): the calls follow the old switch', (await statusCalls(page)).at(-1) === 'family_dash_sonarr_status_insecure');
+        const n = (await statusCalls(page)).length;
+        await box.check();
+        await says(page, /Used after the restart/);
+        await advance(page, 1500);
+        const l = await line(page);
+        check('Movies & TV settings (old package): the tick says "Saved. Used after the restart.", muted, with no test, and the line goes',
+          l.text === 'Saved. Used after the restart.' && !l.ok && !l.bad && (await statusCalls(page)).length === n && await attr(page, 'pattern') === 'self-signed|.*' && await tick.count() === 0 && !calls.some((c) => c.includes('input_boolean')), JSON.stringify(l));
+        await page.evaluate(() => window.dash.set({ 'input_boolean.family_dash_sonarr_insecure': { state: 'off' } })); await settled(page);
+        await p.locator('button.arrtest').first().click();
+        await until(async () => (await statusCalls(page)).length > n);
+        check('Movies & TV settings (old package): ticked, but the old switch off → still the verified call', (await statusCalls(page)).at(-1) === 'family_dash_sonarr_status');
         await page.close();
       }
       for (const [st, want] of [['401', /Key wrong \(401\)/], ['down', /Can’t reach/]]) {

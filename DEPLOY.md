@@ -34,7 +34,7 @@ never touches. It updates TV & Movies and House chores only when they are instal
 
 **Then, in the add-on's terminal:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/eb1927c45153d6ba3556171ab3ae643f95d00393/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= eb1927c45153d6ba3556171ab3ae643f95d00393
+curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/dcaeb51802dcfa2b9556205bbfc6e42adb1af9e6/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= dcaeb51802dcfa2b9556205bbfc6e42adb1af9e6
 ```
 
 The three arguments:
@@ -151,10 +151,9 @@ missing, what's downloading, and **Find missing**. Set up either one, or both.
 add, change a quality profile, turn Watching on or off (v0.22) and mark a show or movie for delete (v0.24: make the
 "delete" tag and add it to one title), undo that (v0.32: take one tag off one title), and replace a download (v0.30: remove one queue item from the download client, blocklist that copy and search again): nothing in the library is deleted (Replace removes one download from the download client) and there is no free-form path, and ids are whole numbers. Each address lives in a
 helper that the dashboard makes when you tap **Save** (`input_text.family_dash_sonarr_address`, `…_radarr_address`; HA's
-helper list shows them as "Family dash Sonarr address" and "… Radarr address"), as its unit of measurement. Only an
-admin can make or change one: HA refuses everyone else. Each call checks that it is a plain `http(s)://host[:port][/path]`
-before using it. Two older helpers (`…_sonarr_url`, `…_radarr_url`, marked "(old)") held the address before v0.43.0.
-Any signed-in user can set them, so no call reads them. The API keys stay in HA's `secrets.yaml`: the dashboard has no
+helper list shows them as "Family dash Sonarr address" and "… Radarr address"), as its unit of measurement. The same
+helper holds **Accept self-signed certificate**, as its pattern. Only an admin can make or change one: HA refuses everyone
+else. Each call checks that the address is a plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's `secrets.yaml`: the dashboard has no
 key field, and the browser never sees them.
 
 1. **Install, once.** Signed in as an admin: Settings → **Movies & TV** → **Hold to install**. The updater puts in the
@@ -191,29 +190,37 @@ key field, and the browser never sees them.
    Later releases update the package with **Hold to update**, whichever way it came.
 3. **Addresses.** Signed in as an admin: Settings → **Movies & TV**. Enter the address HA uses to reach each app,
    e.g. `http://192.0.2.10:8989` (include a URL base like `/sonarr` if it has one), tap **Save**, then **Test**:
-   **Connected ✓ (v4.0)**, **Key wrong (401)** or **Can't reach**. Only an admin can change an address.
+   **Connected ✓ (v4.0)**, **Key wrong (401)**, **Can't reach** or, for an `https://` address, **Can't reach, or its
+   certificate isn't trusted**. Only an admin can change an address.
 
-**Once, after updating to v0.43.0** (from an earlier version): **Hold to update**, then **Hold to restart**. Settings →
-**Movies & TV** then offers the address you had. Check each one and tap **Save**. Until you do, the TV and Movies tabs
-are hidden for the family. Nothing is saved without your tap: before v0.43.0 any signed-in user could change the
-address. If someone you don't trust could sign in to Home Assistant before v0.43.0, make a new API key in each app
-(Settings → General), put it in `secrets.yaml` and restart.
+**Once, after updating to v0.45.0**, if Sonarr or Radarr uses its own certificate: **Hold to update**, then, signed in
+as an admin, open Settings → **Movies & TV** and tick **Accept self-signed certificate** again for each such app. It says
+**Saved. Used after the restart.** Then **Hold to restart**. Until then TV and Movies go on working with the old switch.
+Nothing is ticked for you: any signed-in user could have turned the old switch on. Forgot? Tick it after the restart.
+
+Coming from before v0.43.0: write both addresses down first, and after the restart enter them in Settings → **Movies &
+TV** and tap **Save**. The TV and Movies tabs are hidden for the family until then. If someone you don't trust could sign
+in to Home Assistant before v0.43.0, make a new API key in each app (Settings → General), put it in `secrets.yaml` and
+restart.
+
+After the restart Home Assistant may list the removed helpers as unavailable (two addresses marked "(old)" and two
+switches). An admin can delete them.
 
 **Self-signed HTTPS.** If Sonarr or Radarr uses its own certificate, tick **Accept self-signed certificate** under its
-address in Settings → Movies & TV (Test says **Certificate not trusted** until you do). HA then uses a twin of each call
-with `verify_ssl: false` for that app only. The traffic is still encrypted, but HA no longer checks who answers, so
-someone on your home network could pretend to be Sonarr and read the key. If the app also serves plain `http://` at
-home, that's equally fine. No switch shown? Your package predates v0.18.1: run the installer line (⚙ Settings → Updates).
+address in Settings → Movies & TV (Test says **Can't reach, or its certificate isn't trusted** until you do). Only an
+admin can. HA then uses a twin of each call with `verify_ssl: false` for that app only. The traffic is still encrypted,
+but HA no longer checks who answers, so someone on your home network could pretend to be Sonarr and read the key. If the
+app also serves plain `http://` at home, that's equally fine.
 
 **Hold to update** keeps the package current (from v0.34.0), and **Hold to restart** appears when Home Assistant has to
 restart to load it. An older updater needs the installer line once.
 
 **If something's off**
 - **"Key wrong (401)"** or **"Sonarr key is wrong (see DEPLOY)":** the key in `secrets.yaml` doesn't match the app. Copy it again and restart HA.
-- **"Certificate not trusted":** a self-signed certificate. Tick **Accept self-signed certificate** (above).
+- **"Can't reach, or its certificate isn't trusted"** (or **"Certificate not trusted"**): the app is down or out of HA's reach, or it uses a self-signed certificate. For a certificate, tick **Accept self-signed certificate** (above).
 - **"Can't reach":** the address isn't reachable from HA's own network, or Sonarr is down.
 - **Tabs show "Not set up"** (admins only): the package is installed but no address is saved yet. Others see no tabs.
-  Right after the update to v0.43.0 this is expected: open Settings → **Movies & TV**, check each address and tap **Save**.
+  Coming from before v0.43.0 this is expected: open Settings → **Movies & TV**, enter each address and tap **Save**.
 - **"Couldn't save"** under an address: that login isn't an admin, or the address helper was renamed in HA. Rename it back.
 - **Posters** come from the public TVDB/TMDB image sites, sent with no referrer. Offline, the tiles show initials instead.
 - **Movie previews (v0.23.0+).** A movie's **Preview** button plays its trailer from `www.youtube-nocookie.com`, so the tablet must reach that host (and YouTube's video hosts). A network that blocks them shows *The preview didn't load*, or the browser's own error page inside the window. Settings → Movies & TV → **Movie previews** turns it off. No new `--arr` line is needed: Radarr already sends the trailer id.
@@ -277,9 +284,9 @@ from the season counts, as before.
 shows a notice until it's back. Away from Media, the dashboard checks each app's status every 5 minutes (2 while one is down).
 
 **Know the limit.** Every signed-in HA user, the kid-safe tablet included, can run these actions; any rest_command
-is open to any user. Only an admin can change the two addresses, but any signed-in user can read them, and can turn on
-**Accept self-signed certificate** or call an `_insecure` twin. Then someone who can also pretend to be Sonarr or Radarr
-on your home network could read the key. Reading and searching are harmless, but the add and quality calls work too: someone who opens
+is open to any user. Only an admin can change the two addresses or turn the certificate check off, but any signed-in user can read the
+addresses and run the calls. Once an admin has ticked **Accept self-signed certificate**, the check is off for that app
+for everyone's calls, and someone who can also pretend to be Sonarr or Radarr on your home network could read the key. Reading and searching are harmless, but the add and quality calls work too: someone who opens
 HA's developer tools (or its API) as the tablet user could add a show above the kids' limit. The limits, like hiding
 things on the tablet, are a choice the dashboard makes, not something HA enforces. Gated in the dashboard only:
 - adding a title above the kids' limit (or unrated, unless allowed); a signed-in PIN kid's own limit takes the house's place;
@@ -311,7 +318,10 @@ integration Rooms looks as it did, and nothing else in the dashboard changes.
 done in one SQLite file, `/config/house_chores.db`. Home Assistant's backups include `/config`, so the chores, their
 history and their photos are in them (a photo is 300 KB at most from the dashboard). The dashboard talks to the integration through Home Assistant's own connection, so only people
 signed in to HA can read or change chores. Nothing leaves the house, and the integration needs no extra Python
-packages. From v0.34.0 it is part of the signed release, so **Hold to update** keeps it current. The first install is **Hold to
+packages. Before a new version changes the database's layout, House chores copies it to
+`/config/house_chores.before-upgrade.db`. There is one copy: the next such upgrade replaces it. Home Assistant's backups
+include it, a photo you remove later stays in it, and you can delete it. If the copy can't be made (a full disk), nothing
+is changed, chores stay off, and the next start tries again. From v0.34.0 it is part of the signed release, so **Hold to update** keeps it current. The first install is **Hold to
 install** in Settings, from that release, or the installer line, which pins one commit and checks every file against the
 list in `deploy/chores.files` (`npm test` keeps that list current).
 
@@ -358,8 +368,8 @@ Every change is logged with the HA user who made it.
 With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. They can also add TV & Movies or House chores from the signed release that is installed. It does nothing until Home Assistant restarts, and only an admin can restart from the dashboard. With a packages folder and both keys already in `secrets.yaml`, the next restart, whoever starts it, loads the TV & Movies calls, and then every signed-in user can use them (§3b).
 
 **Removing it.** Settings → Devices & services → House chores → ⋮ → **Delete**, then delete
-`/config/custom_components/house_chores/` and restart HA. To forget the chores too, delete `/config/house_chores.db`;
-keep it if you may add the integration again. The `--chores` flag adds nothing else, so there is nothing more to undo.
+`/config/custom_components/house_chores/` and restart HA. To forget the chores too, delete `/config/house_chores.db`
+and the copy, `/config/house_chores.before-upgrade.db`; keep them if you may add the integration again. The `--chores` flag adds nothing else, so there is nothing more to undo.
 
 ## 4. Publishing a release (maintainer)
 
@@ -576,7 +586,7 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 | Tablet | the kid-safe login's user data `family-dash-settings` | a `settingsAdults` grown-up in adult mode | per-tablet overrides, except house-only ones |
 | PIN admin / PINs | system data `family-dash-pin-admin`; user data `family-dash-pins` (hashed) | admins / adults and PIN kids | the setup window (and who it is for); the PINs, kids' apart, the wrong-try counts, and `linksSeen` (the links already carried out) |
 | Secrets | HA `secrets.yaml`: `sonarr_api_key`, `radarr_api_key` | you: the file, then restart HA | never in the dashboard, the browser, `/local` or the repo |
-| Arr helpers | `input_text.family_dash_{sonarr,radarr}_address` (the address, as its unit of measurement; `…_url` held it before v0.43.0), `input_boolean.family_dash_{sonarr,radarr}_insecure` | the addresses: admins (HA checks). The switches: from ⚙ by admins, and by any signed-in user through HA | the addresses; the self-signed switch |
+| Arr helpers | `input_text.family_dash_{sonarr,radarr}_address` (the address, as its unit of measurement; **Accept self-signed certificate**, as its pattern) | admins (HA checks) | the addresses; the self-signed choice |
 | This browser | localStorage | each screen on its own | `family-dash-grade` (the day/evening override); `family-dash-calendar` (the calendar range, which calendars you hid and the one you used last, by entity id: these ids can contain names); `family-dash-art` (the current painting); `family-dash-loader-hint` (a dismissed reminder); `family-dash-bust` (a cache stamp). No secrets |
 
 **Art mode** (off by default) fetches paintings from `openaccess-api.clevelandart.org` / `openaccess-cdn.clevelandart.org`,

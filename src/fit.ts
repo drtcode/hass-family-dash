@@ -7,6 +7,8 @@
 //  - a state that overflowed is remembered (`overflowed`), and the column never grows into it again for the same room, counts and
 //    row heights, so every state overflows at most once and the sequence must end;
 //  - the titles come back only when there is room for their measured height.
+// And so that the same screen always shows the same tiles, whatever came and went (adult mode, a notice, the line while cut off), the
+// column starts again from all rows when the screen's limit, the other cards' height or the number of rows changes (Fitter).
 // Scenes give up rows first, then lights, then the titles. Spare room gives rows back, lights first, then scenes, then the titles.
 
 /** What the panel keeps in its three states. `null` rows: every row shows. */
@@ -17,6 +19,10 @@ export interface FitMeasure {
   /** The column's height, and the room left in it; below -1 free it overflows. */
   room: number;
   free: number;
+  /** The height the screen leaves for the column, whatever is in it: less for a bar, a notice or the line above it. */
+  limit: number;
+  /** The height of the column's cards other than Scenes and Lights (the forecast, appliances). */
+  others: number;
   /** One row of each card with its 8 px gap. null: that card has no tile, so it is never grown or shrunk. */
   sceneRowH: number | null;
   lightRowH: number | null;
@@ -86,7 +92,9 @@ export interface FitterResult { state: FitState; /** True on the one call that s
 
 /**
  * Keeps what a run of fitStep calls must remember, for the panel: the states that overflowed, the inputs they were found for, and how
- * many changes this run has made. The set is dropped when an input changes (the room, a row count, a measured row or titles height:
+ * many changes this run has made. When `limit`, `others` or the rows there are change, it starts again from all rows: a column grown
+ * back from where it was can settle on other tiles than one fitted from all. `room`, the row heights and the titles' height are not in
+ * that list on purpose: they change with the rows shown, so the column could start again for ever. The set is dropped when an input changes (the room, a row count, a measured row or titles height:
  * the fonts load after the first draw and change those, and a set made before that would keep a card a row short for good).
  * After SPARE_CHANGES changes plus a full shrink with no input changing, it stops fitting until one does: a wrong rule would
  * otherwise change the column every frame for ever (nothing moves by itself), and a wall tablet frozen is worse than a column one row off.
@@ -94,10 +102,17 @@ export interface FitterResult { state: FitState; /** True on the one call that s
 export class Fitter {
   private seen = new Set<string>();
   private inputs = '';
+  private start = '';
   private changes = 0;
   private halted = false;
 
   step(state: FitState, m: FitMeasure): FitterResult {
+    const start = [m.limit, Math.round(m.others), m.allSceneRows, m.allLightRows].join(',');
+    if (start !== this.start) {
+      this.start = start; this.inputs = ''; // the next inputs differ, which drops the overflowed states and the count
+      // Already showing all: this measure is the one to step from (answering with the same state would draw nothing new).
+      if (state.sceneRows !== null || state.lightRows !== null || state.tight) return { state: { sceneRows: null, lightRows: null, tight: false }, stopped: false };
+    }
     const inputs = [Math.round(m.room), m.allSceneRows, m.allLightRows, m.sceneRowH === null ? '-' : Math.round(m.sceneRowH), m.lightRowH === null ? '-' : Math.round(m.lightRowH), Math.round(m.titlesH)].join(',');
     if (inputs !== this.inputs) { this.inputs = inputs; this.seen.clear(); this.changes = 0; this.halted = false; }
     if (this.halted) return { state, stopped: false };

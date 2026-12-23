@@ -370,12 +370,22 @@ const shots = [
     ];
   })),
   ['phone360-v44-climate', 360, 800, `?now=${morning}&sun=up&view=climate&climates=2`, 'thermoRange'],
-  // v0.43: the address rows before an admin confirms the addresses, and TV & Movies after an add whose check failed
+  // v0.43: TV & Movies after an add whose check failed
   ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
     const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
     return [
-      [`${vp}-v43-arr-moved${grade}`, w, h, `${q}&arr=1&arraddr=moved`, 'arrRows'],
       [`${vp}-v43-arr-nocheck${grade}`, w, h, `${q}&addparts=1&partsyaml=1`, 'partArrNoCheck'],
+    ];
+  })),
+  // v0.45: the self-signed tick (and before the restart, with the old switch on), Test on a certificate that isn't trusted, and Now
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    return [
+      [`${vp}-v45-arr${grade}`, w, h, `${q}&arr=1`, 'arrTicked'],
+      [`${vp}-v45-arr-old${grade}`, w, h, `${q}&arr=1&arrold=044`, 'arrOldSwitch'],
+      [`${vp}-v45-arr-cert${grade}`, w, h, `${q}&arr=1&arrstatus=selfsigned`, 'settingsArr'],
+      [`${vp}-v45-now-kid${grade}`, w, h, `${q}&user=kiosk`],
+      [`${vp}-v45-now-adult${grade}`, w, h, `${q}&user=kiosk&adult=1&appliances=1`],
     ];
   })),
 ];
@@ -434,6 +444,8 @@ const sheets = {
     await p.locator('dash-modal .partsec[data-part=arr][data-view=failed]').waitFor();
   },
   arrRows: async (p) => { await sheets.settings(p); await p.locator('dash-modal .arrconn').first().evaluate((el) => el.previousElementSibling.scrollIntoView()); },
+  arrTicked: async (p) => { await sheets.arrRows(p); await p.locator('dash-modal input.arrinsecure.sonarr').check(); await p.locator('dash-modal .arrst.ok').first().waitFor(); },
+  arrOldSwitch: async (p, page) => { await page.evaluate(() => window.dash.set({ 'input_boolean.family_dash_sonarr_insecure': { state: 'on' } })); await sheets.arrRows(p); },
   partChores: partSheet('chores'),
   partChoresEntry: partSheet('chores', ['chores'], ['chores']),
   batteries: (p) => p.locator('button.chip', { hasText: 'batteries' }).click(),
