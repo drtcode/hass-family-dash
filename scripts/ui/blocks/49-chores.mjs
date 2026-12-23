@@ -25,6 +25,9 @@ export default async function (part) {
   const spy = (p) => p.evaluate((el) => { const h = el.hass; const f = h.callWS.bind(h); window.__ws = []; h.callWS = (m) => { window.__ws.push(m); return f(m); }; });
   const sent = (p, type) => p.evaluate((_el, t) => window.__ws.filter((m) => m.type === t), type);
   const ROBIN = 'person.robin_example', SAM = 'person.sam_example';
+  /** All chores' Who filter. Someone signed in starts on their own chores, so a check of the whole list picks Everyone. */
+  const whoSel = (p) => p.locator('label.ch-sel', { hasText: /^\s*Who/ }).locator('select');
+  const everyone = async (page, p) => { await whoSel(p).selectOption('all'); await settled(page); };
 
   if (part(1)) {
     // The second bar, the chore line, Done with Undo
@@ -231,6 +234,7 @@ export default async function (part) {
     await until(async () => (await toastText(p)) === 'Undone.');
     check('Kid signed in: Undo works', /Vacuum/.test(await p.locator('section.room', { has: page.locator('h2:text-is("Lounge")') }).locator('.ch-line').textContent()));
     await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await everyone(page, p); // it starts on Kai, and ?chores=1 assigns nothing
     check('Kid signed in: All chores has ticks and no Snooze, Skip, Edit or Manage', (await p.locator('.ch-row .ch-tick').count()) > 0 && (await p.locator('.ch-row.ro').count()) === 0
       && (await p.locator('.ch-ibtn').count()) === 0 && (await p.getByRole('button', { name: 'Manage chores' }).count()) === 0);
     check('Kid signed in: the words say what a kid may do', /You can tick chores done\. Changing them needs a grown-up’s PIN\./.test(await p.locator('.ch-stale').first().textContent()));
@@ -248,6 +252,7 @@ export default async function (part) {
     const p = panel(page);
     await page.evaluate(() => window.dash.adult()); await settled(page);
     await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await everyone(page, p);
     await press(page, p.getByRole('button', { name: /^Skip .+ this time$/ }).first());
     await until(async () => /skipped this time/.test(await toastText(p)));
     check('Grown-up Skip: the toast offers Undo', (await p.locator('.ch-toast .ch-un').count()) === 1, await toastText(p));
@@ -560,6 +565,7 @@ export default async function (part) {
     const m = p.locator('dash-modal');
     await until(async () => (await p.locator('.ch-pn').count()) > 0);
     await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await everyone(page, p);
     await spy(p);
     await press(page, p.getByRole('button', { name: 'Mark Fridge clean-out done' }));
     await until(async () => /Fridge clean-out done/.test(await toastText(p)));
@@ -595,6 +601,7 @@ export default async function (part) {
       && (await m.getByRole('button', { name: 'Mark Range hood filter done' }).count()) === 0 && (await m.locator('.ch-notick').count()) > 0);
     await page.keyboard.press('Escape'); await settled(page);
     await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await everyone(page, p);
     check('Kid: the words say which chores are theirs', /You can tick your own chores and the ones for anyone\. Changing them needs a grown-up’s PIN\./.test(await p.locator('.ch-stale').first().textContent()));
     const lefts = await p.locator('.ch-row .ch-main').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().left)))]);
     check('Kid: the words stay in line with or without a tick', lefts.length === 1 && (await p.locator('.ch-row .ch-notick').count()) > 0, lefts.join(','));
@@ -610,6 +617,7 @@ export default async function (part) {
     check('Kid: after Lock another kid can\u2019t undo it', (await p.locator('.adultbar').count()) === 1 && /Vacuum done/.test(await toastText(p)) && (await p.locator('.ch-toast .ch-un').count()) === 0);
     await press(page, p.locator('.adultbar .lock'));
     await page.evaluate(() => window.dash.adult(1)); await settled(page); // Sam: Toilet is Robin's
+    await everyone(page, p);
     await press(page, p.getByRole('button', { name: 'Mark Toilet done' }));
     check('Kid-safe: a grown-up is asked too', (await head(m)) === 'Who did it?');
     await p.evaluate((el) => el.lock()); await settled(page);
@@ -628,6 +636,7 @@ export default async function (part) {
     check('Old integration: Done works, asks nothing and sends no person', !('person' in (await sent(p, 'house_chores/act'))[0]) && (await p.locator('dash-modal').count()) === 0 && (await p.locator('.ch-pn').count()) === 0);
     await press(page, p.getByRole('button', { name: 'Manage chores' }));
     check('Old integration: no Who column', !(await m.locator('thead th').allTextContents()).includes('Who'));
+    check('Old integration: one export button, with no photos to offer', (await m.getByRole('button', { name: 'Export chores' }).count()) === 1 && (await m.getByRole('button', { name: 'Export with photos' }).count()) === 0);
     await press(page, m.getByRole('button', { name: 'Add chore' }));
     check('Old integration: no Who field', (await m.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).count()) === 0);
     await m.locator('input[type=text]').fill('Sample wipe');
@@ -643,6 +652,7 @@ export default async function (part) {
     await until(async () => (await p.locator('.ch-pn').count()) > 0);
     const lines = async () => (await p.locator('.ch-streaks li').allTextContents()).map((t) => t.trim()).join('|');
     await press(page, p.getByRole('tab', { name: /All chores/ }));
+    await everyone(page, p);
     check('Streaks: one line per person on All chores', (await lines()) === 'Robin · 5 on time in a row|Sam · none in a row yet|Kai · 12 on time in a row|Noor · none in a row yet'
       || (await lines()) === 'Robin · 5 on time in a row|Sam · none in a row yet|Kai · 12 on time in a row', await lines());
     await press(page, p.getByRole('button', { name: 'Mark Fridge clean-out done' }));
@@ -873,7 +883,9 @@ export default async function (part) {
     /** A face: its letters, its title and what draws its icon (Home Assistant's element, by name, or one of the dash's). */
     const face = (what, chore) => sel(what, chore).evaluate((s) => {
       const f = s.parentElement;
-      return { ab: f.querySelector('.ch-ab')?.textContent ?? '', title: f.title, ha: f.querySelector('ha-icon')?.getAttribute('icon') ?? '', svg: f.querySelector(':scope > svg path')?.getAttribute('d') ?? '' };
+      const av = f.querySelector('.av');
+      return { ab: f.querySelector('.ch-ab')?.textContent ?? '', title: f.title, ha: f.querySelector('ha-icon')?.getAttribute('icon') ?? '', svg: f.querySelector(':scope > svg path')?.getAttribute('d') ?? '',
+        av: av?.textContent ?? '', color: av ? getComputedStyle(av).backgroundColor : '' };
     });
     const room = await face('Room of', 'Vacuum');
     check('Faces: a room shows its icon from Home Assistant and two letters, with the full name in the title', room.ab === 'LO' && room.title === 'Lounge' && room.ha === 'mdi:sofa', JSON.stringify(room));
@@ -882,8 +894,8 @@ export default async function (part) {
     const house = await face('Room of', 'Gutters');
     check('Faces: the whole house reads WH', house.ab === 'WH' && house.title === 'Whole house' && house.svg.length > 0, JSON.stringify(house));
     const who = await face('Who does', 'Vacuum'), none = await face('Who does', 'Gutters'), cat = await face('Category of', 'Vacuum');
-    check('Faces: a person shows two letters of the first name; Anyone the icon alone; a category the icon alone', who.ab === 'KA' && who.title === 'Kai' && none.ab === '' && none.title === 'Anyone'
-      && cat.ab === '' && cat.title === 'Cleaning' && who.svg !== none.svg, JSON.stringify({ who, none, cat }));
+    check('Faces: a person shows their initial in their colour; Anyone a group icon; a category the icon alone', who.av === 'K' && who.ab === '' && who.title === 'Kai' && !/rgba\(0, 0, 0, 0\)|^$/.test(who.color)
+      && none.av === '' && none.ab === '' && none.title === 'Anyone' && none.svg.length > 0 && cat.ab === '' && cat.title === 'Cleaning', JSON.stringify({ who, none, cat }));
     const [fw, fh] = await size(m.locator('.ch-face'));
     const [sw, sh] = await size(m.locator('.ch-face select'));
     check('Faces (1097): 56 px at least, and the select covers the whole face', fw >= 56 && fh === 56 && sw === fw && sh === fh, `${fw}x${fh} ${sw}x${sh}`);
@@ -891,7 +903,7 @@ export default async function (part) {
     await sel('Category of', 'Vacuum').selectOption({ label: 'Yard' });
     await sel('Who does', 'Vacuum').selectOption({ label: 'Noor' }); await settled(page);
     const [room2, cat2, who2] = [await face('Room of', 'Vacuum'), await face('Category of', 'Vacuum'), await face('Who does', 'Vacuum')];
-    check('Faces: another room, category and person change the face', room2.ab === 'KI' && room2.title === 'Kitchen' && cat2.title === 'Yard' && cat2.svg !== cat.svg && who2.ab === 'NO', JSON.stringify({ room2, cat2, who2 }));
+    check('Faces: another room, category and person change the face', room2.ab === 'KI' && room2.title === 'Kitchen' && cat2.title === 'Yard' && cat2.svg !== cat.svg && who2.av === 'N' && who2.title === 'Noor', JSON.stringify({ room2, cat2, who2 }));
     check('Faces: Save and Cancel have their own row under the changed one', await m.locator('tr:has(textarea[aria-label="Name of Vacuum"]) + tr.ch-rowsave button').count() === 2 && (await m.locator('tr.ch-rowsave').count()) === 1);
     await sel('Who does', 'Vacuum').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
     check('Faces: a face with the keyboard\u2019s focus has the 2 px lamp outline', await sel('Who does', 'Vacuum').evaluate((s) => getComputedStyle(s.parentElement).outlineStyle === 'solid' && getComputedStyle(s.parentElement).outlineWidth === '2px'));
@@ -913,7 +925,7 @@ export default async function (part) {
     const plain = await rooms('people', T, '&kids=1');
     const q = panel(plain.page);
     await press(plain.page, q.getByRole('tab', { name: /All chores/ })); await press(plain.page, q.getByRole('button', { name: 'Manage chores' }));
-    check('Faces: with no icons from Home Assistant, none is blank', await q.locator('dash-modal .ch-face').evaluateAll((els) => els.length > 40 && els.every((e) => !e.querySelector('ha-icon') && e.querySelector(':scope > svg path')?.getAttribute('d'))));
+    check('Faces: with no icons from Home Assistant, none is blank', await q.locator('dash-modal .ch-face').evaluateAll((els) => els.length > 40 && els.every((e) => !e.querySelector('ha-icon') && (e.querySelector('.av')?.textContent || e.querySelector(':scope > svg path')?.getAttribute('d')))));
     await plain.page.close();
     const phone = await rooms('people', P, '&areaicons=1');
     const r = panel(phone.page);
@@ -971,6 +983,32 @@ export default async function (part) {
     await press(old.page, panel(old.page).getByRole('tab', { name: /All chores/ }));
     check('Who filter: an integration from before people has none', (await panel(old.page).locator('label.ch-sel').count()) === 1);
     await old.page.close();
+    const mine = await rooms('people', T, '&me=1');
+    const q = panel(mine.page);
+    await until(async () => (await q.locator('.ch-pn').count()) > 0);
+    await press(mine.page, q.getByRole('tab', { name: /All chores/ }));
+    const own = () => q.locator('.ch-row .ch-meta').allTextContents().then((l) => l.length > 0 && l.every((t) => t.trim().startsWith('Robin \u00b7 ')));
+    check('Who filter: a login linked to a person starts on their own chores', (await whoSel(q).inputValue()) === ROBIN && await own());
+    await everyone(mine.page, q);
+    await press(mine.page, q.getByRole('tab', { name: /Chore report/ })); await press(mine.page, q.getByRole('tab', { name: /All chores/ }));
+    check('Who filter: a pick holds while the same person is at the screen', (await whoSel(q).inputValue()) === 'all');
+    await mine.page.close();
+    const wall = await rooms('people', T, '&user=kiosk&kids=1');
+    const w = panel(wall.page);
+    await until(async () => (await w.locator('.ch-pn').count()) > 0);
+    await press(wall.page, w.getByRole('tab', { name: /All chores/ }));
+    check('Who filter: the wall tablet with nobody in shows everyone', (await whoSel(w).inputValue()) === 'all');
+    await wall.page.evaluate(() => window.dash.kid()); await settled(wall.page);
+    check('Who filter: a kid who enters their PIN starts on their own', (await whoSel(w).inputValue()) === 'name:kai');
+    await whoSel(w).selectOption('none'); await settled(wall.page);
+    await press(wall.page, w.locator('.adultbar .lock'));
+    check('Who filter: after Lock the tablet shows everyone again', (await whoSel(w).inputValue()) === 'all');
+    await whoSel(w).selectOption(SAM); await settled(wall.page);
+    await wall.page.evaluate(() => window.dash.adult()); await settled(wall.page);
+    check('Who filter: a grown-up who unlocks starts on their own, not the last pick', (await whoSel(w).inputValue()) === ROBIN, await whoSel(w).inputValue());
+    await press(wall.page, w.locator('.adultbar .lock'));
+    check('Who filter: and after Lock, everyone', (await whoSel(w).inputValue()) === 'all');
+    await wall.page.close();
   }
   if (part(3)) {
     // v0.40.0 (I-088): photos go out with the export and come back with the import
@@ -979,11 +1017,14 @@ export default async function (part) {
     const m = p.locator('dash-modal');
     await until(async () => (await p.locator('.ch-pn').count()) > 0);
     await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
-    const exportFile = async () => {
+    const exportFile = async (button = 'Export with photos') => {
       const dl = page.waitForEvent('download');
-      await m.getByRole('button', { name: 'Export chores' }).click();
+      await m.getByRole('button', { name: button }).click();
       return JSON.parse(readFileSync(await (await dl).path(), 'utf8'));
     };
+    await spy(p);
+    const bare = await exportFile('Export chores');
+    check('Export chores: no photos in the file, and none asked for', bare.chores.length > 0 && !bare.chores.some((c) => 'photo' in c) && (await sent(p, 'house_chores/photo')).length === 0);
     const out = await exportFile();
     const photo = out.chores.find((c) => c.name === 'Toilet')?.photo;
     check('Export: a chore with a photo carries it, the others none', /^\/9j\//.test(photo ?? '') && out.chores.filter((c) => 'photo' in c).length === 1);
@@ -993,7 +1034,7 @@ export default async function (part) {
     const trouble = (type, how) => p.evaluate((el, o) => { const h = el.hass; h.__real ??= h.callWS; h.callWS = o.how ? (msg) => (msg.type !== o.type ? h.__real(msg) : o.how === 'hang' ? new Promise((res, rej) => { window.__fail = () => rej(new Error('Connection lost')); }) : Promise.reject(new Error('Connection lost'))) : h.__real; }, { type, how });
     await trouble('house_chores/photo', 'hang');
     const held = page.waitForEvent('download');
-    await m.getByRole('button', { name: 'Export chores' }).click(); await settled(page);
+    await m.getByRole('button', { name: 'Export with photos' }).click(); await settled(page);
     const busy = m.getByRole('button', { name: 'Getting photo 1 of 1\u2026' });
     check('Export: while it gets the photos the button says which and is off', (await busy.count()) === 1 && await busy.isDisabled());
     await page.evaluate(() => window.__fail());
@@ -1002,7 +1043,7 @@ export default async function (part) {
     check('Export: a photo that fails still leaves the download, and the toast counts it', lacking.chores.length === out.chores.length && !lacking.chores.some((c) => 'photo' in c)
       && (await toastText(p)) === `Exported ${out.chores.length} chores. 1 photo is missing.`, await toastText(p));
     await trouble('house_chores/photo', null);
-    await spy(p);
+    await page.evaluate(() => { window.__ws = []; });
     await p.evaluate((el) => { el.hass = { ...el.hass, connected: false }; }); await settled(page);
     const down = await exportFile();
     check('Export: with the connection down it downloads without photos and asks for none', down.chores.length === out.chores.length && !down.chores.some((c) => 'photo' in c)

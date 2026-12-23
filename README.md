@@ -199,14 +199,16 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   **Undo** goes away once you may no longer do what it takes back, such as after **Lock**.
 - **All chores** and **Chore report** sit on their own bar under the floor tabs. All chores groups by Overdue, Due today and
   Coming up, with filters for category, room and person (**Who**: Everyone, one person's own chores, or **For anyone**; anyone
-  who sees All chores has it, the view-only wall tablet too). The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
+  who sees All chores has it, the view-only wall tablet too). **Who** starts on you when the dashboard knows who you are (the
+  person linked to your Home Assistant login, or on the wall tablet the grown-up or kid who entered a PIN), and on Everyone
+  otherwise. So someone with no chores of their own starts on an empty list; pick **Everyone**. The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
   room by category grid, who did what, and the history (**Download CSV**).
 - **Manage chores** (grown-ups): add, edit and archive chores, categories, where whole-house chores show, and the daily summary.
   A chore for the whole house or a whole floor gets a card of its own when no room takes it. Name, category, place, every, show
   early and **Next due** (a date picker) edit in the table itself: change a cell, then **Save** (or **Cancel**) under that row.
   To keep the table narrow, the room shows as its icon (the one set for the area or floor in Home Assistant) and two letters,
-  the category as its icon, and **Who** as a person and two letters (the person alone for Anyone). A tap opens the list with the
-  full names. A long name takes more lines. The pencil opens the **Edit** form. Moving Next due changes the open due day and clears its snooze; the history shows it as "Restarted (not counted)". The
+  the category as its icon, and **Who** as the person's initial in their colour (a group icon for Anyone). A tap opens the list
+  with the full names. A long name takes more lines. The pencil opens the **Edit** form. Moving Next due changes the open due day and clears its snooze; the history shows it as "Restarted (not counted)". The
   snooze default is in the **Edit** form.
 - **Adding a chore:** **First due on** is optional. Leave it empty and the chore is first due today plus its "every"; pick a day
   (a past one starts overdue, and ticking it done starts the cycle from today) up to 10 years either side. Tick **several places**
@@ -230,9 +232,9 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   again at none, also when they were helping with someone else's overdue chore. Skip, Snooze, Restart and open chores change
   nothing; **Undo** takes the Done back. Chores done before v0.36 had only a name typed or taken from the login, so everyone
   starts at none.
-- **Export and import** (Manage chores): **Export chores** downloads `house-chores-<date>.json` (chores, categories, who
-  each is for and their photos; no history or streaks). It gets the photos one at a time, and says how many are missing when
-  one can't be got. **Import chores** reads such a file or a CSV, shows "12 chores: 9 new, 3 already there. 4 come with a
+- **Export and import** (Manage chores): **Export chores** downloads `house-chores-<date>.json` (chores, categories and who
+  each is for; no history, photos or streaks). **Export with photos** puts each chore's photo in the file too: it gets them one
+  at a time, and says how many are missing when one can't be got. **Import chores** reads such a file or a CSV, shows "12 chores: 9 new, 3 already there. 4 come with a
   photo" first, then adds the new ones (same name in the same place counts as already there, and it isn't touched, nor is its
   photo; a place is matched by id, then by name; a person by key, then by name). Each photo is drawn again before it is sent,
   so hidden details in a file someone else made never reach the database. It is for moving or seeding a list, not a backup:

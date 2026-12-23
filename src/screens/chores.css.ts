@@ -122,7 +122,10 @@ export const choresStyles = css`
   .ch-places legend { font-size: 13px; font-weight: 600; color: var(--muted); padding: 0 6px; }
   .ch-places .fld.chk.in { padding-left: 28px; }
   .ch-places hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-  .ch-hb { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .ch-hb { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; justify-content: flex-end; }
+  /* Five buttons and the count share a row on the wall tablet */
+  .ch-hb .ch-btn, .ch-hb .addbtn { padding-inline: var(--s3); white-space: nowrap; }
+  .ch-manage > .ch-gh > p { white-space: nowrap; }
   .ch-file { cursor: pointer; position: relative; }
   .ch-file:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .ch-table.wide:has(.ch-ri) { min-width: 0; }
@@ -137,6 +140,7 @@ export const choresStyles = css`
   .ch-face { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--s1); min-width: 56px; min-height: 56px; padding: 0 6px;
     border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--well); }
   .ch-face ha-icon { flex: none; }
+  .ch-face .av { width: 32px; height: 32px; font-size: 16px; }
   .ch-ab { font-size: 16px; font-weight: 600; white-space: nowrap; }
   .ch-face > select.ch-ri { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); padding: 0; opacity: 0; cursor: pointer; }
   .ch-face:has(select:focus-visible) { outline: 2px solid var(--lamp); outline-offset: 2px; }

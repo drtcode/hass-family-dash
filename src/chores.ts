@@ -26,7 +26,7 @@
 //     extraCards(...)              chore-only cards for a floor tab    extraFloorTabs(...)   floors that need a tab only for chores
 //   Lists
 //     roomCategories(vms, place) / pickCategory(present, selected)   cardLine(vms, place)   stripText(vms)
-//     allChoresGroups(vms, filter) the All chores groups, with titles
+//     allChoresGroups(vms, filter) the All chores groups, with titles   whoFilter(pick, me, keys)   what its Who filter shows
 //     twoLetters(name)             the letters a narrow cell of Manage chores draws for a room or a person (v0.40.0)
 //   Forms, report
 //     formError(input)             plain-words check of the 4.5 limits    ICON_KEYS   the category icon keys
@@ -390,6 +390,15 @@ export function stripText(vms: ChoreVM[]): string | null {
   if (od) return `${plural(od, 'chore')} overdue`;
   if (td) return `${plural(td, 'chore')} due today`;
   return null;
+}
+
+/**
+ * The All chores Who filter: the pick (a person key, 'none' or 'all'), or before one the person at this screen (`me`), so it starts on
+ * your own chores. Nobody known, or a person who is no longer listed: 'all' (v0.40.0).
+ */
+export function whoFilter(pick: string | null, me: string | null, people: readonly string[]): string {
+  const want = pick ?? me;
+  return want === 'none' || (!!want && people.includes(want)) ? want : 'all';
 }
 
 /**

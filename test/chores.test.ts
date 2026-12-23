@@ -6,7 +6,7 @@ import {
   isVisible, makePlaceOf, nextDue, pctText, pickCategory, placeKey, placeName, resolveHouseArea, roomCategories, showFrom, snoozeError,
   snoozeUntil, sortVMs, stripText, whereFromValue, whereOptions, whereValue,
   SOMEONE_ELSE, askPeople, asksWho, doneCredit, hasPeople, mayTick, personName, streakLines,
-  buildExport, exportFileName, exportText, firstDueError, firstDueText, IMPORT_MAX_JSON, importedText, stoppedText, twoLetters, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
+  buildExport, exportFileName, exportText, firstDueError, firstDueText, IMPORT_MAX_JSON, importedText, stoppedText, twoLetters, whoFilter, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
 } from '../src/chores.ts';
 import type { ChorePerson, ChoreVM } from '../src/chores.ts';
 import type { Chore, ChoreCategory, ChoresSnapshot, HistoryItem, Occurrence } from '../src/chores-types.ts';
@@ -352,6 +352,17 @@ test('allChoresGroups: by person, their own and not the ones for anyone; for any
   assert.deepEqual(ids('none'), ['d', 'e']);
   assert.deepEqual(ids('name:kai', 'c'), ['a']);
   assert.deepEqual(ids('name:gone'), []);
+});
+
+test('whoFilter: starts on me when known, else everyone; a pick holds; someone no longer listed is everyone', () => {
+  const people = ['person.robin', 'name:kai'];
+  assert.equal(whoFilter(null, 'name:kai', people), 'name:kai', 'signed in: my own');
+  assert.equal(whoFilter(null, null, people), 'all', 'the wall tablet with nobody in');
+  assert.equal(whoFilter(null, 'person.gone', people), 'all', 'me, but not on the list');
+  assert.equal(whoFilter('all', 'name:kai', people), 'all', 'Everyone picked while signed in');
+  assert.equal(whoFilter('none', 'name:kai', people), 'none');
+  assert.equal(whoFilter('person.robin', 'name:kai', people), 'person.robin');
+  assert.equal(whoFilter('person.gone', 'name:kai', people), 'all');
 });
 
 test('twoLetters: the first letters of two words, else the first two letters of one, in capitals', () => {

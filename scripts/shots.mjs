@@ -310,6 +310,7 @@ const shots = [
       [`${vp}-v40-manage${grade}`, w, h, q, 'manageTable'],
       [`${vp}-v40-manage-row${grade}`, w, h, q, 'manageRow'],
       [`${vp}-v40-by-person${grade}`, w, h, q, 'byPerson'],
+      [`${vp}-v40-mine${grade}`, w, h, `${q}&user=kiosk&kid=1`, 'mine'],
       [`${vp}-v40-import${grade}`, w, h, q, 'importPhotos'],
     ];
   })),
@@ -372,6 +373,8 @@ const sheets = {
     await sheets.allChores(p, page);
     await p.locator('label.ch-sel', { hasText: /^\s*Who/ }).locator('select').selectOption({ label: 'Kai' }); await page.waitForTimeout(300);
   },
+  // Signed in, so Who starts on them.
+  mine: (p) => p.getByRole('tab', { name: /All chores/ }).click(),
   // An export with a photo (drawn here), one that can't be read, and a name already there.
   importPhotos: async (p, page) => {
     await sheets.manage(p, page);

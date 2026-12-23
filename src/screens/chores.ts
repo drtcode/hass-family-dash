@@ -8,7 +8,7 @@ import type { FamilyDashPanel } from '../panel';
 import { chorePeople, meKey, pinKids } from '../kids';
 import { html, nothing, type TemplateResult } from 'lit';
 import {
-  mdiAccount, mdiAccountOutline, mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver,
+  mdiAccountGroup, mdiAccountOutline, mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver,
   mdiFormatListChecks, mdiHomeOutline, mdiImageOutline, mdiMinus, mdiMinusCircleOutline, mdiPencilOutline, mdiPlus, mdiTextureBox,
 } from '@mdi/js';
 import { config } from '../config';
@@ -23,7 +23,7 @@ import {
   formError, hiddenUntilText, historyCsv, historyOutcome, ICON_KEYS, isVisible, makePlaceOf, OTHER_PLACE, pctText, pickCategory, placeName, plural,
   resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS, POLL_MS,
   buildExport, exportFileName, exportText, firstDueError, firstDueText, IMPORT_MAX_JSON, importedText, stoppedText, TOO_BIG_JSON, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue, twoLetters,
-  askPeople, asksWho, doneCredit, hasPeople, mayTick, NOT_LISTED, personName, streakLines,
+  askPeople, asksWho, doneCredit, hasPeople, mayTick, NOT_LISTED, personName, streakLines, whoFilter,
   type ChorePerson, type ChoreVM, type ImportPlan, type PlaceCard, type RowDraft,
 } from '../chores';
 import {
@@ -48,14 +48,14 @@ export interface FormDraft {
 export interface ReportState { days: 30 | 90 | 365; data: ChoreReport | null; all: HistoryItem[] | null; busy: boolean; err: string }
 /** What the chores screens keep on the panel (one object, replaced as a whole, so Lit sees every change). */
 export interface ChoresUi {
-  cat: string; roomCat: string; place: string; who: string; snoozed: boolean; next30: boolean; days: 30 | 90 | 365;
+  cat: string; roomCat: string; place: string; who: string | null; snoozed: boolean; next30: boolean; days: 30 | 90 | 365;
   report: ReportState | null; toast: Toast | null; leaving: string[]; snoozeN: string; form: FormDraft | null; busy: boolean;
   /** Manage chores: rows edited in place (only changed rows), and an import in preview, running or done. */
   rows: Record<string, RowDraft>; imp: { plan: ImportPlan | null; text: string; busy: boolean } | null;
   /** An export that is getting the photos: which one, of how many. */
   exp: { n: number; total: number } | null;
 }
-export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', who: 'all', snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false, rows: {}, imp: null, exp: null });
+export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', who: null, snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false, rows: {}, imp: null, exp: null });
 const ui = (host: FamilyDashPanel, p: Partial<ChoresUi>) => { host.choresUi = { ...host.choresUi, ...p }; };
 
 /** True when the House chores integration is loaded. Everything below is absent when it is not. */
@@ -400,8 +400,8 @@ export function renderAllChores(host: FamilyDashPanel): TemplateResult {
   const present = c.snap.categories.filter((k) => c.vms.some((v) => v.chore.category_id === k.id)).sort((a, b) => a.sort - b.sort);
   const cat = present.some((k) => k.id === u.cat) ? u.cat : 'all';
   const people = hasPeople(c.snap) ? listed(host) : null;
-  // Someone who is no longer listed counts as Everyone, as does any choice while people aren't known.
-  const who = people && (u.who === 'none' || people.some((p) => p.key === u.who)) ? u.who : 'all';
+  // Until a pick, it starts on whoever is at this screen; the panel drops the pick when that changes.
+  const who = people ? whoFilter(u.who, me(host), people.map((p) => p.key)) : 'all';
   const groups = allChoresGroups(c.vms, { cat, place: u.place, who, snoozed: u.snoozed, next30: u.next30 });
   const streaks = streakLines(c.snap, listed(host));
   const tog = (label: string, on: boolean, fn: () => void) => html`<button aria-pressed=${on ? 'true' : 'false'} @click=${fn}>${label}</button>`;
@@ -778,7 +778,7 @@ async function saveRow(host: FamilyDashPanel, ch: Chore) {
   } catch (e) { if (host.choresUi.rows[ch.id]) putRow(host, ch.id, { ...d, busy: false, error: why(e) }); }
 }
 
-/** A narrow cell's face: a picture and, for a room or a person, two letters, drawn over its select (which stays what a tap opens). */
+/** A narrow cell's face: a picture and, for a room, two letters, drawn over its select (which stays what a tap opens). */
 const face = (full: string, pic: unknown, letters: string, select: TemplateResult) =>
   html`<span class="ch-face" title=${full}>${pic}${letters ? html`<span class="ch-ab">${letters}</span>` : nothing}${select}</span>`;
 /** The room's or floor's icon from Home Assistant, else one of ours. A place that is gone gets the plain room icon. */
@@ -810,7 +810,8 @@ function manageRow(host: FamilyDashPanel, c: Ctx, ch: Chore): TemplateResult {
         @beforeinput=${noBreak} @input=${typed}></textarea></span></th>
       <td>${face(room, placeIcon(host, cur.where), twoLetters(room), html`<select class="ch-in ch-ri" aria-label=${`Room of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ where: val(e) })}>${whereOpts(c, cur.where)}</select>`)}</td>
       <td>${face(cat?.name ?? '', icon(categoryIcon(cat?.icon)), '', html`<select class="ch-in ch-ri" aria-label=${`Category of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ category_id: val(e) })}>${c.snap.categories.map((k) => html`<option value=${k.id} ?selected=${k.id === cur.category_id}>${k.name}</option>`)}</select>`)}</td>
-      ${hasPeople(c.snap) ? html`<td>${face(person?.name ?? (cur.person ? NOT_LISTED : 'Anyone'), icon(person ? mdiAccount : mdiAccountOutline), person ? twoLetters(person.name) : cur.person ? '?' : '',
+      ${hasPeople(c.snap) ? html`<td>${face(person?.name ?? (cur.person ? NOT_LISTED : 'Anyone'), person ? html`<span class="av" style="background:${person.color}" aria-hidden="true">${person.initial}</span>`
+    : icon(cur.person ? mdiAccountOutline : mdiAccountGroup), !person && cur.person ? '?' : '',
     html`<select class="ch-in ch-ri" aria-label=${`Who does ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ person: val(e) })}>${whoOpts(host, cur.person)}</select>`)}</td>` : nothing}
       ${num('reset', 'Every (days)', 1)}${num('show', 'Show early (days)', 0)}<td class="num">${o ? html`<input class="ch-in ch-ri ch-di" type="date" aria-label=${`Next due, ${ch.name}`} .value=${cur.due} ?disabled=${dis} @input=${(e: Event) => set({ due: val(e) })}>` : '—'}</td>
       <td><button class="ch-ibtn" aria-label=${`Edit ${ch.name}`} title="Edit" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, { id: ch.id })}>${icon(mdiPencilOutline)}</button></td></tr>
@@ -821,19 +822,24 @@ function manageRow(host: FamilyDashPanel, c: Ctx, ch: Chore): TemplateResult {
 }
 
 // Export and import: client side only, no new server command. The file is untrusted (parseImport), names are only ever drawn as text.
-/** The file, with the chores' photos. It only reads, so it finishes also when the PIN time ends or the sheet closes. */
-async function exportChores(host: FamilyDashPanel) {
+const saveExport = (c: Ctx, people: ChorePerson[], photos?: Map<string, string>) =>
+  saveFile(JSON.stringify(buildExport(c.snap, c.name, people, photos), null, 2), 'application/json', exportFileName(c.snap.today));
+function exportChores(host: FamilyDashPanel) {
+  const c = ctx(host);
+  if (c) saveExport(c, listed(host));
+}
+/** The same file with the chores' photos. It only reads, so it finishes also when the PIN time ends or the sheet closes. */
+async function exportWithPhotos(host: FamilyDashPanel) {
   const c = ctx(host);
   if (!c || host.choresUi.exp) return;
   const h = host.hass!, ids = c.snap.chores.filter((x) => x.photo).map((x) => x.id), people = listed(host);
-  const file = (photos: Map<string, string>) => saveFile(JSON.stringify(buildExport(c.snap, c.name, people, photos), null, 2), 'application/json', exportFileName(c.snap.today));
-  if (!ids.length) { file(new Map()); return; }
+  if (!ids.length) { saveExport(c, people); return; }
   ui(host, { exp: { n: 1, total: ids.length } });
   const { photos, missing } = await collectPhotos(ids, {
     get: async (id) => (await getPhoto(host.hass ?? h, id)).data, stale: () => stale(host), max: EXPORT_PHOTOS_MAX, step: (n, total) => ui(host, { exp: { n, total } }),
   });
   ui(host, { exp: null });
-  file(photos);
+  saveExport(c, people, photos);
   const text = exportText(c.snap.chores.length, missing);
   if (text) toast(host, { text });
 }
@@ -889,7 +895,7 @@ async function runImport(host: FamilyDashPanel) {
 export function sheetManage(host: FamilyDashPanel): TemplateResult {
   const c = ctx(host);
   if (!c) return html`<p class="muted">${host.choresErr || 'Loading chores…'}</p>`;
-  const h = host.hass!;
+  const h = host.hass!, exp = host.choresUi.exp;
   const floorRank = (ch: Chore) => {
     if (ch.where_kind === 'house') return -1;
     const fid = ch.where_kind === 'floor' ? ch.where_id : c.areaFloor[ch.where_id ?? ''];
@@ -906,7 +912,8 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
     <button class="ch-btn" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, id)}>${id ? 'Save' : 'Add category'}</button></div>`;
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
-        <div class="ch-hb"><button class="ch-btn" ?disabled=${!!host.choresUi.exp} @click=${() => exportChores(host)}>${host.choresUi.exp ? `Getting photo ${host.choresUi.exp.n} of ${host.choresUi.exp.total}…` : 'Export chores'}</button>
+        <div class="ch-hb"><button class="ch-btn" @click=${() => exportChores(host)}>Export chores</button>
+          ${hasPeople(c.snap) ? html`<button class="ch-btn" ?disabled=${!!exp} @click=${() => exportWithPhotos(host)}>${exp ? `Getting photo ${exp.n} of ${exp.total}…` : 'Export with photos'}</button>` : nothing}
           <button class="ch-btn ch-n48" @click=${() => saveFile(csvTemplate(), 'text/csv', CSV_TEMPLATE_NAME)}>CSV template</button>
           <label class="ch-btn ch-file">Import chores<input class="ch-vh" type="file" accept=".json,.csv,application/json,text/csv" aria-label="Import chores" ?disabled=${off(host)}
             @change=${(e: Event) => { const i = e.target as HTMLInputElement; void readImport(host, i.files?.[0]); i.value = ''; }}></label>
