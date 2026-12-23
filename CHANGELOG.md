@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.45.0
+- **Changed:** only an admin can turn on **Accept self-signed certificate** for Sonarr and Radarr now. If it was on, an admin ticks it again in **Settings → Movies & TV** before the restart. Until then TV and Movies don’t load after it.
+- **Hold to restart after this update** (TV & Movies and House chores changed). **No need to run `--arr` again.**
+- House chores saves a copy of its database before it upgrades it.
+- **Fixed:** wrong PIN tries made while disconnected count. A thermostat shows its real target when the connection drops. Now keeps the same scenes and lights after adult mode ends. Adding someone back in People keeps their name and colour.
+
 ## v0.44.0
 - **Changed:** when the screen is offline or Home Assistant is disconnected, a line at the top of every screen and open sheet says so, and every control that changes something is off and dimmed. It keeps the state it had. Looking around still works.
 - **Changed:** on the wall tablet, **Today** shows fewer events when the left column doesn’t fit, and says how many more.
