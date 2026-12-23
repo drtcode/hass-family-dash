@@ -90,9 +90,23 @@ export function exec(cmd: string, args: string[], env: Record<string, string | u
   });
 }
 
-/** What the release page says: the newest tag and its asset names. */
-export const releaseJson = (tag: string, assets = ['dash.js', 'dash.js.sig', 'ha-files.json', 'ha-files.json.sig']) =>
-  JSON.stringify({ tag_name: tag, assets: assets.map((name) => ({ name })) }, null, 1);
+export interface Release {
+  tag: string;
+  /** The asset names; all four unless said otherwise. */
+  assets?: string[];
+  draft?: boolean;
+  prerelease?: boolean;
+  /** The release notes. */
+  body?: string;
+}
+
+/** What the release page lists, with GitHub's fields in GitHub's order; pretty as GitHub sends it to curl, or compact. */
+export const releaseJson = (releases: Release[], compact = false) => JSON.stringify(releases.map((r) => ({
+  url: 'https://api.github.com/x', author: { login: 'owner', type: 'User' }, tag_name: r.tag, target_commitish: 'main', name: r.tag,
+  draft: r.draft ?? false, prerelease: r.prerelease ?? false,
+  assets: (r.assets ?? ['dash.js', 'dash.js.sig', 'ha-files.json', 'ha-files.json.sig']).map((name) => ({ url: 'x', name, label: '' })),
+  body: r.body ?? '',
+})), null, compact ? undefined : 2);
 
 export const CY = 'homeassistant:\n  packages:\n    family_dash: !include packages/family_dash.yaml\n    family_dash_updater: !include packages/family_dash_updater.yaml\n';
 
@@ -101,8 +115,10 @@ export interface Install {
   cfg: string;
   /** Exit codes of `ha core check`, one per call; 0 once they run out. */
   checks?: number[];
-  /** The newest release on the release page; null: none. Signed unless `assets` says otherwise. */
-  latest?: { tag: string; assets?: string[] } | null;
+  /** What the release page lists, signed unless `assets` says otherwise; null: the page can't be read. */
+  releases?: Release[] | null;
+  /** The release page as compact JSON. */
+  compact?: boolean;
   /** The Supervisor's address; without one the add-on can't call Home Assistant. */
   supervisor?: string;
 }
@@ -111,7 +127,7 @@ export interface Install {
 export async function install(from: string, args: string[], o: Install) {
   const dir = temp('ha');
   const ha = join(dir, 'ha');
-  put(join(dir, 'api/releases/latest'), o.latest ? releaseJson(o.latest.tag, o.latest.assets) : '');
+  put(join(dir, 'api/releases'), releaseJson(o.releases ?? [], o.compact)); // curl drops the query on a file:// address
   put(join(dir, 'checks'), (o.checks ?? []).join('\n'));
   writeFileSync(ha, `#!/bin/sh
 echo "ha $*" >> "${dir}/ha.log"
@@ -125,7 +141,7 @@ exit 0
 `);
   chmodSync(ha, 0o755);
   const r = await exec('bash', [resolve('install.sh'), ...args], {
-    FAMILY_DASH_RAW: `file://${from}`, FAMILY_DASH_API: o.latest === null ? `file://${dir}/none` : `file://${dir}/api`, FAMILY_DASH_CONFIG: o.cfg,
+    FAMILY_DASH_RAW: `file://${from}`, FAMILY_DASH_API: o.releases === null ? `file://${dir}/none` : `file://${dir}/api`, FAMILY_DASH_CONFIG: o.cfg,
     FAMILY_DASH_HA: ha, FAMILY_DASH_SUPERVISOR: o.supervisor ?? 'http://127.0.0.1:1', FAMILY_DASH_PAUSE: '0', SUPERVISOR_TOKEN: 'x',
     HTTP_PROXY: '', http_proxy: '',
   });

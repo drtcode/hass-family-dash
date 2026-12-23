@@ -10,8 +10,9 @@
 #      loader.js. It adds a panel package with no house settings (pure discovery), unless you already have one.
 #   2. Updates TV & Movies and House chores when they're installed.
 #   3. Checks the configuration once (a problem puts every file back) and restarts Home Assistant once.
-#   4. Asks HA to install the newest release you signed. HA verifies the signatures itself and installs nothing
-#      if they don't match. Later releases come with Hold to update in the dashboard.
+#   4. Asks HA to install the latest release you signed. HA verifies the signatures itself and installs nothing
+#      if they don't match. A house that already has dash.js skips this step when that release is older than the line.
+#      Later releases come with Hold to update in the dashboard.
 # Safe to run again: it never overwrites your panel package (house settings), and it never goes backwards: a line
 # older than what's installed changes nothing.
 #
@@ -118,14 +119,38 @@ if [[ "$HAVE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && older "$NEW" "$HAVE"; then
   exit 3
 fi
 
-say "Newest signed release of $REPO"
-latest="$(fetch -H 'Accept: application/vnd.github+json' "$API/releases/latest")" || latest=""
-TAG="$(printf '%s' "$latest" | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' || true)"
+say "Latest signed release of $REPO"
+releases="$(fetch -H 'Accept: application/vnd.github+json' "$API/releases?per_page=30")" || releases=""
+# One line per field, in GitHub's order: tag_name, name, draft, prerelease, then the assets' names. Text inside a release's notes can't
+# match: its quotes are escaped. No jq or Python: the add-on may have neither.
+fields="$(printf '%s' "$releases" | grep -oE '"(tag_name|name)": *"[^"]*"|"(draft|prerelease)": *(true|false)' || true)"
+# NEWEST is the highest version listed, TAG the highest with both signatures; a draft or a pre-release is neither.
+TAG=""; NEWEST=""; one=""; drop=0; dsig=0; hsig=0
+settle() {
+  if [ "$drop" = 0 ] && [[ "$one" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    if [ -z "$NEWEST" ] || older "$NEWEST" "$one"; then NEWEST="$one"; fi
+    if [ "$dsig$hsig" = 11 ] && { [ -z "$TAG" ] || older "$TAG" "$one"; }; then TAG="$one"; fi
+  fi
+}
+while IFS= read -r field; do
+  value="${field%\"}"; value="${value##*\"}"
+  case "$field" in
+    '"tag_name"'*) settle; one="$value"; drop=0; dsig=0; hsig=0 ;;
+    '"draft"'*true | '"prerelease"'*true) drop=1 ;;
+    '"name"'*) case "$value" in dash.js.sig) dsig=1 ;; ha-files.json.sig) hsig=1 ;; esac ;;
+  esac
+done <<< "$fields"
+settle
 NOREL=""
-if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [ -z "$NEWEST" ]; then
   NOREL="No release found. Push a version tag first (DEPLOY.md)."
-elif ! { printf '%s' "$latest" | grep -q '"name": *"dash.js.sig"' && printf '%s' "$latest" | grep -q '"name": *"ha-files.json.sig"'; }; then
-  NOREL="$TAG isn't signed yet: run  npm run sign -- $TAG  on your computer, then run this again."
+elif [ -z "$TAG" ]; then
+  NOREL="$NEWEST isn't signed yet: run  npm run sign -- $NEWEST  on your computer, then run this again."
+elif [ -f "$CONFIG/www/family-dash/dash.js" ] && older "$TAG" "$NEW"; then
+  # A house with a dashboard never goes backwards: the updater would swap this line's files for the older release's.
+  NOREL="$TAG is the latest signed release, and this line is from $NEW."
+elif older "$TAG" "$NEWEST"; then
+  echo "$NEWEST isn't signed yet: using $TAG, the latest signed release."
 else
   echo "$TAG"
 fi
@@ -311,7 +336,7 @@ line="${out%%\\n*}"
 if returned 0; then
   # This run restarts by itself: the line that asks for Hold to restart is for the dashboard.
   echo "${line%% Not running yet*}"
-  # A release newer than this line can bring newer packages or House chores than the ones just installed.
+  # A release other than this line's version can bring other packages or House chores than the ones just installed.
   if [[ "$out" == *'\nrestart' ]]; then
     say "Checking the configuration with $TAG's files"
     if "$HA" core check; then
@@ -319,7 +344,7 @@ if returned 0; then
       "$HA" core restart || { echo "The restart didn't complete. Check Settings → System → Logs."; exit 7; }
     else
       updater undo
-      if [ -n "$res" ] && returned 0; then echo "The newest release was taken back: Home Assistant found a problem in its configuration (shown above)."
+      if [ -n "$res" ] && returned 0; then echo "$TAG was taken back: Home Assistant found a problem in its configuration (shown above)."
       else echo "Home Assistant found a problem in its configuration (shown above), and $TAG couldn't be taken back. Don't restart; check Settings → System → Logs."; fi
       exit 6
     fi

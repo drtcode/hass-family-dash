@@ -7,7 +7,7 @@ import { join } from 'node:path';
 // @ts-expect-error plain JS module
 import { changelogSection, checkFiles, previousTag, release, runState, hasAssets } from '../scripts/release.mjs';
 // @ts-ignore plain JS module
-import { buildDash, newestSigned, signTag } from '../scripts/sign.mjs';
+import { buildDash, changeList, newestSigned, signTag } from '../scripts/sign.mjs';
 // @ts-ignore plain JS module
 import { bundle } from '../scripts/ha-files.mjs';
 // @ts-ignore plain JS module
@@ -202,6 +202,8 @@ function signing(o: { files?: string; dash?: Buffer; built?: string; junk?: stri
   return { r, out, log, uploads, sign, deps, asked: () => asked, built: () => built };
 }
 
+const WARN = /To read the changes: git diff [^\n]*\nIf this shows no change to a file listed above, the tag was moved: don't sign\./;
+
 test('sign: checks both files against the tag, lists what changed since the newest signed release, signs both', async () => {
   const s = signing();
   await s.sign();
@@ -215,6 +217,7 @@ test('sign: checks both files against the tag, lists what changed since the newe
   assert.match(said, /changed  custom_components\/house_chores\/const\.py/, 'what the skipped v0.35.0 brought');
   assert.match(said, /changed  packages\/family_dash_arr\.yaml/);
   assert.doesNotMatch(said, /loader\.js/);
+  assert.match(said, WARN);
 });
 
 test('sign: stops when GitHub\'s bundle or dash.js is not what the tag builds; no passphrase, nothing uploaded', async () => {
@@ -285,6 +288,18 @@ test('sign: the list is against the signed HA files, so a tag moved since hides 
   s.r.git(['tag', '-f', '-a', 'v0.34.0', '-m', 'moved', 'v0.36.0']);
   await s.sign();
   assert.match(s.log.join('\n'), /changed  custom_components\/house_chores\/const\.py/);
+  // The diff the list points at shows nothing for that file: the line under it says what that means.
+  assert.equal(s.r.git(['diff', '--name-only', 'v0.34.0', 'v0.36.0']).toString().trim(), '');
+  assert.match(s.log.join('\n'), WARN);
+});
+
+test('sign: no moved-tag line where no diff is named', () => {
+  const files = { 'family_dash/update.py': 'x' };
+  const git = () => { throw new Error('no tag here'); };
+  const said = (since: string | undefined, before: Record<string, string> | null) => changeList('v1.1.0', since, files, git, before).join('\n');
+  assert.doesNotMatch(said('v1.0.0', files), WARN, 'nothing changed');
+  assert.doesNotMatch(said(undefined, null), WARN, 'every file');
+  assert.match(said('v1.0.0', {}), WARN);
 });
 
 test('sign: the rebuild runs no install scripts and gets neither the passphrase nor a GitHub token', () => {
