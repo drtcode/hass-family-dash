@@ -95,7 +95,7 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
       if (isReplace(n)) {
         assert.match(body, /^    method: delete$/m, n);
         const app = n.split('_')[2];
-        assert.match(body, new RegExp(`^    url: "\\{% set u = states\\('input_text\\.family_dash_${app}_url'\\)[^%]*%\\}\\{\\{ u if u is match\\('[^']+'\\) else 'invalid:' \\}\\}${esc(REPLACE_URL)}$`, 'm'), `${n}: the whole url line is the helper and the one queue url`);
+        assert.match(body, new RegExp(`^    url: "\\{% set u = state_attr\\('input_text\\.family_dash_${app}_address', 'unit_of_measurement'\\)[^%]*%\\}\\{\\{ u if u is match\\('[^']+'\\) else 'invalid:' \\}\\}${esc(REPLACE_URL)}$`, 'm'), `${n}: the whole url line is the address entry and the one queue url`);
         assert.doesNotMatch(body, /payload:/, n);
         noReplace = noReplace.replace(body, () => body.replace(/^    method: delete$/m, ''));
       } else assert.ok(!/method:\s*delete/i.test(body), `${n}: no DELETE request`);
@@ -126,8 +126,13 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
   assert.match(r, /queue\?pageSize=500&includeMovie=true/);
   assert.match(s, /seriesId=\{\{ series_id \| int\(0\) \}\}/);
   for (const c of Object.values(ARR)) assert.ok(y0.includes(`  ${c}:`), c);
-  // every URL is built from the validated helper, never a free-form value
-  for (const m of y0.matchAll(/url: "(.*)"/g)) assert.match(m[1], /^\{% set u = states\('input_text\.family_dash_(sonarr|radarr)_url'\)[^%]*%\}\{\{ u if u is match\('[^']+'\) else 'invalid:' \}\}\/api\/v3\//, m[1]);
+  // every URL is built from the validated address, never a free-form value
+  for (const m of y0.matchAll(/url: "(.*)"/g)) assert.match(m[1], /^\{% set u = state_attr\('input_text\.family_dash_(sonarr|radarr)_address', 'unit_of_measurement'\)[^%]*%\}\{\{ u if u is match\('[^']+'\) else 'invalid:' \}\}\/api\/v3\//, m[1]);
+  // v0.43: the address is the address entry's unit, which only an admin can change. Call data named "states" would
+  // replace the template's states object, so no url reads a state.
+  for (const m of y0.matchAll(/^ *url: (.*)$/gm)) assert.doesNotMatch(m[1], /states\s*[(.[]/, m[1]);
+  // The two old helpers stay, marked with the attribute the dashboard reads to tell this package from an older one.
+  for (const app of ['sonarr', 'radarr']) assert.match(y0, new RegExp(`^  family_dash_${app}_url:\\n(?:    .*\\n)*?    unit_of_measurement: before v0\\.43\\.0$`, 'm'), app);
   assert.doesNotMatch(y0, /initial:/); // the address and the switches are kept across restarts
   // every call has an _insecure twin, identical but for verify_ssl: false; the plain ones verify
   const blocks = Object.fromEntries([...y0.matchAll(/^  (family_dash_\w+):\n((?:    .*\n?)*)/gm)].map((m) => [m[1], m[2].trimEnd()]));
