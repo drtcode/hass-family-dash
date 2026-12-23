@@ -1,10 +1,11 @@
 // test:ui block 56: Settings → People, the More line (I-082, I-083, I-084). Part 1 links a name-only person to a Home Assistant person
 // and follows their kid PIN to the tablet. Part 2 hides and removes people, and returns a tablet's own lists to the house's. The admin's
-// pages and the tablet's share one browser context, as screens on one house do.
+// pages and the tablet's share one browser context, as screens on one house do. Part 3: a tablet's own names (I-113), everyone's
+// colour through a move (I-114), and an old sheet against another screen's Link or removal (I-116).
 // Harness flags: ?kids=1, &haskai=1|login, &chores=people|v40, &ownlists=1, &setadults=0. Run alone: npm run test:ui -- --only 56
 import { check, settled, ready, panel, hold, typePad, until, browser, base } from '../helpers.mjs';
 export const title = '56. Settings → People: More, Link, Hide, Remove, and a tablet’s own lists';
-export const parts = 2;
+export const parts = 3;
 export default async function (part) {
   const T = { width: 1280, height: 800 }, PH = { width: 390, height: 844 }, TAB = { width: 1097, height: 617 };
   /** A context with its own house; `page(qs)` opens a screen in it, on the sample house. */
@@ -272,8 +273,8 @@ export default async function (part) {
       && (await rowOf(admin, 'Robin').locator('.moreline button').allTextContents()).join() === 'Remove');
     await admin.evaluate(() => window.dash.socket(false)); await settled(admin);
     await more(admin, 'Kai');
-    check(`More (${at}): offline, Link and Hide are off and the section says why`, await rowOf(admin, 'Kai').locator('.mlink').isDisabled() && await rowOf(admin, 'Kai').locator('.mhide').isDisabled()
-      && !(await rowOf(admin, 'Kai').locator('.mremove').isDisabled()) && (await sheet(admin).locator('.pinsoff').textContent()) === 'Offline. PIN changes, Link and Hide need Home Assistant.');
+    check(`More (${at}): disconnected, Link and Hide are off, Remove stays, and the section says nothing of its own`, await rowOf(admin, 'Kai').locator('.mlink').isDisabled() && await rowOf(admin, 'Kai').locator('.mhide').isDisabled()
+      && !(await rowOf(admin, 'Kai').locator('.mremove').isDisabled()) && (await sheet(admin).locator('.pinsoff').count()) === 0);
     await admin.evaluate(() => window.dash.socket(true)); await settled(admin);
 
     await press(admin, rowOf(admin, 'Kai').locator('.mhide'));
@@ -508,6 +509,128 @@ export default async function (part) {
     await until(async () => (await tab.evaluate(() => window.dash.el.adultActive)) === true);
     await openSettings(tab);
     check('Without own lists there is no line', (await sheet(tab).locator('.ownlist').count()) === 0 && (await sheet(tab).locator('.personrow').count()) > 0);
+    await h.ctx.close();
+  }
+
+  if (part(3)) {
+    // I-113: a light renamed on the tablet and saved: the tablet says it has its own names, and can follow the house's again
+    const h = await house();
+    const tab = await h.page('?sun=up&user=kiosk&adult=1', TAB);
+    await until(async () => (await tab.evaluate(() => window.dash.el.adultActive)) === true);
+    const lights = () => panel(tab).locator('button.tile.light').evaluateAll((els) => els.map((e) => e.title));
+    const goNow = async () => { await tab.evaluate(() => window.dash.el.go('now')); await settled(tab); };
+    await goNow();
+    const was = (await lights())[0];
+    const id = await tab.evaluate((n) => Object.keys(window.dash.states).find((k) => k.startsWith('light.') && window.dash.states[k].attributes.friendly_name === n), was);
+    const people = () => tab.evaluate(() => window.dash.el.shadowRoot.querySelectorAll('dash-modal .personrow .pname b').length);
+    await openSettings(tab);
+    const listed = await people();
+    const own = () => sheet(tab).locator('.ownlist[data-own="hide"]');
+    check('Own names: before the first Save it says that Save makes them', (await sheet(tab).locator('.ownfirst').allTextContents()).join() === 'Saving gives this tablet its own names and hide list.' && (await own().count()) === 0,
+      (await sheet(tab).locator('.ownfirst').allTextContents()).join());
+    await sheet(tab).locator('.fld input[placeholder^="porch"]').fill(id);
+    const name = sheet(tab).locator(`input[aria-label="Name for ${id}"]`);
+    await name.fill('Reading nook'); await name.dispatchEvent('change');
+    await press(tab, sheet(tab).locator('.save-names'));
+    await until(async () => (await userSettings(tab)).names !== undefined);
+    check('Own names: after Save the note says names and hide list, with its button, and the first line goes', (await own().locator('p').allTextContents()).join() === 'This tablet has its own names and hide list. What the house names or hides doesn’t count here, except hidden people.'
+      && (await own().locator('.ownbtn').allTextContents()).join().trim() === 'Use the house’s names and hide list' && (await sheet(tab).locator('.ownfirst').count()) === 0, (await own().allTextContents()).join());
+    await close(tab); await goNow();
+    check('Own names: the tablet shows its own name', (await lights()).includes('Reading nook') && !(await lights()).includes(was), (await lights()).join());
+    await openSettings(tab);
+    await press(tab, own().locator('.ownbtn'));
+    await until(async () => (await userSettings(tab)).names === undefined);
+    const after = await userSettings(tab);
+    check('Own names: both keys are gone from the tablet’s settings', after.names === undefined && after.hide === undefined, JSON.stringify(after));
+    check('Own names: says so beside Save, and the line goes', (await sheet(tab).locator('.setsave .setmsg').allTextContents()).includes('This tablet follows the house’s names and hide list again.') && (await own().count()) === 0,
+      (await sheet(tab).locator('.setsave .setmsg').allTextContents()).join());
+    check('Own names: People on the tablet doesn’t change', (await people()) === listed && after.people === undefined);
+    await close(tab); await goNow();
+    check('Own names: the house’s name is back on Now', (await lights()).includes(was) && !(await lights()).includes('Reading nook'), (await lights()).join());
+    await h.ctx.close();
+  }
+
+  if (part(3)) {
+    // I-114: nobody has a colour stored. Each swatch is the colour on Now, and moving someone changes nobody's
+    const h = await house();
+    const admin = await h.page('?sun=up&kids=1');
+    const onNow = async () => {
+      await admin.evaluate(() => window.dash.el.go('now')); await settled(admin);
+      return panel(admin).locator('header.top button.person').evaluateAll((els) => els.map((e) => [e.getAttribute('aria-label').split(':')[0], e.style.getPropertyValue('--ring').toLowerCase()]));
+    };
+    const before = await onNow();
+    await openSettings(admin);
+    const swatches = async () => Promise.all((await names(admin)).map(async (n) => [n, (await rowOf(admin, n).locator('input[type="color"]').inputValue()).toLowerCase()]));
+    const got = await swatches();
+    check('Colours: each swatch is the person’s colour on Now', before.length === 4 && JSON.stringify(got) === JSON.stringify(before), JSON.stringify([before, got]));
+    const last = (await names(admin)).at(-1);
+    await press(admin, rowOf(admin, last).locator('button[aria-label$=" up"]'));
+    await press(admin, sheet(admin).locator('.save-people'));
+    await until(async () => (await sheet(admin).locator('.setsave .setmsg').allTextContents()).includes('Saved for every screen.'));
+    await close(admin);
+    const after = await onNow();
+    const byName = (l) => JSON.stringify([...l].sort((a, b) => a[0].localeCompare(b[0])));
+    check('Colours: after a move and Save everyone keeps theirs', JSON.stringify(after.map((x) => x[0])) !== JSON.stringify(before.map((x) => x[0])) && byName(after) === byName(before), JSON.stringify([before, after]));
+    await h.ctx.close();
+  }
+
+  if (part(3)) {
+    // I-116: this sheet was open before another screen linked Kai: its Remove and Save still removes them
+    const h = await house();
+    const admin = await h.page(adminQs());
+    const old = await h.page(adminQs());
+    await old.bringToFront();
+    await openSettings(old);
+    await admin.bringToFront();
+    await openSettings(admin);
+    await openLink(admin, 'Kai');
+    await holdLink(admin, 'Kai');
+    await until(async () => !!(await kaiRow(admin))?.entity);
+    await old.bringToFront();
+    await settled(old);
+    await inMore(old, 'Kai', '.mremove');
+    check('Linked elsewhere, removed here: the line says the kid PIN goes', (await sheet(old).locator('.goneline .pname').textContent()) === 'Kai goes when you save. Their kid PIN is turned off.', (await sheet(old).locator('.goneline').allTextContents()).join());
+    await press(old, sheet(old).locator('.save-people'));
+    await until(async () => (await sheet(old).locator('.setsave .setmsg').allTextContents()).includes('Saved for every screen.'));
+    const s = await stored(old);
+    check('Linked elsewhere, removed here: Kai is gone, and their kid PIN is off', !s.people.some((p) => p.name === 'Kai' || p.entity === 'person.kai_example') && !s.pinKids.includes('person.kai_example') && !s.pinKids.includes('name:kai'), JSON.stringify(s));
+    await h.ctx.close();
+  }
+
+  if (part(3)) for (const remove of [false, true]) {
+    // I-116: another screen removed Sam: Remove then Add here puts them on; Add then Remove keeps them off
+    const h = await house();
+    const admin = await h.page('?sun=up&kids=1');
+    const other = await h.page('?sun=up&kids=1');
+    const onList = async () => (await stored(admin)).people.some((p) => p.entity === 'person.sam_example');
+    const removeAndAdd = async () => {
+      await inMore(admin, 'Sam', '.mremove');
+      await press(admin, sheet(admin).locator('.padd summary'));
+      await press(admin, sheet(admin).locator('.addrow', { hasText: 'Sam' }).locator('.paddbtn'));
+    };
+    const saveHere = async () => {
+      await press(admin, sheet(admin).locator('.save-people'));
+      await until(async () => (await sheet(admin).locator('.setsave .setmsg').allTextContents()).includes('Saved for every screen.'));
+    };
+    await admin.bringToFront();
+    await openSettings(admin);
+    if (remove) {
+      await removeAndAdd();
+      await inMore(admin, 'Sam', '.mremove');
+      await saveHere();
+      check('Added back, then removed again, while still on the house’s list: Save removes them', !(await onList()), JSON.stringify((await stored(admin)).people));
+    } else {
+      await other.bringToFront();
+      await openSettings(other);
+      await inMore(other, 'Sam', '.mremove');
+      await press(other, sheet(other).locator('.save-people'));
+      await until(async () => !(await onList()));
+      await admin.bringToFront();
+      await settled(admin);
+      await removeAndAdd();
+      await saveHere();
+      check('Removed elsewhere, removed and added here: one Save brings them back', await onList(), JSON.stringify((await stored(admin)).people));
+    }
     await h.ctx.close();
   }
 }
