@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, bestState, queueWord, queueStates, type QueueState, type OffGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, staleWords, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, SELF_SIGNED, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, bestState, queueWord, queueStates, type QueueState, type OffGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, staleWords, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -9,14 +9,17 @@ const hass = (reply: unknown, calls: unknown[] = [], services: Record<string, un
   async callService(...a: unknown[]) { calls.push(a); return reply; }, callApi: async () => null, callWS: async () => null,
 }) as any;
 
+/** An app's address entry, ticked or not. */
+const entry = (url: string, ticked = false) => ({ state: 'unknown', attributes: { unit_of_measurement: url, ...(ticked ? { pattern: SELF_SIGNED } : {}) } });
+
 test('setup: installed + a valid address = a tab; admins also see an installed one with no address', () => {
   const h = hass(null, [], { [ARR.series]: {}, [ARR.movies]: {} });
   assert.deepEqual(arrSetup(hass(null, [], {})), { sonarr: 'missing', radarr: 'missing' });
   assert.deepEqual(arrSetup(h), { sonarr: 'noaddress', radarr: 'noaddress' });
   assert.deepEqual(arrTabs(h), { tv: false, mv: false });
   assert.deepEqual(arrTabs(h, true), { tv: true, mv: true });
-  h.states['input_text.family_dash_sonarr_url'] = { state: 'http://nas.local:8989/' };
-  h.states['input_text.family_dash_radarr_url'] = { state: 'ftp://nas' };
+  h.states['input_text.family_dash_sonarr_address'] = entry('http://nas.local:8989/');
+  h.states['input_text.family_dash_radarr_address'] = entry('ftp://nas');
   assert.deepEqual(arrSetup(h), { sonarr: 'ready', radarr: 'noaddress' });
   assert.deepEqual(arrTabs(h), { tv: true, mv: false });
 });
@@ -36,19 +39,60 @@ test('Test: Connected with the version, Key wrong, Can’t reach', async () => {
   assert.equal(await arrStatus(bad, 'sonarr'), 'Certificate not trusted');
 });
 
-test('self-signed switch: the _insecure twin only while that app\'s switch is on and the package has it', async () => {
-  const twins = { [ARR.series]: {}, [`${ARR.series}_insecure`]: {}, [ARR.movies]: {}, [`${ARR.movies}_insecure`]: {} };
+const TWINS = Object.fromEntries([ARR.series, ARR.movies, ARR.sStatus, ARR.mStatus].flatMap((c) => [[c, {}], [`${c}_insecure`, {}]]));
+
+test('self-signed, a new package: the twin only once the admin\'s tick is on the entry', async () => {
   const calls: unknown[][] = [];
-  const h = hass({ response: { status: 200, content: [] } }, calls, twins);
-  assert.equal(arrCmdName(h, ARR.series), ARR.series);
-  h.states[ARR_INSECURE.sonarr] = { state: 'on' };
+  const h = hass({ response: { status: 200, content: [] } }, calls, TWINS);
+  h.states['input_text.family_dash_sonarr_address'] = entry('https://nas.local:8989');
+  h.states['input_text.family_dash_radarr_address'] = entry('https://nas.local:7878');
+  assert.equal(arrCmdName(h, ARR.series), ARR.series); // not ticked
+  h.states['input_text.family_dash_sonarr_address'] = entry('https://nas.local:8989', true);
   assert.equal(arrCmdName(h, ARR.series), `${ARR.series}_insecure`);
   assert.equal(arrCmdName(h, ARR.movies), ARR.movies); // per app
   await arrCall(h, ARR.series);
   assert.equal(calls[0][1], `${ARR.series}_insecure`);
-  assert.equal(arrCmdName(hass(null, [], { [ARR.series]: {} }), ARR.series), ARR.series); // older package: no twin
-  const old = hass(null, [], { [ARR.series]: {} }); old.states[ARR_INSECURE.sonarr] = { state: 'on' };
-  assert.equal(arrCmdName(old, ARR.series), ARR.series);
+  // after the restart Home Assistant keeps a removed helper as unavailable: still a new package
+  h.states[ARR_INSECURE.sonarr] = { state: 'unavailable' };
+  h.states[ARR_INSECURE.radarr] = { state: 'unavailable' };
+  assert.equal(arrCmdName(h, ARR.series), `${ARR.series}_insecure`);
+  assert.equal(arrCmdName(h, ARR.movies), ARR.movies);
+  const bare = hass(null, [], { [ARR.series]: {} }); bare.states['input_text.family_dash_sonarr_address'] = entry('https://nas', true);
+  assert.equal(arrCmdName(bare, ARR.series), ARR.series); // a package without twins
+});
+
+test('self-signed, an old package: the calls follow the old switch, not the tick', () => {
+  const h = hass(null, [], TWINS);
+  h.states['input_text.family_dash_sonarr_address'] = entry('https://nas.local:8989', true);
+  h.states[ARR_INSECURE.sonarr] = { state: 'off' };
+  assert.equal(arrCmdName(h, ARR.series), ARR.series);
+  h.states[ARR_INSECURE.sonarr] = { state: 'on' };
+  h.states['input_text.family_dash_sonarr_address'] = entry('https://nas.local:8989');
+  assert.equal(arrCmdName(h, ARR.series), `${ARR.series}_insecure`);
+  const bare = hass(null, [], { [ARR.series]: {} }); bare.states[ARR_INSECURE.sonarr] = { state: 'on' };
+  assert.equal(arrCmdName(bare, ARR.series), ARR.series);
+});
+
+test('Test, when the call throws: an https address checked by the plain call may be the certificate', async () => {
+  const words = 'Can’t reach, or its certificate isn’t trusted';
+  const threw = (url: string, o: { ticked?: boolean; sw?: string } = {}) => {
+    const h = hass(null, [], TWINS);
+    h.states['input_text.family_dash_sonarr_address'] = entry(url, o.ticked);
+    if (o.sw) h.states[ARR_INSECURE.sonarr] = { state: o.sw };
+    h.callService = async () => { throw new Error(`Client error occurred when calling resource "${url}/api/v3/system/status"`); };
+    return arrStatus(h, 'sonarr');
+  };
+  assert.equal(await threw('https://nas.local:8989'), words);
+  assert.equal(await threw('http://nas.local:8989'), 'Can’t reach');
+  assert.equal(await threw('https://nas.local:8989', { ticked: true }), 'Can’t reach'); // the twin checks no certificate
+  assert.equal(await threw('https://nas.local:8989', { sw: 'on' }), 'Can’t reach'); // old package, switch on: the twin too
+  assert.equal(await threw('https://nas.local:8989', { sw: 'off', ticked: true }), words); // old package: the switch decides
+  // an answer keeps its words
+  for (const [status, want] of [[401, 'Key wrong (401)'], [502, 'Can’t reach']] as const) {
+    const h = hass({ response: { status, content: '' } }, [], TWINS);
+    h.states['input_text.family_dash_sonarr_address'] = entry('https://nas.local:8989');
+    assert.equal(await arrStatus(h, 'sonarr'), want);
+  }
 });
 
 test('calls: a rest_command with return_response; ids must be whole numbers above 0 (never sent otherwise)', async () => {
@@ -95,7 +139,8 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
       if (isReplace(n)) {
         assert.match(body, /^    method: delete$/m, n);
         const app = n.split('_')[2];
-        assert.match(body, new RegExp(`^    url: "\\{% set u = state_attr\\('input_text\\.family_dash_${app}_address', 'unit_of_measurement'\\)[^%]*%\\}\\{\\{ u if u is match\\('[^']+'\\) else 'invalid:' \\}\\}${esc(REPLACE_URL)}$`, 'm'), `${n}: the whole url line is the address entry and the one queue url`);
+        const tick = n.endsWith('_insecure') ? esc(`state_attr('input_text.family_dash_${app}_address', 'pattern') == '${SELF_SIGNED}' and `) : '';
+        assert.match(body, new RegExp(`^    url: "\\{% set u = state_attr\\('input_text\\.family_dash_${app}_address', 'unit_of_measurement'\\)[^%]*%\\}\\{\\{ u if ${tick}u is match\\('[^']+'\\) else 'invalid:' \\}\\}${esc(REPLACE_URL)}$`, 'm'), `${n}: the whole url line is the address entry and the one queue url`);
         assert.doesNotMatch(body, /payload:/, n);
         noReplace = noReplace.replace(body, () => body.replace(/^    method: delete$/m, ''));
       } else assert.ok(!/method:\s*delete/i.test(body), `${n}: no DELETE request`);
@@ -127,20 +172,23 @@ test('the relay YAML: fixed paths, paging, constant payloads, int ids, keys only
   assert.match(s, /seriesId=\{\{ series_id \| int\(0\) \}\}/);
   for (const c of Object.values(ARR)) assert.ok(y0.includes(`  ${c}:`), c);
   // every URL is built from the validated address, never a free-form value
-  for (const m of y0.matchAll(/url: "(.*)"/g)) assert.match(m[1], /^\{% set u = state_attr\('input_text\.family_dash_(sonarr|radarr)_address', 'unit_of_measurement'\)[^%]*%\}\{\{ u if u is match\('[^']+'\) else 'invalid:' \}\}\/api\/v3\//, m[1]);
+  for (const m of y0.matchAll(/url: "(.*)"/g)) assert.match(m[1], /^\{% set u = state_attr\('input_text\.family_dash_(sonarr|radarr)_address', 'unit_of_measurement'\)[^%]*%\}\{\{ u if (state_attr\('input_text\.family_dash_\1_address', 'pattern'\) == 'self-signed\|\.\*' and )?u is match\('[^']+'\) else 'invalid:' \}\}\/api\/v3\//, m[1]);
   // v0.43: the address is the address entry's unit, which only an admin can change. Call data named "states" would
   // replace the template's states object, so no url reads a state.
   for (const m of y0.matchAll(/^ *url: (.*)$/gm)) assert.doesNotMatch(m[1], /states\s*[(.[]/, m[1]);
-  // The two old helpers stay, marked with the attribute the dashboard reads to tell this package from an older one.
-  for (const app of ['sonarr', 'radarr']) assert.match(y0, new RegExp(`^  family_dash_${app}_url:\\n(?:    .*\\n)*?    unit_of_measurement: before v0\\.43\\.0$`, 'm'), app);
-  assert.doesNotMatch(y0, /initial:/); // the address and the switches are kept across restarts
-  // every call has an _insecure twin, identical but for verify_ssl: false; the plain ones verify
+  // v0.45: no helper is left in the package; the empty key only loads input_text for the entries Settings makes
+  assert.match(y0, /^input_text:\n\nrest_command:/m);
+  assert.doesNotMatch(y0, /^input_boolean:/m);
+  assert.doesNotMatch(y0, /family_dash_\w+_url:/);
+  assert.doesNotMatch(y0, /initial:/);
+  // every call has an _insecure twin, identical but for the admin's tick and verify_ssl: false; the plain ones verify
   const blocks = Object.fromEntries([...y0.matchAll(/^  (family_dash_\w+):\n((?:    .*\n?)*)/gm)].map((m) => [m[1], m[2].trimEnd()]));
   for (const c of Object.values(ARR)) {
-    assert.doesNotMatch(blocks[c], /verify_ssl/, c);
-    assert.equal(blocks[`${c}_insecure`], `${blocks[c]}\n    verify_ssl: false`, c);
+    assert.doesNotMatch(blocks[c], /verify_ssl|pattern/, c);
+    // the generator and the dashboard write the same text (SELF_SIGNED)
+    const tick = `state_attr('input_text.family_dash_${c.split('_')[2]}_address', 'pattern') == '${SELF_SIGNED}' and `;
+    assert.equal(blocks[`${c}_insecure`], `${blocks[c].replace('{{ u if u is match(', `{{ u if ${tick}u is match(`)}\n    verify_ssl: false`, c);
   }
-  for (const b of Object.values(ARR_INSECURE)) assert.ok(y0.includes(`  ${b.split('.')[1]}:`), b);
 });
 
 test('posters: https only, TMDB originals shrunk; placeholder otherwise', () => {

@@ -6,7 +6,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const OUT = new URL('../deploy/family_dash_arr.yaml', import.meta.url);
 const ADDR = `'^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/(?![.]+(/|$))[A-Za-z0-9._~-]+)*$'`;
-const url = (app, path) => `"{% set u = state_attr('input_text.family_dash_${app}_address', 'unit_of_measurement') | trim | regex_replace('/+$', '') %}{{ u if u is match(${ADDR}) else 'invalid:' }}${path}"`;
+// The admin's "Accept self-signed certificate", kept as the address entry's `pattern` (SELF_SIGNED in src/arr.ts).
+// Home Assistant checks the entry's state against its pattern, and any user can set that state: `|.*` matches every one.
+const SELF_SIGNED = 'self-signed|.*';
+const url = (app, path, twin) => {
+  const entry = `'input_text.family_dash_${app}_address'`;
+  const ticked = twin ? `state_attr(${entry}, 'pattern') == '${SELF_SIGNED}' and ` : ''; // without the tick a twin sends nothing
+  return `"{% set u = state_attr(${entry}, 'unit_of_measurement') | trim | regex_replace('/+$', '') %}{{ u if ${ticked}u is match(${ADDR}) else 'invalid:' }}${path}"`;
+};
 
 /** [app, name, method, path, payload?, timeout?] */
 const CALLS = [
@@ -74,7 +81,7 @@ const CALLS = [
 
 const block = ([app, name, method, path, payload = '', timeout], twin) => [
   `  family_dash_${app}_${name}${twin ? '_insecure' : ''}:`,
-  `    url: ${url(app, path)}`,
+  `    url: ${url(app, path, twin)}`,
   `    method: ${method}`,
   `    headers: { X-Api-Key: !secret ${app}_api_key }`,
   ...(payload ? ['    content_type: application/json', `    payload: '${payload.replaceAll("'", "''")}'`] : []),
@@ -90,11 +97,11 @@ const HEAD = `# Family dashboard: TV & Movies (Sonarr, Radarr). Optional; first 
 #   input_text.family_dash_sonarr_address or _radarr_address, as its unit_of_measurement. Only an admin can change that.
 #   The calls read it with state_attr(...), never as states.input_text: call data named "states" would replace that
 #   object, so the caller would pick the address. Only http(s)://host[:port][/path] is used; anything else leaves the
-#   address out, so nothing is sent. The two input_text helpers below held the address before v0.43.0. Any signed-in
-#   user can set them, so no call reads them; the dashboard only offers an admin what they hold.
+#   address out, so nothing is sent.
 # - API keys: only in secrets.yaml (sonarr_api_key, radarr_api_key). Never in the dashboard, never in the browser.
-# - Self-signed HTTPS: each call also has an _insecure twin (verify_ssl: false). The dashboard uses it only while
-#   the app's "Accept self-signed certificate" switch (input_boolean below, Settings → Movies & TV) is on.
+# - Self-signed HTTPS: each call also has an _insecure twin (verify_ssl: false). A twin sends nothing until an admin
+#   ticks "Accept self-signed certificate" (Settings → Movies & TV), which is kept as the address entry's pattern, so
+#   only an admin can turn the check off. The dashboard calls the twin only while it's ticked.
 # - Fixed calls: read, search, add (a fixed body: whole-number ids, a title, a library folder), change a quality
 #   profile, watch or unwatch a season or a movie (Sonarr: the season flag and its episodes), mark a show or movie
 #   for delete and undo that, replace one download. The dashboard sends a command name and these values.
@@ -102,25 +109,8 @@ const HEAD = `# Family dashboard: TV & Movies (Sonarr, Radarr). Optional; first 
 #   Undo removes one tag from one show or movie; the dashboard only ever sends "delete". Replace removes one download from the download client and blocklists that copy (the app then
 #   looks for another); no show, movie or file in the library is deleted. Any signed-in HA user can call these;
 #   the kids' limits are the dashboard's choice (DEPLOY.md §3b).
+# Loads input_text, which the address entries need in a house without default_config. It holds no helper here.
 input_text:
-  family_dash_sonarr_url:
-    name: Family dash Sonarr address (old)
-    max: 255
-    icon: mdi:television-classic
-    unit_of_measurement: before v0.43.0
-  family_dash_radarr_url:
-    name: Family dash Radarr address (old)
-    max: 255
-    icon: mdi:movie-open-outline
-    unit_of_measurement: before v0.43.0
-
-input_boolean:
-  family_dash_sonarr_insecure:
-    name: Family dash Sonarr accepts a self-signed certificate
-    icon: mdi:certificate-outline
-  family_dash_radarr_insecure:
-    name: Family dash Radarr accepts a self-signed certificate
-    icon: mdi:certificate-outline
 
 rest_command:
 `;

@@ -1,7 +1,8 @@
 // TV & Movies: Sonarr and Radarr through fixed Home Assistant rest_commands (deploy/family_dash_arr.yaml, added
 // by `install.sh --arr`). The keys stay in HA's secrets.yaml; the addresses are two input_text helpers an admin
-// makes in Settings, the address in `unit_of_measurement`, which only an admin can write (any signed-in user can set
-// a helper's state). The browser only ever names a command and passes whole-number ids.
+// makes in Settings, the address in `unit_of_measurement` and "Accept self-signed certificate" in `pattern`, which
+// only an admin can write (any signed-in user can set a helper's state). The browser only ever names a command and
+// passes whole-number ids.
 
 import type { Hass } from './types.ts';
 
@@ -77,9 +78,6 @@ export const ADD_CMDS: Record<ArrApp, { lookup: ArrCmd; roots: ArrCmd; add: ArrC
 export const appOf = (tab: ArrTab): ArrApp => (tab === 'tv' ? 'sonarr' : 'radarr');
 export type ArrCmd = (typeof ARR)[keyof typeof ARR];
 
-/** The package's helpers from before v0.43.0, whose state holds the address. Any signed-in user can set it. */
-export const ARR_URL: Record<ArrApp, string> = { sonarr: 'input_text.family_dash_sonarr_url', radarr: 'input_text.family_dash_radarr_url' };
-
 /** The address entries (v0.43.0), made by Settings: the address is their `unit_of_measurement`. */
 export const ARR_ADDRESS: Record<ArrApp, string> = { sonarr: 'input_text.family_dash_sonarr_address', radarr: 'input_text.family_dash_radarr_address' };
 
@@ -88,14 +86,29 @@ const ADDRESS_ITEM: Record<ArrApp, { name: string; icon: string }> = {
   radarr: { name: 'Family dash Radarr address', icon: 'mdi:movie-open-outline' },
 };
 
-/** Each app's "Accept self-signed certificate" switch (input_boolean). On → the _insecure twin of every call (verify_ssl: false). */
+/** The address entry's `pattern` once an admin ticks "Accept self-signed certificate" (the package checks the same text). */
+export const SELF_SIGNED = 'self-signed|.*';
+export const arrSelfSigned = (h: Hass, app: ArrApp): boolean => h.states[ARR_ADDRESS[app]]?.attributes?.pattern === SELF_SIGNED;
+
+/** The switch of a package from before v0.45.0, which any signed-in user could turn on. */
 export const ARR_INSECURE: Record<ArrApp, string> = { sonarr: 'input_boolean.family_dash_sonarr_insecure', radarr: 'input_boolean.family_dash_radarr_insecure' };
 
-/** The rest_command to call: the _insecure twin while that app's switch is on and the package has it. */
+/** A package from before v0.45.0 is loaded. After the restart Home Assistant keeps a removed helper as `unavailable`. */
+export function arrOldPackage(h: Hass, app: ArrApp): boolean {
+  const state = h.states[ARR_INSECURE[app]]?.state;
+  return state === 'on' || state === 'off';
+}
+
+/** The package has the `_insecure` twins (v0.18.1). */
+export const arrHasTwins = (h: Hass, app: ArrApp): boolean =>
+  `${app === 'sonarr' ? ARR.series : ARR.movies}_insecure` in (h.services?.rest_command ?? {});
+
+/** The rest_command to call: the _insecure twin when the certificate isn't to be checked. An old package still follows its switch. */
 export function arrCmdName(h: Hass, cmd: ArrCmd): string {
   const app: ArrApp = cmd.startsWith('family_dash_radarr_') ? 'radarr' : 'sonarr';
   const twin = `${cmd}_insecure`;
-  return h.states[ARR_INSECURE[app]]?.state === 'on' && twin in (h.services?.rest_command ?? {}) ? twin : cmd;
+  const skip = arrOldPackage(h, app) ? h.states[ARR_INSECURE[app]].state === 'on' : arrSelfSigned(h, app);
+  return skip && twin in (h.services?.rest_command ?? {}) ? twin : cmd;
 }
 
 /** http(s)://host[:port][/path], without a trailing slash; null for anything else (the YAML template agrees). */
@@ -104,58 +117,39 @@ export function arrUrl(raw: string | undefined | null): string | null {
   return /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/(?![.]+(\/|$))[A-Za-z0-9._~-]+)*$/.test(u) ? u : null;
 }
 
+/** The saved address, which the package calls; null when there's none or it isn't one. */
+export function arrAddress(h: Hass, app: ArrApp): string | null {
+  return arrUrl(h.states[ARR_ADDRESS[app]]?.attributes?.unit_of_measurement as string | undefined);
+}
+
 /**
- * The loaded package is from before v0.43.0, so it calls the old helper's address. A new package gives that helper a
- * `unit_of_measurement`; no old helper at all counts as new, so a later release can drop it.
+ * Make, change or clear an app's address entry: the address and the self-signed tick. An update replaces every field,
+ * so it reads the entry first and sends both, the changed one and the one that was there. Without an address there is
+ * no tick, and the tick alone never makes an entry. Admins only in Home Assistant; errors go to the caller.
  */
-export function arrOldPackage(h: Hass, app: ArrApp): boolean {
-  const old = h.states[ARR_URL[app]];
-  return !!old && old.attributes?.unit_of_measurement === undefined;
-}
-
-export interface ArrAddress {
-  /** What the loaded package calls. */
-  used: string | null;
-  /** The address entry's address. */
-  saved: string | null;
-  /** The old helper's state. */
-  before: string | null;
-  /**
-   * `before`, while there is no address entry yet. Any signed-in user can set the old helper, so once an admin has
-   * saved or cleared an address, Settings never offers it again.
-   */
-  offer: string | null;
-}
-
-export function arrAddress(h: Hass, app: ArrApp): ArrAddress {
-  const entry = h.states[ARR_ADDRESS[app]];
-  const saved = arrUrl(entry?.attributes?.unit_of_measurement as string | undefined);
-  const before = arrUrl(h.states[ARR_URL[app]]?.state);
-  return { used: arrOldPackage(h, app) ? before : saved, saved, before, offer: entry ? null : before };
-}
-
-/** Make, change or (with '') clear an app's address entry. Admins only in Home Assistant; errors go to the caller. */
-export async function saveArrAddress(h: Hass, app: ArrApp, url: string): Promise<void> {
+export async function saveArrEntry(h: Hass, app: ArrApp, change: { url?: string; selfSigned?: boolean }): Promise<void> {
   const id = `family_dash_${app}_address`;
-  const items = await h.callWS<Array<{ id: string }>>({ type: 'input_text/list' });
-  // an update replaces every field, so all of them go each time
-  const fields = { ...ADDRESS_ITEM[app], max: 255, ...(url ? { unit_of_measurement: url } : {}) };
-  if (items.some((i) => i.id === id)) await h.callWS({ type: 'input_text/update', input_text_id: id, ...fields });
-  else if (url) await h.callWS({ type: 'input_text/create', ...fields });
+  const items = await h.callWS<Array<{ id: string; unit_of_measurement?: string; pattern?: string }>>({ type: 'input_text/list' });
+  const was = items.find((i) => i.id === id);
+  const url = change.url ?? was?.unit_of_measurement ?? '';
+  const selfSigned = change.selfSigned ?? was?.pattern === SELF_SIGNED;
+  const fields = { ...ADDRESS_ITEM[app], max: 255, ...(url ? { unit_of_measurement: url, ...(selfSigned ? { pattern: SELF_SIGNED } : {}) } : {}) };
+  if (was) await h.callWS({ type: 'input_text/update', input_text_id: id, ...fields });
+  else if (change.url) await h.callWS({ type: 'input_text/create', ...fields });
 }
 
 /** Per app: not installed (no package), no address yet, or ready. */
 export type ArrSetup = 'missing' | 'noaddress' | 'ready';
 export function arrSetup(h: Hass): Record<ArrApp, ArrSetup> {
   const rc = h.services?.rest_command ?? {};
-  const one = (app: ArrApp, cmd: string): ArrSetup => (!(cmd in rc) ? 'missing' : arrAddress(h, app).used ? 'ready' : 'noaddress');
+  const one = (app: ArrApp, cmd: string): ArrSetup => (!(cmd in rc) ? 'missing' : arrAddress(h, app) ? 'ready' : 'noaddress');
   return { sonarr: one('sonarr', ARR.series), radarr: one('radarr', ARR.movies) };
 }
 
-/** An installed app whose package is from before v0.43.0 or lacks calls this dashboard makes: Settings (and its installer lines) ask for a new run. */
+/** An installed app whose package is from before v0.45.0 or lacks calls this dashboard makes: Settings (and its installer lines) ask for a new run. */
 export function arrOld(h: Hass): boolean {
   const setup = arrSetup(h);
-  return (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (arrOldPackage(h, a) || !arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a) || (a === 'sonarr' && !arrCanMissOff(h))));
+  return (['sonarr', 'radarr'] as ArrApp[]).some((a) => setup[a] !== 'missing' && (arrOldPackage(h, a) || !arrHasTwins(h, a) || !arrCanAdd(h, a) || !arrCanWatch(h, a) || !arrCanDelete(h, a) || !arrCanUndo(h, a) || (a === 'sonarr' && !arrCanMissOff(h))));
 }
 
 /** Which tabs this house has: ready, or (admins) installed with no address yet, to say where to set it. */
@@ -167,12 +161,17 @@ export function arrTabs(h: Hass, admin = false): { tv: boolean; mv: boolean } {
 
 /** The Test button's answer. */
 export async function arrStatus(h: Hass, app: ArrApp): Promise<string> {
+  const cmd = app === 'sonarr' ? ARR.sStatus : ARR.mStatus;
   try {
-    const r = await arrCall<{ version?: string }>(h, app === 'sonarr' ? ARR.sStatus : ARR.mStatus);
+    const r = await arrCall<{ version?: string }>(h, cmd);
     return `Connected ✓${r?.version ? ` (v${String(r.version).split('.').slice(0, 2).join('.')})` : ''}`;
   } catch (e) {
     const m = String((e as Error)?.message);
-    return /\b401\b/.test(m) ? 'Key wrong (401)' : /ssl|certificate/i.test(m) ? 'Certificate not trusted' : 'Can’t reach';
+    if (/\b401\b/.test(m)) return 'Key wrong (401)';
+    if (/ssl|certificate/i.test(m)) return 'Certificate not trusted';
+    // Home Assistant doesn't say when a certificate is why. Only when the call threw (no answer) and checked it.
+    const checked = !(e instanceof ArrError) && /^https:/i.test(arrAddress(h, app) ?? '') && arrCmdName(h, cmd) === cmd;
+    return checked ? 'Can’t reach, or its certificate isn’t trusted' : 'Can’t reach';
   }
 }
 

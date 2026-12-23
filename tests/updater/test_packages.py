@@ -148,13 +148,16 @@ NAS = "http://nas.example:8989"
 NAS_2 = "http://nas.example:9999"
 NAS_RADARR = "http://nas.example:7878"
 OTHER = "http://other.example"
+# v0.45: "Accept self-signed certificate" is the entry's pattern (SELF_SIGNED in src/arr.ts).
+SELF_SIGNED = "self-signed|.*"
 
 
-def helper_message(app: str, url: str | None, create: bool = False) -> dict:
-    """The dashboard's create, update or clear message, field for field (saveArrAddress in src/arr.ts)."""
+def helper_message(app: str, url: str | None, create: bool = False, tick: bool = False) -> dict:
+    """The dashboard's create, update or clear message, field for field (saveArrEntry in src/arr.ts)."""
     head = {"type": "input_text/create"} if create else {"type": "input_text/update", "input_text_id": f"family_dash_{app}_address"}
     unit = {} if url is None else {"unit_of_measurement": url}
-    return {**head, "name": f"Family dash {app.title()} address", "icon": ICONS[app], "max": 255, **unit}
+    pattern = {"pattern": SELF_SIGNED} if tick and url is not None else {}
+    return {**head, "name": f"Family dash {app.title()} address", "icon": ICONS[app], "max": 255, **unit, **pattern}
 
 
 class Arr:
@@ -226,29 +229,17 @@ async def arr(
     ("radarr", "family_dash_radarr_status", NAS_RADARR, NAS_2),
 ])
 async def test_an_admin_makes_changes_and_clears_the_address(arr: Arr, app: str, name: str, first: str, second: str) -> None:
+    tick = name.endswith("_insecure")  # a twin sends only with the admin's tick
     await arr.goes_to(name, None)  # no address entry: nothing is sent
-    await arr.ok(arr.admin, helper_message(app, first, create=True))
+    await arr.ok(arr.admin, helper_message(app, first, create=True, tick=tick))
     assert arr.unit(app) == first  # the name gave the entity the id the package reads
     await arr.goes_to(name, first)
-    await arr.ok(arr.admin, helper_message(app, second))
+    await arr.ok(arr.admin, helper_message(app, second, tick=tick))
     assert arr.unit(app) == second
     await arr.goes_to(name, second)
     await arr.ok(arr.admin, helper_message(app, None))
     assert arr.unit(app) is None
     await arr.goes_to(name, None)
-
-
-@pytest.mark.parametrize(("app", "name"), [
-    ("sonarr", "family_dash_sonarr_status"),
-    ("sonarr", "family_dash_sonarr_status_insecure"),
-    ("radarr", "family_dash_radarr_status"),
-])
-async def test_the_old_helper_no_longer_picks_where_the_key_goes(arr: Arr, app: str, name: str) -> None:
-    await arr.ok(arr.admin, helper_message(app, NAS, create=True))
-    await arr.ok(arr.user, {"type": "call_service", "domain": "input_text", "service": "set_value",
-                            "service_data": {"entity_id": f"input_text.family_dash_{app}_url", "value": OTHER}})
-    assert arr.hass.states.get(f"input_text.family_dash_{app}_url").state == OTHER
-    await arr.goes_to(name, NAS)
 
 
 async def test_a_normal_user_cannot_touch_the_address(arr: Arr) -> None:
@@ -275,12 +266,60 @@ async def test_a_normal_user_cannot_touch_the_address(arr: Arr) -> None:
         await arr.goes_to("family_dash_sonarr_status", NAS)
 
 
+@pytest.mark.parametrize("app", ["sonarr", "radarr"])
+async def test_a_twin_sends_only_after_an_admin_ticks(arr: Arr, app: str) -> None:
+    plain, twin = f"family_dash_{app}_status", f"family_dash_{app}_status_insecure"
+    await arr.ok(arr.admin, helper_message(app, NAS, create=True))
+    await arr.goes_to(plain, NAS)
+    await arr.goes_to(twin, None)
+    await arr.ok(arr.admin, helper_message(app, NAS, tick=True))
+    await arr.goes_to(twin, NAS)
+    await arr.goes_to(plain, NAS)
+    await arr.ok(arr.admin, helper_message(app, NAS))  # unticked
+    await arr.goes_to(twin, None)
+    await arr.goes_to(plain, NAS)
+
+
+async def test_a_normal_user_cannot_open_a_twin(arr: Arr) -> None:
+    await arr.ok(arr.admin, helper_message("sonarr", NAS, create=True))
+    entity, twin = ADDRESS.format("sonarr"), "family_dash_sonarr_status_insecure"
+    for message in (helper_message("sonarr", NAS, create=True, tick=True), helper_message("sonarr", NAS, tick=True)):
+        answer = await arr.send(arr.user, message)
+        assert not answer["success"] and answer["error"]["code"] == "unauthorized", answer
+    http = await arr.client(arr.token)
+    response = await http.post(f"/api/states/{entity}", json={"state": "x", "attributes": {"unit_of_measurement": NAS, "pattern": SELF_SIGNED}})
+    assert response.status == 401
+    for service, data in (
+        ("input_text.set_value", {"entity_id": entity, "value": SELF_SIGNED}),
+        ("scene.apply", {"entities": {entity: {"state": "x", "pattern": SELF_SIGNED, "unit_of_measurement": NAS}}}),
+        ("input_boolean.turn_on", {"entity_id": "input_boolean.family_dash_sonarr_insecure"}),
+    ):
+        domain, action = service.split(".")
+        await arr.send(arr.user, {"type": "call_service", "domain": domain, "service": action, "service_data": data})
+        assert arr.hass.states.get(entity).attributes.get("pattern") is None, service
+        await arr.goes_to(twin, None)
+    for data in ({"pattern": SELF_SIGNED}, {"state_attr": SELF_SIGNED}, {"states": {"input_text": {"family_dash_sonarr_address": {"attributes": {"pattern": SELF_SIGNED}}}}}, {"u": NAS}):
+        arr.mock.mock_calls.clear()
+        await arr.call(twin, **data)
+        assert arr.sent() == [], data
+
+
+async def test_a_state_a_user_set_does_not_stop_the_tick(arr: Arr) -> None:
+    await arr.ok(arr.admin, helper_message("sonarr", NAS, create=True))
+    entity = ADDRESS.format("sonarr")
+    await arr.ok(arr.user, {"type": "call_service", "domain": "input_text", "service": "set_value",
+                            "service_data": {"entity_id": entity, "value": "typed by a user"}})
+    assert arr.hass.states.get(entity).state == "typed by a user"
+    await arr.ok(arr.admin, helper_message("sonarr", NAS, tick=True))
+    await arr.goes_to("family_dash_sonarr_status_insecure", NAS)
+
+
 @pytest.mark.parametrize("name", ["family_dash_sonarr_status", "family_dash_sonarr_status_insecure", "family_dash_radarr_status"])
 async def test_call_data_cannot_replace_the_address(arr: Arr, name: str) -> None:
     app = name.split("_")[2]
-    await arr.ok(arr.admin, helper_message(app, NAS, create=True))
+    await arr.ok(arr.admin, helper_message(app, NAS, create=True, tick=name.endswith("_insecure")))
     fake = {"state": OTHER, "attributes": {"unit_of_measurement": OTHER}}
-    states = {"input_text": {f"family_dash_{app}_address": fake, f"family_dash_{app}_url": fake}}
+    states = {"input_text": {f"family_dash_{app}_address": fake}}
     for data in (
         {"u": OTHER}, {"state_attr": OTHER}, {"states": states}, {"trim": OTHER}, {"regex_replace": OTHER},
         {"u": OTHER, "state_attr": OTHER, "states": states, "trim": OTHER, "regex_replace": OTHER},

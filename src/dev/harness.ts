@@ -18,7 +18,6 @@
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins); ?update=none: no update sensor at all
 //   ?arr=1            TV & Movies: a made-up Sonarr and Radarr (?arr=tv or mv: one only; ?arr=401: wrong key); &arrfast=1 shortens the waits
-//                     &arraddr=moved: the addresses only in the old helpers; &arraddr=old: a package from before v0.43.0
 //                     ?arr=big: about 120 titles per tab (search, A–Z); more flags at the top of src/dev/arr-mock.ts
 //                     &preview=slow|error|offline|real  the Preview button on a movie: a local stub that never answers (slow), reports an error, a browser
 //                     that is offline, or the real youtube-nocookie.com (default: the stub, src/dev/preview-stub.html)
@@ -521,10 +520,9 @@ async function boot() {
   const arr = arrMode ? arrMock(arrMode, NOW) : null;
   const chores = q.get('chores') && q.get('chores') !== '0' ? choresMock(q.get('chores')!, NOW, TZ, reg.areas ?? {}, reg.floors ?? {}, () => hass.user) : null;
   // the helpers as the flags say, not as the house snapshot has them: its own could look like an older package
-  if (arr) for (const id of Object.keys(states)) if (/^input_text\.family_dash_\w+_(url|address)$/.test(id)) delete states[id];
+  // a snapshot of a house must not decide the helpers: an old switch or URL helper would make every page an old package
+  if (arr) for (const id of Object.keys(states)) if (/^input_(text|boolean)\.family_dash_\w+_(url|address|insecure)$/.test(id)) delete states[id];
   if (arr) for (const [id, s] of Object.entries(arr.helpers)) states[id] = { entity_id: id, ...s, last_changed: '', last_updated: '' };
-  // &arrtwins=0 is a package from before the _insecure twins: a snapshot of a house that has them must not show their switches
-  if (arr && q.get('arrtwins') === '0') for (const id of Object.keys(states)) if (/^input_boolean\.family_dash_\w+_insecure$/.test(id)) delete states[id];
   if (arr) for (const [id, state] of Object.entries(arr.insecure)) states[id] = { entity_id: id, state, attributes: {}, last_changed: '', last_updated: '' };
   if (q.get('arrfast')) Object.assign(window, { __DASH_ARR_WAIT_MS__: 800, __DASH_ARR_ALL_MS__: 2000, __DASH_ARR_Q_MS__: 1000 });
   if (arr) { // Preview (v0.23): the stub stands in for YouTube. slow wins over arrfast, so "didn't load" shows before the stub's `load`.
@@ -604,7 +602,7 @@ async function boot() {
       const id = String(data.entity_id);
       console.info('[mock] callService', domain, service, data);
       await new Promise((r) => setTimeout(r, 250));
-      if (domain === 'rest_command' && arr) return arr.call(service, data);
+      if (domain === 'rest_command' && arr) return arr.call(service, data, states);
       if (domain === 'input_boolean' && (service === 'turn_on' || service === 'turn_off')) { set({ [id]: { state: service === 'turn_on' ? 'on' : 'off' } }); return []; }
       if (domain === 'input_text' && service === 'set_value') { set({ [id]: { state: String(data.value ?? '') } }); return []; }
       if (domain === 'calendar' && service === 'create_event') {

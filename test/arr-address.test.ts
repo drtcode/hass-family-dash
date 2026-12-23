@@ -1,93 +1,89 @@
-// The address entries (v0.43.0): which address is used and offered, for an old package and a new one, and the exact
-// websocket messages that make, change and clear an entry.
+// The address entries (v0.43.0): which address is used, what makes a package old, and the exact websocket messages that
+// make, change and clear an entry, with the admin's self-signed tick (v0.45.0).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ARR, arrAddress, arrOld, arrOldPackage, arrSetup, saveArrAddress } from '../src/arr.ts';
+import { ARR, ARR_INSECURE, SELF_SIGNED, arrAddress, arrOld, arrOldPackage, arrSelfSigned, arrSetup, saveArrEntry } from '../src/arr.ts';
 
-const URL_ID = 'input_text.family_dash_sonarr_url';
 const ADDR_ID = 'input_text.family_dash_sonarr_address';
-const NEW_HELPER = { unit_of_measurement: 'before v0.43.0' };
+type Item = { id: string; unit_of_measurement?: string; pattern?: string };
 
-/** `old`: the old helper (absent when undefined), `entry`: the address entry. */
-function hass(old?: { state: string; attributes?: object }, entry?: { attributes?: object }, items: Array<{ id: string }> = [], sent: unknown[] = []) {
+/** `entry`: the address entry's attributes (absent when undefined); `items`: what input_text/list answers. */
+function hass(entry?: Record<string, unknown>, items: Item[] = [], sent: unknown[] = []) {
   const states: Record<string, unknown> = {};
-  if (old) states[URL_ID] = { state: old.state, attributes: old.attributes ?? {} };
-  if (entry) states[ADDR_ID] = { state: 'unknown', attributes: entry.attributes ?? {} };
+  if (entry) states[ADDR_ID] = { state: 'unknown', attributes: entry };
   return {
-    states, services: { rest_command: Object.fromEntries(Object.values(ARR).map((c) => [c, {}])) },
+    states,
+    services: { rest_command: Object.fromEntries(Object.values(ARR).flatMap((c) => [[c, {}], [`${c}_insecure`, {}]])) },
     async callWS(msg: Record<string, unknown>) { sent.push(msg); return msg.type === 'input_text/list' ? items : {}; },
   } as any;
 }
 
-const at = (url: string) => ({ attributes: { unit_of_measurement: url } });
-
-test('old package: the old helper is used; the entry is only saved', () => {
-  const a = arrAddress(hass({ state: 'http://old.example/' }), 'sonarr');
-  assert.deepEqual(a, { used: 'http://old.example', saved: null, before: 'http://old.example', offer: 'http://old.example' });
-  const b = arrAddress(hass({ state: 'http://old.example' }, at('http://new.example')), 'sonarr');
-  assert.deepEqual(b, { used: 'http://old.example', saved: 'http://new.example', before: 'http://old.example', offer: null });
-  assert.equal(arrOldPackage(hass({ state: '' }), 'sonarr'), true);
+test('only the address entry holds the address; a bad one counts as none', () => {
+  assert.equal(arrAddress(hass({ unit_of_measurement: 'http://new.example/' }), 'sonarr'), 'http://new.example');
+  assert.equal(arrAddress(hass({ unit_of_measurement: 'nas:8989' }), 'sonarr'), null);
+  assert.equal(arrAddress(hass({}), 'sonarr'), null);
+  assert.equal(arrAddress(hass(), 'sonarr'), null);
+  assert.equal(arrSetup(hass({ unit_of_measurement: 'http://new.example' })).sonarr, 'ready');
+  assert.equal(arrSetup(hass()).sonarr, 'noaddress');
 });
 
-test('new package: only the entry is used; the old helper is offered until an entry exists', () => {
-  const before = arrAddress(hass({ state: 'http://old.example', attributes: NEW_HELPER }), 'sonarr');
-  assert.deepEqual(before, { used: null, saved: null, before: 'http://old.example', offer: 'http://old.example' });
-  const saved = arrAddress(hass({ state: 'http://old.example', attributes: NEW_HELPER }, at('http://new.example/')), 'sonarr');
-  assert.deepEqual(saved, { used: 'http://new.example', saved: 'http://new.example', before: 'http://old.example', offer: null });
-  // cleared: the entry is there without an address, so the old helper (which any user can set) is not offered again
-  const cleared = arrAddress(hass({ state: 'http://old.example', attributes: NEW_HELPER }, {}), 'sonarr');
-  assert.deepEqual(cleared, { used: null, saved: null, before: 'http://old.example', offer: null });
+test('the self-signed tick is the entry\'s pattern, exactly', () => {
+  assert.equal(arrSelfSigned(hass({ pattern: SELF_SIGNED }), 'sonarr'), true);
+  for (const pattern of [undefined, null, 'self-signed', '.*']) assert.equal(arrSelfSigned(hass({ pattern }), 'sonarr'), false, String(pattern));
+  assert.equal(arrSelfSigned(hass(), 'sonarr'), false);
 });
 
-test('no old helper counts as a new package', () => {
-  const h = hass(undefined, at('http://new.example'));
+test('old package: its switch is on or off; a removed one, which Home Assistant keeps as unavailable, is not', () => {
+  const h = hass({ unit_of_measurement: 'http://new.example' });
   assert.equal(arrOldPackage(h, 'sonarr'), false);
-  assert.deepEqual(arrAddress(h, 'sonarr'), { used: 'http://new.example', saved: 'http://new.example', before: null, offer: null });
-  assert.deepEqual(arrAddress(hass(), 'sonarr'), { used: null, saved: null, before: null, offer: null });
-});
-
-test('a bad address in either place counts as none', () => {
-  const a = arrAddress(hass({ state: 'ftp://nas', attributes: NEW_HELPER }, at('nas:8989')), 'sonarr');
-  assert.deepEqual(a, { used: null, saved: null, before: null, offer: null });
-  assert.equal(arrAddress(hass({ state: 'javascript:alert(1)' }), 'sonarr').used, null);
-});
-
-test('setup is ready on the address the package uses; an old package asks for the installer line', () => {
-  const oldPkg = hass({ state: 'http://old.example' });
-  assert.equal(arrSetup(oldPkg).sonarr, 'ready');
-  assert.equal(arrOld(oldPkg), true);
-  const moved = hass({ state: 'http://old.example', attributes: NEW_HELPER });
-  moved.states['input_text.family_dash_radarr_url'] = { state: '', attributes: NEW_HELPER };
-  assert.equal(arrSetup(moved).sonarr, 'noaddress');
-  assert.equal(arrOld(moved), false);
-  const saved = hass({ state: '', attributes: NEW_HELPER }, at('http://new.example'));
-  assert.equal(arrSetup(saved).sonarr, 'ready');
-  assert.equal(arrOld(saved), false);
+  assert.equal(arrOld(h), false);
+  for (const state of ['on', 'off']) {
+    h.states[ARR_INSECURE.sonarr] = { state };
+    assert.equal(arrOldPackage(h, 'sonarr'), true, state);
+    assert.equal(arrOld(h), true, state);
+  }
+  h.states[ARR_INSECURE.sonarr] = { state: 'unavailable' };
+  assert.equal(arrOldPackage(h, 'sonarr'), false);
+  assert.equal(arrOld(h), false);
+  delete h.services.rest_command[`${ARR.series}_insecure`]; // a package from before the twins counts as old
+  assert.equal(arrOld(h), true);
 });
 
 const FIELDS = { name: 'Family dash Sonarr address', icon: 'mdi:television-classic', max: 255 };
+const ID = 'family_dash_sonarr_address';
+const UPDATE = { type: 'input_text/update', input_text_id: ID, ...FIELDS };
+const NAS = 'http://nas.example';
 
-test('save: makes an entry, changes it and clears it with exactly these messages', async () => {
-  let sent: unknown[] = [];
-  await saveArrAddress(hass(undefined, undefined, [], sent), 'sonarr', 'http://nas.example');
-  assert.deepEqual(sent, [{ type: 'input_text/list' }, { type: 'input_text/create', ...FIELDS, unit_of_measurement: 'http://nas.example' }]);
-  const there = [{ id: 'family_dash_sonarr_address' }];
-  sent = [];
-  await saveArrAddress(hass(undefined, undefined, there, sent), 'sonarr', 'http://other.example');
-  assert.deepEqual(sent[1], { type: 'input_text/update', input_text_id: 'family_dash_sonarr_address', ...FIELDS, unit_of_measurement: 'http://other.example' });
-  sent = [];
-  await saveArrAddress(hass(undefined, undefined, there, sent), 'sonarr', '');
-  assert.deepEqual(sent[1], { type: 'input_text/update', input_text_id: 'family_dash_sonarr_address', ...FIELDS });
-  sent = [];
-  await saveArrAddress(hass(undefined, undefined, [], sent), 'sonarr', '');
-  assert.deepEqual(sent, [{ type: 'input_text/list' }]); // nothing to clear
-  sent = [];
-  await saveArrAddress(hass(undefined, undefined, [], sent), 'radarr', 'http://nas.example');
-  assert.deepEqual(sent[1], { type: 'input_text/create', name: 'Family dash Radarr address', icon: 'mdi:movie-open-outline', max: 255, unit_of_measurement: 'http://nas.example' });
+async function sends(items: Item[], change: { url?: string; selfSigned?: boolean }): Promise<unknown[]> {
+  const sent: unknown[] = [];
+  await saveArrEntry(hass(undefined, items, sent), 'sonarr', change);
+  assert.deepEqual(sent[0], { type: 'input_text/list' });
+  return sent.slice(1);
+}
+
+test('save: an update sends the address and the tick, the changed one and the one that was there', async () => {
+  const plain = [{ id: ID, unit_of_measurement: NAS }];
+  const ticked = [{ id: ID, unit_of_measurement: NAS, pattern: SELF_SIGNED }];
+  // make it
+  assert.deepEqual(await sends([], { url: NAS }), [{ type: 'input_text/create', ...FIELDS, unit_of_measurement: NAS }]);
+  // a new address keeps the tick
+  assert.deepEqual(await sends(ticked, { url: 'http://other.example' }), [{ ...UPDATE, unit_of_measurement: 'http://other.example', pattern: SELF_SIGNED }]);
+  assert.deepEqual(await sends(plain, { url: 'http://other.example' }), [{ ...UPDATE, unit_of_measurement: 'http://other.example' }]);
+  // a tick and an untick keep the address
+  assert.deepEqual(await sends(plain, { selfSigned: true }), [{ ...UPDATE, unit_of_measurement: NAS, pattern: SELF_SIGNED }]);
+  assert.deepEqual(await sends(ticked, { selfSigned: false }), [{ ...UPDATE, unit_of_measurement: NAS }]);
+  // a clear: both go
+  assert.deepEqual(await sends(ticked, { url: '' }), [UPDATE]);
+  // nothing is made to clear, or for the tick alone
+  assert.deepEqual(await sends([], { url: '' }), []);
+  assert.deepEqual(await sends([], { selfSigned: true }), []);
 });
 
-test('save: a refusal goes to the caller', async () => {
+test('save: Radarr has its own entry; a refusal goes to the caller', async () => {
+  const sent: unknown[] = [];
+  await saveArrEntry(hass(undefined, [], sent), 'radarr', { url: NAS });
+  assert.deepEqual(sent[1], { type: 'input_text/create', name: 'Family dash Radarr address', icon: 'mdi:movie-open-outline', max: 255, unit_of_measurement: NAS });
   const h = hass();
   h.callWS = async () => { throw { code: 'unauthorized' }; };
-  await assert.rejects(saveArrAddress(h, 'sonarr', 'http://nas.example'));
+  await assert.rejects(saveArrEntry(h, 'sonarr', { url: NAS }));
 });
