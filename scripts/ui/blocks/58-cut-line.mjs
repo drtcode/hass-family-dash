@@ -1,7 +1,7 @@
 // test:ui block 58: while this screen is offline or Home Assistant is disconnected, a line at the top of every screen and open sheet says why
 // (I-105), the scene tiles are off and dimmed, and nothing that was under way goes out. Harness flags: window.dash.socket(false) and the
 // browser's `offline` event (as in block 55), ?cut= is what the shots use. Run alone: npm run test:ui -- --only 58
-import { check, open, settled, panel, advance, sheetLoaded, postersLoaded, until, ready } from '../helpers.mjs';
+import { check, open, settled, panel, advance, sheetLoaded, postersLoaded, until, ready, grownUp } from '../helpers.mjs';
 export const title = '58. A line says why controls are off while cut off, and the scenes dim (I-105)';
 export default async function () {
   const WORDS = {
@@ -155,6 +155,51 @@ export default async function () {
       const [shown, level] = [Number(await range.inputValue()), await real()];
       check(`Slide: ${how} in mid-slide, the sheet shows the light’s real level`, shown === level && shown !== 90, `${shown} vs ${level}`);
       await cut(page, how, false);
+    }
+    await page.close();
+  }
+
+  { // A stepper's unsent value at the cut (I-129): the card shows the thermostat's own target at once, and a short drop sends nothing late.
+    const { page, calls } = await open('?sun=up&view=climate', { width: 1097, height: 617 });
+    const stepper = panel(page).locator('.card.cc .stepper').first();
+    const face = () => stepper.locator('b').textContent().then((t) => t.replace(/\s+/g, ' ').trim());
+    const raise = async () => { await stepper.locator('button').last().click(); await settled(page); };
+    const sent = () => calls.filter((c) => c.includes('set_temperature')).length;
+    const real = await face();
+    for (const how of ['disconnected', 'offline']) {
+      await raise();
+      const up = await face();
+      await cut(page, how, true);
+      const shown = await face();
+      check(`Climate: ${how} right after a tap, the card shows the old target and not “Setting…”`, up.includes('Setting…') && shown === real, `${real} | ${up} | ${shown}`);
+      await cut(page, how, false);
+      await advance(page, 1500);
+      const n = sent();
+      await raise();
+      await cut(page, how, true);
+      await advance(page, 300);
+      await cut(page, how, false);
+      await advance(page, 1500);
+      check(`Climate: after a ${how} cut of 0.3 s, nothing is sent`, sent() === n && await face() === real, `${sent() - n} sent, ${await face()}`);
+      await advance(page, 5000); // a value that did go out has left the card before the next round
+    }
+    await page.close();
+  }
+
+  for (const height of [644, 740]) { // I-131: the same tiles as the first load, whatever came and went. The made-up house: these heights are its.
+    const { page } = await open('?sun=up&user=kiosk&pins=1', { width: 1097, height }, { fixtures: 'sample' });
+    const tiles = () => panel(page).locator('main.now .col.right button.tile').allTextContents().then((l) => l.map((t) => t.replace(/\s+/g, ' ').trim()).join(' | '));
+    await settled(page);
+    const first = await tiles();
+    const same = async (after) => check(`Now at ${height}: after ${after}, the same scenes and lights as the first load`, await until(async () => await tiles() === first), `${first} -> ${await tiles()}`);
+    await grownUp(page);
+    await panel(page).locator('.adultbar .abtn.lock').click();
+    await settled(page);
+    await same('adult mode and Lock');
+    for (const how of ['disconnected', 'offline']) {
+      await cut(page, how, true);
+      await cut(page, how, false);
+      await same(how);
     }
     await page.close();
   }

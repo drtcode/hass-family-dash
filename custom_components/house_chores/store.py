@@ -12,6 +12,7 @@ value is ever formatted into a statement. The caller passes today (the house dat
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -32,6 +33,9 @@ from .const import (
 )
 from .logic import next_due, parse_date, snooze_until
 from .report import streaks
+
+# The newest version this code writes. A file below it is copied before the first upgrade step: a later schema change only raises this.
+SCHEMA_VERSION = 2
 
 SCHEMA_V1 = """
 CREATE TABLE schema_version (version INTEGER NOT NULL);
@@ -170,12 +174,39 @@ class ChoreStore:
         """Create or migrate the file, one version at a time, and seed the first run."""
         with self._read() as conn:
             version = _version(conn)
+        if 1 <= version < SCHEMA_VERSION:  # a new file has nothing to keep, an up-to-date one nothing to upgrade
+            self._copy_before_upgrade()
         if version < 1:
             self._create_v1()
         if version < 2:
             self._migrate_v2()
         with self._tx() as conn:  # v0.35.0, after an install is taken back, archives without knowing the photos table
             conn.execute("DELETE FROM photos WHERE chore_id IN (SELECT id FROM chores WHERE active = 0)")
+
+    def _copy_before_upgrade(self) -> None:
+        """Keep the file as it is, in one file beside it (house_chores.before-upgrade.db). No copy, no upgrade: a failure raises.
+
+        There is one copy, which the next upgrade replaces. It is made beside its place and moved in whole, so a half-made one never
+        replaces a good one.
+        """
+        copy = os.path.splitext(self.path)[0] + ".before-upgrade.db"
+        part = copy + ".part"
+        try:
+            if os.path.exists(part):
+                os.remove(part)
+            src = self._connect()
+            try:
+                dst = sqlite3.connect(part, isolation_level=None)
+                try:
+                    src.backup(dst)  # through SQLite, so rows still in the WAL file are in it
+                    dst.execute("PRAGMA journal_mode=DELETE")  # one file, with no -wal beside it
+                finally:
+                    dst.close()
+            finally:
+                src.close()
+            os.replace(part, copy)
+        except (OSError, sqlite3.Error) as err:
+            raise StoreError(ERR_STORAGE, "Chores could not be copied before the upgrade.") from err
 
     def _create_v1(self) -> None:
         with self._tx() as conn:

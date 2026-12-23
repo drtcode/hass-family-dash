@@ -1,6 +1,6 @@
 // test:ui block 22: Adult PINs on the kid-safe tablet (the harness's test PIN; never logged)
 // Run alone: npm run test:ui -- --only 22
-import { check, blockLogs, settled, ready, advance, grownUp, padKeys, PIN, NEW_PIN, pinPage, p0, openPad, type } from '../helpers.mjs';
+import { check, blockLogs, settled, ready, advance, until, grownUp, padKeys, PIN, NEW_PIN, pinPage, p0, openPad, type } from '../helpers.mjs';
 export const title = '22. Adult PINs on the kid-safe tablet (the harness\'s test PIN; never logged)';
 export default async function () {
   {
@@ -152,6 +152,43 @@ export default async function () {
   {
     const { page } = await pinPage('?sun=up&view=climate');
     check('PIN: an adult user sees no pad', !(await p0(page).locator('.grown').count()) && await p0(page).getByRole('button', { name: /^Raise / }).first().isEnabled());
+    await page.close();
+  }
+  { // I-128: wrong tries made while disconnected are kept and stored, and nothing kept outlives a "Reset tries" made elsewhere.
+    const { page } = await pinPage('?sun=up&view=climate&user=kiosk&pins=1', { width: 1097, height: 617 });
+    const p = p0(page);
+    const stored = () => page.evaluate(async () => (await window.dash.el.hass.callWS({ type: 'frontend/get_user_data', key: 'family-dash-pins' })).value);
+    const socket = async (up) => { await page.evaluate((u) => window.dash.socket(u), up); await settled(page); };
+    const drop = async () => { // the harness's socket(false) alone doesn't refuse a write; socket(true) replaces el.hass, which ends this
+      await socket(false);
+      await page.evaluate(() => { window.dash.el.hass.callWS = () => Promise.reject(new Error('Connection lost')); });
+    };
+    const lock = async () => { await p.locator('.adultbar .abtn.lock').click(); await settled(page); };
+
+    await drop();
+    await openPad(page);
+    for (let i = 0; i < 5; i++) await type(page, '1111');
+    await page.keyboard.press('Escape'); await settled(page);
+    await socket(true);
+    check('PIN: 5 wrong tries while disconnected are stored once the connection is back', await until(async () => (await stored())?.lock.fails === 5) && (await stored()).lock.until > 0, JSON.stringify((await stored())?.lock));
+    await openPad(page);
+    check('PIN: and the pad is paused', /Too many tries/.test(await p.locator('dash-modal .msg').textContent()));
+    await page.keyboard.press('Escape'); await settled(page);
+
+    // A count of 2 stored, then the right PIN while writes are refused: the count is 0 here and the save fails.
+    await page.evaluate(async () => { const el = window.dash.el; await el.savePins({ ...el.pins, lock: { fails: 2, until: 0 } }); });
+    await drop();
+    await openPad(page); await type(page, PIN);
+    await lock();
+    await socket(true);
+    check('PIN: once the stored tries cover this screen’s, nothing is left to keep', await until(() => page.evaluate(() => window.dash.el.pinsUnsaved === false)), await page.evaluate(() => String(window.dash.el.pinsUnsaved)));
+    await page.evaluate(async () => { // "Reset tries" on another screen: written past this one's panel
+      const h = window.dash.el.hass;
+      const { value } = await h.callWS({ type: 'frontend/get_user_data', key: 'family-dash-pins' });
+      await h.callWS({ type: 'frontend/set_user_data', key: 'family-dash-pins', value: { ...value, lock: { fails: 0, until: 0 } } });
+    });
+    await openPad(page);
+    check('PIN: a reset made elsewhere stands, here and stored', await until(() => page.evaluate(() => window.dash.el.pins.lock.fails === 0)) && (await stored()).lock.fails === 0, JSON.stringify([await page.evaluate(() => window.dash.el.pins.lock), (await stored()).lock]));
     await page.close();
   }
   check('PIN: never in the console', !blockLogs().some((l) => l.includes(PIN) || l.includes(NEW_PIN)));

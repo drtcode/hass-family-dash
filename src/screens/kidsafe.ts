@@ -4,7 +4,7 @@ import { html, nothing, type TemplateResult } from 'lit';
 import { mdiLockOpenVariant, mdiBackspaceOutline, mdiDialpad, mdiLockOutline } from '@mdi/js';
 import { config } from '../config';
 import {
-  applyReset, changeKidPin, clearKidPin, clearPin, clearTries, emptyRecord, failed, hashPin, lockedFor, lockOf, movePins, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY,
+  applyReset, changeKidPin, clearKidPin, clearPin, clearTries, emptyRecord, failed, hashPin, keepTries, lockedFor, lockOf, movePins, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY,
   parseWindow, PIN_KEY, PIN_LEN, setKidPin, setPin, setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord, type SetupWindow,
 } from '../pin';
 import { adults, people, type AdultVM } from '../model';
@@ -23,9 +23,12 @@ export async function loadPins(host: FamilyDashPanel): Promise<boolean> {
     const r = await host.hass!.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: PIN_KEY });
     if (seq === host.pinSeq) { // a save since then wins: a stale read moves nothing and saves nothing
       const read = parseRecord(r?.value), moved = movePins(read, host.houseLayer.links);
-      host.pins = moved;
-      // In the same step, with no wait: a save that fails is harmless, the next read moves it again.
-      if (moved !== read) void savePins(host, moved);
+      const kept = host.pinsUnsaved && host.pins ? keepTries(moved, host.pins) : moved;
+      // The stored tries cover this screen's: nothing is left to keep, so a later "Reset tries" on another screen stands.
+      if (kept === moved) host.pinsUnsaved = false;
+      host.pins = kept;
+      // In the same step, with no wait: a save that fails is harmless, the next read moves and keeps it again.
+      if (kept !== read) void savePins(host, kept);
     }
     host.pinsErr = false;
     return true;
@@ -33,9 +36,12 @@ export async function loadPins(host: FamilyDashPanel): Promise<boolean> {
 }
 
 export async function savePins(host: FamilyDashPanel, r: PinRecord): Promise<boolean> {
-  host.pinSeq++;
+  const seq = ++host.pinSeq;
   host.pins = r;
-  try { await host.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); return true; } catch { return false; }
+  let ok = true;
+  try { await host.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); } catch { ok = false; /* the caller says so; its tries are kept (I-128) */ }
+  if (seq === host.pinSeq) host.pinsUnsaved = !ok; // an older save that ends later says nothing about the newest
+  return ok;
 }
 
 /**

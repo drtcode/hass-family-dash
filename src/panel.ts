@@ -91,6 +91,8 @@ export class FamilyDashPanel extends LitElement {
   @state() pinsErr = false;
   @state() pad: Pad | null = null;
   pinSeq = 0;
+  /** The newest PIN save failed: the next read keeps this screen's wrong tries (I-128). */
+  pinsUnsaved = false;
   @state() pending: Record<string, string> = {};
   @state() targets: Record<string, number> = {};
   @state() error = '';
@@ -367,7 +369,12 @@ export class FamilyDashPanel extends LitElement {
     // The column may grow with its content (tall screens): the screen's bottom is the limit too.
     const main = col.closest('main') as HTMLElement;
     const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
-    const room = Math.min(col.clientHeight, window.innerHeight - pad - col.getBoundingClientRect().top);
+    // The column's top from main's, not from the screen's: the entrance animation moves both, so it can't make the room 8 px short.
+    const limit = Math.round(window.innerHeight - pad - main.offsetTop - (col.getBoundingClientRect().top - main.getBoundingClientRect().top));
+    const room = Math.min(col.clientHeight, limit);
+    // The forecast and appliances load after the first draw: the column starts again when their height changes (fit.ts).
+    const others = Array.from(col.children as HTMLCollectionOf<HTMLElement>)
+      .filter((el) => !el.matches('.scenes, .lights')).reduce((n, el) => n + el.offsetHeight, 0);
     // The titles' height is measured while they show; once they are gone (they take 1 px) the last measure stands.
     if (!this.nowTight) {
       const hds = Array.from(col.querySelectorAll<HTMLElement>('.card.scenes > .hd, .card.lights > .hd'));
@@ -376,7 +383,7 @@ export class FamilyDashPanel extends LitElement {
     const rowsOf = (sel: string) => Math.ceil((col.querySelectorAll(`${sel} .tile`).length || 0) / 3);
     const r = this.fitter.step(
       { sceneRows: this.sceneRows, lightRows: this.lightRows, tight: this.nowTight },
-      { room, free: room - used, sceneRowH, lightRowH, titlesH: this.titlesH, sceneRows: rowsOf('.scenes'), lightRows: rowsOf('.lights'),
+      { room, limit, others, free: room - used, sceneRowH, lightRowH, titlesH: this.titlesH, sceneRows: rowsOf('.scenes'), lightRows: rowsOf('.lights'),
         allSceneRows: Math.ceil(this.sceneCount / 3), allLightRows: Math.ceil(this.lightCount / 3) });
     if (r.stopped) console.warn('Now: fitting stopped after too many changes'); // once per stop: the fitter halts until an input changes
     if (r.state.sceneRows !== this.sceneRows) this.sceneRows = r.state.sceneRows;
@@ -430,10 +437,13 @@ export class FamilyDashPanel extends LitElement {
     if (changed.has('adultBy') || changed.has('kidBy')) this.choresUi = { ...this.choresUi, who: null };
     if (!this.hass) return;
     // A slide the cut catches in mid-air gets no `change` from a range input that just went off: drop it, so the real level shows (I-105).
+    // A stepper's unsent value too (I-129): the card shows the thermostat's real target at once, and a short drop sends nothing late.
     const cut = cutOff(this);
-    if (cut && !this.wasCut) { this.sliding = {}; this.slideFrom = {}; }
-    // The line takes or gives back room on Now. Fit scenes and lights again from all of them: a column only grown back can settle on other tiles
-    if (cut !== this.wasCut) { this.sceneRows = this.lightRows = null; this.nowTight = false; }
+    if (cut && !this.wasCut) {
+      this.sliding = {}; this.slideFrom = {}; this.targets = {};
+      Object.values(this.sendTimers).forEach((t) => clearTimeout(t));
+      this.sendTimers = {};
+    }
     this.wasCut = cut;
     if (changed.has('hass')) {
       if (!this.started) { this.started = true; this.watchConnection(); this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }
@@ -461,7 +471,10 @@ export class FamilyDashPanel extends LitElement {
   /** A socket that comes back means Home Assistant may have restarted: ask the updater again, also for an open Settings (I-078). */
   private watchConnection() {
     const c = this.hass!.connection;
-    const ready = () => { this.filesAsked = ''; if (this.sheet?.kind === 'settings') this.partsUi = { ...this.partsUi, again: true }; this.requestUpdate(); };
+    const ready = () => {
+      this.filesAsked = ''; if (this.sheet?.kind === 'settings') this.partsUi = { ...this.partsUi, again: true }; this.requestUpdate();
+      if (this.pinsUnsaved) void loadPins(this); // wrong tries made while disconnected are stored now, without opening the pad
+    };
     c.addEventListener?.('ready', ready);
     this.unsubs.push(async () => { c.removeEventListener?.('ready', ready); });
   }
@@ -752,7 +765,8 @@ export class FamilyDashPanel extends LitElement {
   private get signedOut(): boolean { return (this.adultBy !== null || this.kidBy !== null) && !this.adultActive && !this.kidActive; }
 
   async call(domain: string, service: string, entity: string, data: Record<string, unknown> = {}) {
-    // Nothing goes out while cut (I-105): this catches what waited, such as a stepper's send or a slide that ends now. The line already says why.
+    // Nothing goes out while cut (I-105): this catches what waited, such as a slide that ends now. The line already says why.
+    // (A stepper's send doesn't wait here: the cut drops it, in willUpdate.)
     if (cutOff(this)) { const p = { ...this.pending }; delete p[entity]; this.pending = p; return; }
     try {
       this.error = '';

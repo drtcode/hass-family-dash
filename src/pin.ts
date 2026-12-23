@@ -163,6 +163,23 @@ export function movePins(r: PinRecord, links: Link[] | undefined): PinRecord {
   return { ...out, linksSeen: [...(r.linksSeen ?? []), ...todo.map((l) => l.id)].slice(-LINKS_MAX) };
 }
 
+/**
+ * The record just read, with the wrong tries of `mine` (this screen's) that may never have reached it, because a save failed while
+ * disconnected (I-128): for each pad the higher count and the later lock end. A kid's only while `read` still has a PIN for them. With
+ * another `resetSeen`, `read` as it is: an admin's reset clears the tries. The same object when nothing changes.
+ */
+export function keepTries(read: PinRecord, mine: PinRecord): PinRecord {
+  if (read.resetSeen !== mine.resetSeen) return read;
+  let out = read;
+  const keep = (l: PinLock, kid?: string) => {
+    const cur = lockOf(out, kid);
+    if (l.fails > cur.fails || l.until > cur.until) out = withLock(out, { fails: Math.max(l.fails, cur.fails), until: Math.max(l.until, cur.until) }, kid);
+  };
+  keep(mine.lock);
+  for (const [kid, l] of Object.entries(mine.kidLocks ?? {})) if (read.kidPins?.[kid]) keep(l, kid);
+  return out;
+}
+
 // ---------- Admin control from a phone (system data: admins write, the tablet only reacts) ----------
 // Nonces, not clock comparisons: the tablet starts its own timer when it first sees a new setup nonce,
 // so a tablet clock that's a few minutes off doesn't matter. Only a record more than STALE_MS old is ignored.
