@@ -4,17 +4,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ARGS, CHORES, CY, exec, fakeRepo, house, install, publish, put, release, server, snapshot } from './ha-helpers.ts';
+import { ARGS, CHORES, CY, exec, fakeRepo, house, install, publish, put, release, server, snapshot, type Release } from './ha-helpers.ts';
 
 const DASH = { 'www/family-dash/dash.js': 'dash\n' };
 /** The house's /config without the stand-ins' own file. */
 const files = (cfg: string) => { const s = snapshot(cfg); delete s.loaded; return s; };
-const signed = { tag: 'v1.0.0' };
+const signed = [{ tag: 'v1.0.0' }];
 
 test('one run installs every part with one check and one restart; a later run updates only what is installed', async () => {
   const repo = fakeRepo('v1.0.0');
   const cfg = house();
-  const r = await install(repo.dir, ['--chores', '--arr', ...ARGS], { cfg, latest: signed });
+  const r = await install(repo.dir, ['--chores', '--arr', ...ARGS], { cfg, releases: signed });
   assert.equal(r.code, 0, r.out);
   assert.equal(r.checks, 1);
   assert.equal(r.restarts, 1);
@@ -29,7 +29,7 @@ test('one run installs every part with one check and one restart; a later run up
   });
   put(join(cfg, CHORES, 'gone.py'), 'old\n');
   put(join(cfg, 'family_dash/previous/set.json'), '{}');
-  const again = await install(next.dir, ARGS, { cfg, latest: signed });
+  const again = await install(next.dir, ARGS, { cfg, releases: signed });
   assert.equal(again.code, 0, again.out);
   assert.equal(again.checks, 1);
   assert.equal(again.restarts, 1);
@@ -41,7 +41,7 @@ test('one run installs every part with one check and one restart; a later run up
 
   // A house with neither gets neither.
   const bare = house();
-  const b = await install(repo.dir, ARGS, { cfg: bare, latest: signed });
+  const b = await install(repo.dir, ARGS, { cfg: bare, releases: signed });
   assert.equal(b.code, 0, b.out);
   assert.equal(b.read('packages/family_dash_arr.yaml'), null);
   assert.equal(b.read(`${CHORES}/manifest.json`), null);
@@ -50,13 +50,13 @@ test('one run installs every part with one check and one restart; a later run up
 
 test('a failed check puts every file back: updater, loader, TV & Movies and House chores', async () => {
   const cfg = house(CY, DASH);
-  assert.equal((await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg, latest: signed })).code, 0);
+  assert.equal((await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg, releases: signed })).code, 0);
   const before = files(cfg);
   const next = fakeRepo('v1.1.0', {
     'deploy/update.py': (t) => `${t}# next\n`, 'deploy/loader.js': (t) => `${t}// next\n`,
     'deploy/family_dash_arr.yaml': (t) => `${t}# next\n`, [`${CHORES}/const.py`]: (t) => `${t}# next\n`,
   });
-  const r = await install(next.dir, ARGS, { cfg, latest: signed, checks: [1] });
+  const r = await install(next.dir, ARGS, { cfg, releases: signed, checks: [1] });
   assert.equal(r.code, 6, r.out);
   assert.equal(r.restarts, 0);
   assert.deepEqual(files(cfg), before);
@@ -64,7 +64,7 @@ test('a failed check puts every file back: updater, loader, TV & Movies and Hous
   // A first install with flags leaves no trace either.
   const fresh = house();
   const start = files(fresh);
-  const f = await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg: fresh, latest: signed, checks: [1] });
+  const f = await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg: fresh, releases: signed, checks: [1] });
   assert.equal(f.code, 6, f.out);
   assert.deepEqual(files(fresh), start);
 });
@@ -73,42 +73,42 @@ test('the newest release isn\'t signed: with dash.js there only the release step
   const repo = fakeRepo('v1.0.0');
   for (const assets of [['dash.js'], ['dash.js', 'dash.js.sig']]) {
     const cfg = house(CY, DASH);
-    const r = await install(repo.dir, ARGS, { cfg, latest: { tag: 'v1.0.0', assets } });
+    const r = await install(repo.dir, ARGS, { cfg, releases: [{ tag: 'v1.0.0', assets }] });
     assert.equal(r.code, 0, r.out);
     assert.equal(r.restarts, 1);
     assert.match(r.out, /release step was skipped: v1\.0\.0 isn't signed yet/);
     const fresh = house();
-    const n = await install(repo.dir, ARGS, { cfg: fresh, latest: { tag: 'v1.0.0', assets } });
+    const n = await install(repo.dir, ARGS, { cfg: fresh, releases: [{ tag: 'v1.0.0', assets }] });
     assert.equal(n.code, 3, n.out);
     assert.match(n.out, /isn't signed yet/);
     assert.equal(n.log, '');
     assert.equal(n.read('family_dash/update.py'), null);
   }
-  const none = await install(repo.dir, ARGS, { cfg: house(), latest: null });
+  const none = await install(repo.dir, ARGS, { cfg: house(), releases: null });
   assert.equal(none.code, 3);
   assert.match(none.out, /No release found/);
 });
 
 test('never backwards: a line from an older release changes nothing, with or without flags', async () => {
   const cfg = house(CY, DASH);
-  assert.equal((await install(fakeRepo('v1.2.0').dir, ['--arr', ...ARGS], { cfg, latest: signed })).code, 0);
+  assert.equal((await install(fakeRepo('v1.2.0').dir, ['--arr', ...ARGS], { cfg, releases: signed })).code, 0);
   put(join(cfg, 'family_dash/installed.txt'), 'v1.2.0\n');
   const before = files(cfg);
   for (const flags of [[], ['--arr'], ['--chores']]) {
-    const r = await install(fakeRepo('v1.1.0', { 'deploy/family_dash_arr.yaml': (t) => `${t}# old\n` }).dir, [...flags, ...ARGS], { cfg, latest: signed });
+    const r = await install(fakeRepo('v1.1.0', { 'deploy/family_dash_arr.yaml': (t) => `${t}# old\n` }).dir, [...flags, ...ARGS], { cfg, releases: signed });
     assert.equal(r.code, 3, r.out);
     assert.match(r.out, /This line is from v1\.1\.0 and you have v1\.2\.0\. Copy the line again from Settings → Updates\./);
     assert.equal(r.log, '');
     assert.deepEqual(files(cfg), before);
   }
   // The same version goes on, so a run can repair.
-  assert.equal((await install(fakeRepo('v1.2.0').dir, ARGS, { cfg, latest: signed })).code, 0);
+  assert.equal((await install(fakeRepo('v1.2.0').dir, ARGS, { cfg, releases: signed })).code, 0);
 });
 
 test('arguments: flags in any order; an unknown flag or anything after COMMIT is refused', async () => {
   const repo = fakeRepo('v1.0.0');
   for (const args of [['--updates', ...ARGS], [...ARGS, '--arr'], [...ARGS, 'more']]) {
-    const r = await install(repo.dir, args, { cfg: house(), latest: signed });
+    const r = await install(repo.dir, args, { cfg: house(), releases: signed });
     assert.equal(r.code, 2, JSON.stringify(args));
     assert.equal(r.log, '');
   }
@@ -146,7 +146,10 @@ async function supervisor(cfg: string, early: Array<string | null> = []) {
   return { gh, calls };
 }
 
-const newer = () => fakeRepo('v1.1.0', { 'deploy/family_dash_arr.yaml': (t) => `${t}# v1.1.0\n`, [`${CHORES}/const.py`]: (t) => `${t}# v1.1.0\n` });
+/** A repo at a version whose TV & Movies package and House chores say so. */
+const marked = (version: string) => fakeRepo(version, { 'deploy/family_dash_arr.yaml': (t) => `${t}# ${version}\n`, [`${CHORES}/const.py`]: (t) => `${t}# ${version}\n` });
+const newer = () => marked('v1.1.0');
+const line = () => marked('v1.2.0');
 
 test('the release step installs the newest signed release, and a release as old as the line restarts once', async () => {
   const repo = fakeRepo('v1.1.0');
@@ -154,13 +157,13 @@ test('the release step installs the newest signed release, and a release as old 
   const { gh, calls } = await supervisor(cfg);
   try {
     publish(gh.files, 'v1.1.0', release(repo));
-    const r = await install(repo.dir, ARGS, { cfg, latest: { tag: 'v1.1.0' }, supervisor: gh.url });
+    const r = await install(repo.dir, ARGS, { cfg, releases: [{ tag: 'v1.1.0' }], supervisor: gh.url });
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(calls, ['v1.1.0']);
     assert.equal(r.restarts, 1);
     assert.equal(r.read('www/family-dash/dash.js'), 'dash v1.1.0\n');
     assert.match(r.out, /Installed v1\.1\.0 \(sha256 [0-9a-f]{12}\.\.\.\)\.\n\n==> Done/);
-    const again = await install(repo.dir, ARGS, { cfg, latest: { tag: 'v1.1.0' }, supervisor: gh.url });
+    const again = await install(repo.dir, ARGS, { cfg, releases: [{ tag: 'v1.1.0' }], supervisor: gh.url });
     assert.match(again.out, /v1\.1\.0 was already installed/);
   } finally { await gh.close(); }
 });
@@ -170,7 +173,7 @@ test('a line older than the newest signed release: a second check and restart', 
   const { gh, calls } = await supervisor(cfg);
   try {
     publish(gh.files, 'v1.1.0', release(newer()));
-    const r = await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg, latest: { tag: 'v1.1.0' }, supervisor: gh.url });
+    const r = await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg, releases: [{ tag: 'v1.1.0' }], supervisor: gh.url });
     assert.equal(r.code, 0, r.out);
     assert.equal(r.checks, 2);
     assert.equal(r.restarts, 2);
@@ -187,14 +190,90 @@ test('a line older than the newest release whose files fail the second check: th
   const { gh, calls } = await supervisor(cfg, [null, 'unknown', '0000000000aa']);
   try {
     publish(gh.files, 'v1.1.0', release(newer()));
-    const r = await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg, latest: { tag: 'v1.1.0' }, supervisor: gh.url, checks: [0, 1] });
+    const r = await install(fakeRepo('v1.0.0').dir, ['--arr', '--chores', ...ARGS], { cfg, releases: [{ tag: 'v1.1.0' }], supervisor: gh.url, checks: [0, 1] });
     assert.equal(r.code, 6, r.out);
     assert.equal(r.restarts, 1);
     assert.deepEqual(calls, ['v1.1.0', 'undo']);
-    assert.match(r.out, /The newest release was taken back/);
+    assert.match(r.out, /v1\.1\.0 was taken back/);
     assert.doesNotMatch(r.out, /Done/);
     assert.doesNotMatch(r.read(`${CHORES}/const.py`)!, /# v1\.1\.0/);
     assert.doesNotMatch(r.read('packages/family_dash_arr.yaml')!, /# v1\.1\.0/);
     assert.equal(r.read('www/family-dash/dash.js'), 'dash\n');
   } finally { await gh.close(); }
+});
+
+/** The line's files are newer than the release that is signed: v1.2.0 on the line and unsigned, v1.1.0 signed. */
+const unsigned = [{ tag: 'v1.2.0', assets: ['dash.js', 'ha-files.json'] }, { tag: 'v1.1.0' }];
+
+test('the newest release isn\'t signed: a new house gets the latest signed one, its files included', async () => {
+  const cfg = house();
+  const { gh, calls } = await supervisor(cfg);
+  try {
+    publish(gh.files, 'v1.1.0', release(newer()));
+    const r = await install(line().dir, ['--arr', '--chores', ...ARGS], { cfg, releases: unsigned, supervisor: gh.url });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^v1\.2\.0 isn't signed yet: using v1\.1\.0, the latest signed release\.$/m);
+    assert.deepEqual(calls, ['v1.1.0']);
+    assert.equal(r.checks, 2);
+    assert.equal(r.restarts, 2);
+    assert.match(r.read(`${CHORES}/const.py`)!, /# v1\.1\.0\n$/);
+    assert.match(r.read('packages/family_dash_arr.yaml')!, /# v1\.1\.0\n$/);
+    assert.equal(r.read('www/family-dash/dash.js'), 'dash v1.1.0\n');
+    assert.equal(r.read('family_dash/installed.txt'), 'v1.1.0\n');
+  } finally { await gh.close(); }
+});
+
+test('an existing house keeps the line\'s files when the latest signed release is older than the line', async () => {
+  const cfg = house(CY, { ...DASH, 'family_dash/installed.txt': 'v1.0.0\n' });
+  const { gh, calls } = await supervisor(cfg);
+  try {
+    publish(gh.files, 'v1.1.0', release(newer()));
+    const r = await install(line().dir, ['--arr', '--chores', ...ARGS], { cfg, releases: unsigned, supervisor: gh.url });
+    assert.equal(r.code, 0, r.out);
+    assert.deepEqual(calls, []);
+    assert.equal(r.restarts, 1);
+    assert.match(r.read(`${CHORES}/const.py`)!, /# v1\.2\.0\n$/);
+    assert.match(r.read('packages/family_dash_arr.yaml')!, /# v1\.2\.0\n$/);
+    assert.match(r.out, /The release step was skipped: v1\.1\.0 is the latest signed release, and this line is from v1\.2\.0\./);
+    assert.doesNotMatch(r.out, /using v1\.1\.0/);
+
+    // The same house once v1.2.0 is signed: it gets it.
+    publish(gh.files, 'v1.2.0', release(line()));
+    const signedNow = await install(line().dir, ARGS, { cfg, releases: [{ tag: 'v1.2.0' }, { tag: 'v1.1.0' }], supervisor: gh.url });
+    assert.equal(signedNow.code, 0, signedNow.out);
+    assert.deepEqual(calls, ['v1.2.0']);
+    assert.equal(signedNow.read('family_dash/installed.txt'), 'v1.2.0\n');
+  } finally { await gh.close(); }
+});
+
+/** Which release a run picks: without a Supervisor the run ends by naming it. An old line, so no house is behind it. */
+async function picked(releases: Release[], compact = false) {
+  const r = await install(fakeRepo('v0.1.0').dir, ARGS, { cfg: house(CY, DASH), releases, compact });
+  assert.equal(r.code, 0, r.out);
+  return /^  version: (v[\d.]+)$/m.exec(r.out)?.[1] ?? null;
+}
+
+test('the picked release is the highest version with both signatures, never a draft or a pre-release', async () => {
+  const one = (sig: string) => ['dash.js', 'ha-files.json', sig];
+  assert.equal(await picked([{ tag: 'v1.3.0', assets: one('dash.js.sig') }, { tag: 'v1.2.0', assets: one('ha-files.json.sig') }, { tag: 'v1.1.0' }]), 'v1.1.0');
+  assert.equal(await picked([{ tag: 'v1.3.0', draft: true }, { tag: 'v1.2.0', prerelease: true }, { tag: 'v1.1.0' }]), 'v1.1.0');
+  assert.equal(await picked([{ tag: 'v1.1.0' }, { tag: 'v1.2.0', draft: true }]), 'v1.1.0', 'the last one in the list too');
+  // By number, not by place in the list or by letter.
+  assert.equal(await picked([{ tag: 'v0.9.0' }, { tag: 'v0.10.0' }, { tag: 'v0.8.0' }]), 'v0.10.0');
+  // Release notes that quote the fields count for nothing.
+  const body = 'Look for "tag_name": "v9.9.9" with "dash.js.sig" and "ha-files.json.sig", "name": "dash.js.sig", "draft": true';
+  for (const compact of [false, true]) {
+    assert.equal(await picked([{ tag: 'v1.2.0', assets: ['dash.js'], body }, { tag: 'v1.1.0', body }], compact), 'v1.1.0', `compact ${compact}`);
+  }
+});
+
+test('none signed: the newest is named; a list with only drafts is no release', async () => {
+  const repo = fakeRepo('v1.0.0');
+  const list = [{ tag: 'v1.1.0', assets: ['dash.js'] }, { tag: 'v1.2.0', assets: ['dash.js'] }, { tag: 'v1.3.0', draft: true }];
+  const n = await install(repo.dir, ARGS, { cfg: house(), releases: list });
+  assert.equal(n.code, 3, n.out);
+  assert.match(n.out, /v1\.2\.0 isn't signed yet: run  npm run sign -- v1\.2\.0  on your computer/);
+  const d = await install(repo.dir, ARGS, { cfg: house(), releases: [{ tag: 'v1.3.0', draft: true }] });
+  assert.equal(d.code, 3, d.out);
+  assert.match(d.out, /No release found/);
 });
