@@ -93,6 +93,12 @@ const version = css`
   /* Version, quietly, bottom right */
   .ver { position: fixed; right: 10px; bottom: 6px; z-index: 4; font-size: 11px; color: var(--muted); opacity: .4; background: none; border: 0; padding: 6px; margin: -6px; font-family: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
 
+  /* Cut off from the screen's network or from Home Assistant (I-105): the line says why, and what is off dims. Colours stay, so an "on" light stays amber.
+     The select over a room or person in Manage chores is invisible on purpose, so it stays that way. */
+  .cutline { padding: 8px 14px; border-radius: var(--r-sm); background: var(--well); color: var(--ink); font-size: 16px; font-weight: 600; }
+  .shell.cut :is(button, select, input, textarea):disabled:not(.ch-face > select) { opacity: .6; cursor: default; transform: none; }
+  .shell.cut .ch-file:has(input:disabled) { opacity: .6; }
+
 `;
 
 const detail = css`
@@ -224,6 +230,7 @@ const responsive = css`
     .chip { flex: 0 0 auto; height: auto; } /* a column strip: basis 0 pinned chips at min-height */
     .chip .d { white-space: normal; flex-basis: 100%; padding-left: 34px; font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
     .chip hold-button { margin-left: auto; }
+    .chip b { display: block; max-width: calc(100% - 34px); white-space: normal; overflow: visible; } /* a long title wraps beside its icon (I-107) */
     .warm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ev .what b { white-space: normal; }
     .lights-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -254,6 +261,13 @@ const responsive = css`
     .rtog.full { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .modes button { padding: 0 6px; font-size: 13px; }
+    /* Climate (I-110): the words wrap as text, a long mode takes two lines, and the value gets its own row above − and + */
+    .cc .st { display: block; }
+    .cc .st svg.i { display: inline-block; vertical-align: -3px; margin-right: 6px; }
+    .cgrid .modes button { white-space: normal; line-height: 1.2; }
+    .cgrid .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: center; }
+    .cgrid .stepper b { grid-column: 1 / -1; grid-row: 1; }
+    .cgrid .stepper button { width: var(--tap); }
     .hours24 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .drow { grid-template-columns: 86px 24px 1fr auto; }
     .drow .pp { display: none; }

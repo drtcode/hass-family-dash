@@ -7,13 +7,20 @@ import type { ArrTab } from '../arr';
 import { clock } from '../time';
 import type { CalEvent, Hass } from '../types';
 import { socketUp } from '../chores-api';
+import { cutLine } from '../cut-line';
 import {
   FILES_SENSOR, LOST, NOT_BACK, RESTARTING, RESTART_WAIT_MS, filesState, lost, needsStatus, nextStep, parseStatus, restartKey, restartTaken, wantsRestart,
   type Call, type FilesFacts, type Flow, type Next,
 } from '../updater';
 
-/** This screen is offline or Home Assistant is disconnected: every hold but Exit, and every PIN change, is off (HA4). */
+/** This screen is offline or Home Assistant is disconnected: every control that changes something is off, and every hold but Exit (HA4). */
 export const cutOff = (host: FamilyDashPanel) => !host.online || !socketUp(host.hass!);
+
+/** The line that says why, at the top of a screen or sheet (I-105). `slot` puts it in a sheet's fixed place under the header. */
+export const renderCutLine = (host: FamilyDashPanel, slot?: string): TemplateResult | typeof nothing => {
+  const words = cutLine(host.online, socketUp(host.hass!));
+  return words ? html`<p class="cutline" role="status" slot=${slot ?? nothing}>${words}</p>` : nothing;
+};
 
 export type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
 

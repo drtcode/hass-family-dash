@@ -109,3 +109,27 @@ export class Fitter {
     return { state: r.state, stopped: false };
   }
 }
+
+/**
+ * Today on Now's left column, where the column scrolls by itself (I-108): the most events Today may show; null is all of them.
+ * It only goes down for one `key`, so it ends after three steps at most: growing back happens only through a new key.
+ */
+export class TodayFitter {
+  private key: string | null = null;
+
+  /**
+   * `rows` is the last answer, `shown` the event rows drawn now (today's and the later days'), `free` the column's room (below -1: it overflows),
+   * and `key` what changes the column's height but not the events shown. A new key starts again from all: with `rows` already null the column was
+   * measured with all of them, so it steps at once (answering null would draw nothing new, and nothing would call again until the clock ticked).
+   */
+  step(rows: number | null, shown: number, key: string, free: number): number | null {
+    if (key !== this.key) {
+      this.key = key;
+      if (rows !== null) return null;
+    }
+    return free < -1 && shown > 1 ? shown - 1 : rows;
+  }
+
+  /** The column no longer scrolls by itself, or is gone: the next one starts from all. */
+  reset() { this.key = null; }
+}

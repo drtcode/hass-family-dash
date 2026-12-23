@@ -40,6 +40,13 @@ export const stripStyles = css`
   .chip.alert hold-button { --hold-bg: var(--card); } /* a red chip is not --card, so its hold stays card */
   .chip svg.i { color: var(--muted); width: 22px; height: 22px; }
   .chip b { font-weight: 600; white-space: nowrap; }
+  /* A long title takes two lines at most, then "…", and stays in its chip (I-107); a red chip still says for how long (D16).
+     The Notices sheet shows the whole title, and a .wide chip wraps as before. */
+  @container (min-width: 761px) {
+    .strip:not(.col) .chip:not(.wide) b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.25; white-space: normal; overflow: hidden; }
+    .strip:not(.col) .chip.alert:not(.wide) .d:not(:empty) { min-width: 88px; }
+    .strip.col .chip b { white-space: normal; }
+  }
   button.chip { text-align: left; transition: transform .15s ease; }
   /* 52 px on the short tablet: the tap area makes it 56. Not on a phone, where the chip wraps and clips its detail. */
   @container (min-width: 761px) { button.chip { position: relative; } button.chip::after { content: ''; position: absolute; inset: -2px 0; } }

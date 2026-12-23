@@ -74,6 +74,9 @@
 //   ?ownlists=1        the kid-safe tablet's login has its own People list (the first person only) and hide list (one light), once per tab
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
 //   ?appliances=1      synthetic appliances: dishwasher running, washer done, dryer idle, fridge door open, oven on
+//   ?climates=N        N made-up thermostats beside the house's own (up to 12), heating and idle in turn
+//   ?cut=disconnected|offline   half a second after the page opens, Home Assistant drops or the browser says it is offline (it has data to show by then);
+//                      window.dash.socket(false|true) does the first later
 import '../panel';
 import type { Hass, HassEntity } from '../types';
 import { dayKey, zonedMidnight } from '../time';
@@ -423,6 +426,10 @@ async function boot() {
       states[id] = { entity_id: id, state: i % 2 ? 'on' : 'off', attributes: { friendly_name: `Sample light ${i}`, supported_color_modes: ['brightness'], brightness: 128 }, last_changed: '', last_updated: '' };
       reg.entities[id] = { entity_id: id, area_id: lightArea };
     }
+  }
+  for (let i = 1; i <= Math.min(12, Number(q.get('climates')) || 0); i++) {
+    const id = `climate.made_up_${i}_example`;
+    states[id] = { entity_id: id, state: 'heat', attributes: { friendly_name: `Sample thermostat ${i}`, hvac_modes: ['off', 'heat', 'auto'], current_temperature: 19 + (i % 3), temperature: 20, hvac_action: i % 2 ? 'heating' : 'idle', min_temp: 5, max_temp: 30, target_temp_step: 0.5 }, last_changed: '', last_updated: '' };
   }
   if (q.get('hidelist') === '1') { // made-up scenes, lights, a fan and two rooms for the hide list (see HIDELIST)
     const mk = (id: string, name: string, state: string, area?: string) => {
@@ -814,6 +821,9 @@ async function boot() {
   /** System data as if an admin wrote it from their phone (tests). */
   const sysSet = (key: string, value: unknown) => { localStorage.setItem(SYS_DATA, JSON.stringify({ ...sysData(), [key]: value })); sysSubs.forEach((f) => f()); };
   (window as any).dash = { el, set, states, adult, kid, sysSet, socket, haRestart, partsYaml, partsStatus };
+  const cut = q.get('cut');
+  if (cut === 'disconnected') window.setTimeout(() => socket(false), 500);
+  if (cut === 'offline') window.setTimeout(() => { window.__DASH_OFFLINE__ = true; window.dispatchEvent(new Event('offline')); }, 500);
 }
 
 boot();
