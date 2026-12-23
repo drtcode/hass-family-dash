@@ -18,6 +18,7 @@
 //   ?view=rooms|climate|security|media
 //   ?update=v9.9.9     a signed update is available (shown to admins); ?update=none: no update sensor at all
 //   ?arr=1            TV & Movies: a made-up Sonarr and Radarr (?arr=tv or mv: one only; ?arr=401: wrong key); &arrfast=1 shortens the waits
+//                     &arraddr=moved: the addresses only in the old helpers; &arraddr=old: a package from before v0.43.0
 //                     ?arr=big: about 120 titles per tab (search, A–Z); more flags at the top of src/dev/arr-mock.ts
 //                     &preview=slow|error|offline|real  the Preview button on a movie: a local stub that never answers (slow), reports an error, a browser
 //                     that is offline, or the real youtube-nocookie.com (default: the stub, src/dev/preview-stub.html)
@@ -512,7 +513,9 @@ async function boot() {
   const arrMode = q.get('arr') ?? (q.get('addparts') && partsNow().started.arr ? 'nourl' : null);
   const arr = arrMode ? arrMock(arrMode, NOW) : null;
   const chores = q.get('chores') && q.get('chores') !== '0' ? choresMock(q.get('chores')!, NOW, TZ, reg.areas ?? {}, reg.floors ?? {}, () => hass.user) : null;
-  if (arr) for (const [id, state] of Object.entries({ 'input_text.family_dash_sonarr_url': '', 'input_text.family_dash_radarr_url': '', ...arr.urls })) states[id] = { entity_id: id, state, attributes: { max: 255 }, last_changed: '', last_updated: '' };
+  // the helpers as the flags say, not as the house snapshot has them: its own could look like an older package
+  if (arr) for (const id of Object.keys(states)) if (/^input_text\.family_dash_\w+_(url|address)$/.test(id)) delete states[id];
+  if (arr) for (const [id, s] of Object.entries(arr.helpers)) states[id] = { entity_id: id, ...s, last_changed: '', last_updated: '' };
   // &arrtwins=0 is a package from before the _insecure twins: a snapshot of a house that has them must not show their switches
   if (arr && q.get('arrtwins') === '0') for (const id of Object.keys(states)) if (/^input_boolean\.family_dash_\w+_insecure$/.test(id)) delete states[id];
   if (arr) for (const [id, state] of Object.entries(arr.insecure)) states[id] = { entity_id: id, state, attributes: {}, last_changed: '', last_updated: '' };
@@ -654,6 +657,10 @@ async function boot() {
     },
     async callWS<T>(msg: Record<string, unknown>): Promise<T> {
       if (chores && String(msg.type).startsWith('house_chores/')) return chores.callWS(msg) as Promise<T>;
+      if (arr && String(msg.type).startsWith('input_text/')) {
+        console.info('[mock] callWS', JSON.stringify(msg));
+        return await arr.ws(msg, !!hass.user?.is_admin, states, (id, p) => set({ [id]: p })) as T;
+      }
       if (msg.type === 'manifest/get') { // Home Assistant lists custom integrations once, at start
         console.info('[mock] callWS', JSON.stringify(msg));
         if (msg.integration === 'house_chores' && q.get('addparts') && partsNow().started.chores) return { domain: 'house_chores' } as T;

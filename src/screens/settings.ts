@@ -17,7 +17,7 @@ import {
   type KidsCfg, type ArtCfg, type ArtSource, effective, kidsToSave, splitTags, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
-  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
+  TAG_CMD, arrCanAdd, LIMITS, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld, arrAddress, arrOldPackage, saveArrAddress,
   type ArrApp,
 } from '../arr';
 import { choresAvailable } from '../chores-api';
@@ -249,6 +249,9 @@ function installBlock(host: FamilyDashPanel): TemplateResult {
     </div>`;
 }
 
+const CHECK_ADDRESS = 'Check the address, then tap Save. Only an admin can change it now.';
+const AFTER_RESTART = 'Saved. Used after the restart.';
+
 /** Admins: where Sonarr and Radarr live (input_text helpers), and a Test per app. Keys stay in secrets.yaml. */
 export function settingsArr(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
@@ -265,21 +268,24 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
   const row = (app: ArrApp) => {
     if (setup[app] === 'missing') return nothing;
     const name = app === 'sonarr' ? 'Sonarr' : 'Radarr';
-    const saved = h.states[ARR_URL[app]]?.state ?? '';
-    const draft = host.arrUrlDraft[app] ?? saved;
-    const st = host.arrTest[app] ?? (setup[app] === 'ready' ? '' : 'Not set up');
+    const { used, saved, offer } = arrAddress(h, app);
+    const draft = host.arrUrlDraft[app] ?? saved ?? offer ?? '';
+    // never saved without a tap: someone else may have set the offered address
+    const confirm = !arrOldPackage(h, app) && offer !== null && draft === offer;
+    const st = host.arrTest[app] ?? (confirm ? CHECK_ADDRESS : setup[app] === 'ready' ? '' : 'Not set up');
+    const tone = /✓/.test(st) ? 'ok' : st === 'Testing…' || st === CHECK_ADDRESS || st === AFTER_RESTART ? '' : 'bad';
     return html`<div class="arrconn">
         <div class="arrline">
           <label class="fld arrlbl"><span>${name} address</span><input type="url" class=${`arrurl ${app}`} inputmode="url" maxlength="255" placeholder=${app === 'sonarr' ? 'http://nas.local:8989' : 'http://nas.local:7878'}
             .value=${draft} @input=${(e: Event) => { host.arrUrlDraft = { ...host.arrUrlDraft, [app]: (e.target as HTMLInputElement).value }; }}></label>
-          <button class="sbtn arrsave" ?disabled=${draft === saved} @click=${() => saveArrUrl(host, app, draft)}>Save</button>
-          <button class="sbtn arrtest" ?disabled=${!arrUrl(saved) || st === 'Testing…'} @click=${() => testArr(host, app)}>Test</button>
+          <button class="sbtn arrsave" ?disabled=${draft === (saved ?? '') || cutOff(host)} @click=${() => saveArrUrl(host, app, draft)}>Save</button>
+          <button class="sbtn arrtest" ?disabled=${!used || st === 'Testing…'} @click=${() => testArr(host, app)}>Test</button>
         </div>
-        ${st ? html`<span class=${`arrst ${/✓/.test(st) ? 'ok' : st !== 'Testing…' ? 'bad' : ''}`} role="status">${st}</span>` : html`<span class="arrst" role="status"></span>`}
+        ${st ? html`<span class=${`arrst ${tone}`} role="status">${st}</span>` : html`<span class="arrst" role="status"></span>`}
         ${h.states[ARR_INSECURE[app]]
         ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
               @change=${(e: Event) => setArrInsecure(host, app, (e.target as HTMLInputElement).checked)}><span>Accept self-signed certificate</span></label>`
-        : /^https:/i.test(saved) && !waits ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p>${cmdBox(host, cmd, `arr-${app}`)}` : nothing}
+        : /^https:/i.test(used ?? '') && !waits ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p>${cmdBox(host, cmd, `arr-${app}`)}` : nothing}
       </div>`;
   };
   return html`<h3 class="sh">Movies &amp; TV</h3>
@@ -429,14 +435,28 @@ export function settingsMedia(host: FamilyDashPanel, d: Stored, upd: (p: Stored)
 
 export async function saveArrUrl(host: FamilyDashPanel, app: ArrApp, raw: string) {
   const u = raw.trim() === '' ? '' : arrUrl(raw);
-  if (u === null) { host.arrTest = { ...host.arrTest, [app]: 'Use http://host:port (or https), with an optional path' }; return; }
+  const say = (st: string) => { host.arrTest = { ...host.arrTest, [app]: st }; };
+  if (u === null) { say('Use http://host:port (or https), with an optional path'); return; }
+  const old = arrOldPackage(host.hass!, app); // it calls the old helper until the restart: nothing to test yet
   try {
-    await host.hass!.callService('input_text', 'set_value', { entity_id: ARR_URL[app], value: u });
+    await saveArrAddress(host.hass!, app, u);
     host.arrUrlDraft = { ...host.arrUrlDraft, [app]: undefined };
-    host.arrTest = { ...host.arrTest, [app]: u ? 'Saved. Testing…' : 'Not set up' };
-    if (u) window.setTimeout(() => testArr(host, app), 600); // let the new address reach HA's state first
     host.arrLibAt = 0;
-  } catch { host.arrTest = { ...host.arrTest, [app]: 'Couldn’t save' }; }
+    if (old) { say(AFTER_RESTART); return; }
+    if (!u) { say('Not set up'); return; }
+    say('Saved. Testing…');
+    if (await addressShown(host, app, u)) await testArr(host, app);
+    else say('Couldn’t save');
+  } catch { say('Couldn’t save'); }
+}
+
+/** Waits up to 5 seconds for Home Assistant's state to carry the new address, which the Test call reads. */
+async function addressShown(host: FamilyDashPanel, app: ArrApp, url: string): Promise<boolean> {
+  for (let i = 0; i < 50; i++) {
+    if (arrAddress(host.hass!, app).saved === url) return true;
+    await new Promise((done) => window.setTimeout(done, 100));
+  }
+  return arrAddress(host.hass!, app).saved === url;
 }
 
 export async function setArrInsecure(host: FamilyDashPanel, app: ArrApp, on: boolean) {
