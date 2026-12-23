@@ -11,8 +11,7 @@ import { adults, people, type AdultVM } from '../model';
 import { padFits, pinKids, pinRole } from '../kids';
 import { personKey } from '../arr';
 import { isPersonKey } from '../settings';
-import { socketUp } from '../chores-api';
-import { icon, kidUser, recall, remember, type Pad } from './shared';
+import { cutOff, icon, kidUser, recall, remember, type Pad } from './shared';
 
 // ---------- PINs (frontend user data of the signed-in user) ----------
 
@@ -275,7 +274,8 @@ function signIn(host: FamilyDashPanel, p: Pad) {
   const then = host.padThen;
   host.signIn(p.person, p.kid);
   host.closeSheet();
-  then?.(true);
+  // While cut, what was tapped doesn't carry on: the person is signed in, and taps again when the connection is back (HA4).
+  if (!cutOff(host)) then?.(true);
 }
 
 export async function padDone(host: FamilyDashPanel, digits: string) {
@@ -331,7 +331,7 @@ export function renderAdultBar(host: FamilyDashPanel): TemplateResult | typeof n
     // On a phone " is signed in" is hidden from sight (still read aloud), so the name isn't cut.
     return html`<div class="adultbar" role="status">${icon(mdiLockOpenVariant)}<b>${name}<span class="si">${' is signed in'}</span></b>
         <span class="sub">Ends after ${mins} min without a touch</span>
-        ${host.pins?.kidPins?.[host.kidBy!] ? html`<button class="abtn own" ?disabled=${!socketUp(h)} @click=${(e: Event) => openOwnPin(host, e)}>Change PIN</button>` : nothing}
+        ${host.pins?.kidPins?.[host.kidBy!] ? html`<button class="abtn own" ?disabled=${cutOff(host)} @click=${(e: Event) => openOwnPin(host, e)}>Change PIN</button>` : nothing}
         ${lock}</div>`;
   }
   if (host.kidSafe) return nothing;
@@ -361,7 +361,7 @@ function tries(host: FamilyDashPanel, rec: PinRecord): TemplateResult | typeof n
   return html`${locks.map(({ whose, lock }) => {
     const wait = Math.max(0, lock.until - Date.now());
     return html`<p class="muted tryline">${wait ? `${whose} is paused for ${Math.ceil(wait / 1000)} s.` : `${whose}: ${lock.fails} wrong ${lock.fails === 1 ? 'try' : 'tries'}.`}</p>`;
-  })}<button class="gbtn" @click=${() => host.savePins(clearTries(rec))}>Reset tries</button>`;
+  })}<button class="gbtn" ?disabled=${cutOff(host)} @click=${() => host.savePins(clearTries(rec))}>Reset tries</button>`;
 }
 
 export function sheetPin(host: FamilyDashPanel): TemplateResult {
@@ -394,8 +394,8 @@ export function sheetPin(host: FamilyDashPanel): TemplateResult {
       const has = !!hashFor(rec, a.id, kid);
       return html`<li><span class="av" style="background:${a.color}">${a.initial}</span><b>${a.name}</b>
           <span class="muted">${has ? 'PIN set' : 'No PIN'}</span>
-          <button class="gbtn" @click=${() => { host.pad = { ...p, step: 'new', person: a.id, kid, digits: '', first: '', msg: '' }; }}>${has ? 'Change' : 'Set'}</button>
-          ${has ? html`<button class="gbtn" @click=${() => clearAdultPin(host, a.id, kid)}>Clear</button>` : nothing}</li>`;
+          <button class="gbtn" ?disabled=${cutOff(host)} @click=${() => { host.pad = { ...p, step: 'new', person: a.id, kid, digits: '', first: '', msg: '' }; }}>${has ? 'Change' : 'Set'}</button>
+          ${has ? html`<button class="gbtn" ?disabled=${cutOff(host)} @click=${() => clearAdultPin(host, a.id, kid)}>Clear</button>` : nothing}</li>`;
     };
     return html`<div class="pad manage">
         <ul class="pins">${list.map((a) => row(a, false))}${kids.map((a) => row(a, true))}</ul>

@@ -3,6 +3,29 @@
 import { base, check, settled, open, panel, grownUp, hold, PIN, openPad, type, until, browser } from '../helpers.mjs';
 export const title = '31. Settings (⚙): who can edit, house vs tablet layer, live apply, reset';
 export default async function () {
+  // The two ways the house is out of reach, each made (`up` false) and mended, as in block 55.
+  const CUTS = [
+    ['disconnected', (page, up) => page.evaluate((u) => window.dash.socket(u), up)],
+    ['offline', (page, up) => page.evaluate((u) => { window.__DASH_OFFLINE__ = !u; window.dispatchEvent(new Event(u ? 'online' : 'offline')); }, up)],
+  ];
+  /** [selector, [[disabled, words], ...]] for each control in the open sheet. */
+  const controls = async (page, sels) => Promise.all(sels.map(async (s) => [s, await panel(page).locator(`dash-modal ${s}`).evaluateAll((els) => els.map((e) => [e.disabled, e.textContent.trim()]))]));
+  const all = (got, disabled) => got.every(([, l]) => l.length > 0 && l.every(([d]) => d === disabled));
+  const words = (got) => JSON.stringify(got.map(([s, l]) => [s, l.map(([, t]) => t)]));
+  /** Each cut in turn: every control is off with its words unchanged, `more(how)` checks, then each is on again. */
+  const cycle = async (page, what, sels, more) => {
+    const was = await controls(page, sels);
+    check(`${what}: connected, they are on`, all(was, false), JSON.stringify(was));
+    for (const [how, set] of CUTS) {
+      await set(page, false); await settled(page);
+      const got = await controls(page, sels);
+      check(`${what} (${how}): off, with the same words`, all(got, true) && words(got) === words(was), JSON.stringify(got));
+      if (more) await more(how);
+      await set(page, true); await settled(page);
+      const back = await controls(page, sels);
+      check(`${what} (${how}): on again when the connection is back`, all(back, false), JSON.stringify(back));
+    }
+  };
   {
     const batteryChip = (page) => panel(page).locator('.strip .chip', { hasText: 'batteries low' });
     const kid = await open('?sun=up&user=kiosk');
@@ -37,6 +60,26 @@ export default async function () {
     check('Settings: reset brings the YAML back everywhere', await batteryChip(b).count() === 1);
     await ctx.close();
   
+    // I-105, I-117: the admin's controls while cut, and what Hold to reset says.
+    const adm = await open('?sun=up&arr=1');
+    const m = panel(adm.page).locator('dash-modal');
+    await panel(adm.page).locator('nav.rail button.gear').click(); await settled(adm.page);
+    await m.locator('.pinadmin .sbtn', { hasText: 'Allow PIN setup' }).click(); await settled(adm.page);
+    await m.locator('input.arrurl.sonarr').fill('http://nas.local:9000'); // a typed address: Save is on
+    await m.locator('input.arrurl.radarr').fill('http://nas.local:9001');
+    const low = m.locator('.fld', { hasText: 'Low battery' }).locator('input');
+    await low.fill('30'); await low.dispatchEvent('change'); await settled(adm.page);
+    await cycle(adm.page, 'Settings, admin', ['.save-night', '.save-art', '.save-calendars', '.save-arr', '.save-people', '.save-names', '.save-fridgeDoorMinutes',
+      '.arrsave', '.arrtest', '.arrinsecure', '.updcheck', '.pinadmin .sbtn'], async (how) => {
+      check(`Settings, admin (${how}): a draft typed before the cut is still there`, (await low.inputValue()) === '30' && (await m.locator('input.arrurl.sonarr').inputValue()) === 'http://nas.local:9000');
+    });
+    await m.locator('.save-night').click(); await settled(adm.page);
+    check('Settings, admin: Save works after the cut', (await m.locator('.setmsg', { hasText: 'Saved for every screen.' }).count()) === 1
+      && (await adm.page.evaluate(() => JSON.parse(localStorage.getItem('mock-system-data'))['family-dash-settings'].lowBattery)) === 30);
+    check('Settings: Reset says what happens to kid PINs (I-117)', (await m.locator('.resetnote').allTextContents()).join() === 'Clears everything saved here; the YAML settings apply again. Kid PINs given here end too: a kid with a Home Assistant login then counts as a grown-up, unless adults in the YAML settings says who is one.'
+      && (await m.locator('.resetnote code').allTextContents()).join() === 'adults', (await m.locator('.resetnote').allTextContents()).join());
+    await adm.page.close();
+  
     // Kiosk + a settings adult's PIN: edits the tablet layer; "Use house settings" clears it.
     const { page } = await open('?sun=up&user=kiosk&pins=1&view=climate');
     const p = panel(page);
@@ -53,6 +96,8 @@ export default async function () {
     await page.keyboard.press('Escape'); await page.evaluate(() => window.dash.el.go('now')); await settled(page);
     check('Settings: the tablet layer applies', await batteryChip(page).count() === 0);
     await p.locator('nav.rail button.gear').click(); await settled(page);
+    await cycle(page, 'Settings, tablet', ['.save-night', '.save-people', '.save-names', 'button.sbtn:text-is("Use house settings")']);
+    check('Settings: Use house settings says nothing about kid PINs', await p.locator('dash-modal .resetnote').count() === 0 && !/Kid PINs given here/.test(await p.locator('dash-modal .setsheet').textContent()));
     await p.locator('dash-modal .sbtn', { hasText: 'Use house settings' }).click(); await settled(page);
     await page.keyboard.press('Escape'); await settled(page);
     check('Settings: "Use house settings" drops the tablet layer', await batteryChip(page).count() === 1);

@@ -344,6 +344,32 @@ const shots = [
       [`${vp}-v42-chores-entry${grade}`, w, h, q, 'partChoresEntry'],
     ];
   })),
+  // v0.44: controls off while cut, with the line (?cut=, or cut by the shot once its sheet is open), and the fits: long notices, Today,
+  // Climate on a phone, Manage chores; tablet and phone, day and evening
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
+    const cut = `${q}&cut=disconnected`;
+    const kid = `${cut}&user=kiosk`;
+    return [
+      [`${vp}-v44-now-kid-cut${grade}`, w, h, kid],
+      [`${vp}-v44-now-adult-cut${grade}`, w, h, `${kid}&adult=1&appliances=1`],
+      [`${vp}-v44-rooms-cut${grade}`, w, h, `${cut}&view=rooms`],
+      [`${vp}-v44-climate-cut${grade}`, w, h, `${q}&cut=offline&view=climate`],
+      [`${vp}-v44-light-cut${grade}`, w, h, `${q}&view=rooms`, 'lightCut'],
+      [`${vp}-v44-tv-cut${grade}`, w, h, `${q}&arr=1&view=media`, 'tvCut'],
+      [`${vp}-v44-title-cut${grade}`, w, h, `${q}&arr=1&arrqueue=library&view=media`, 'titleCut'],
+      [`${vp}-v44-all-chores-cut${grade}`, w, h, `${q}&view=rooms&chores=1`, 'choresCut'],
+      [`${vp}-v44-people-cut${grade}`, w, h, `${q}&kids=1`, 'peopleCut'],
+      [`${vp}-v44-camera-cut${grade}`, w, h, `${q}&view=security`, 'cameraCut'],
+      [`${vp}-v44-now-adult${grade}`, w, h, `${q}&user=kiosk&adult=1&appliances=1&climates=6`],
+      [`${vp}-v44-long-notice${grade}`, w, h, q, 'longNotice'],
+      [`${vp}-v44-climate${grade}`, w, h, `${q}&view=climate&climates=2`, 'thermoRange'],
+      [`${vp}-v44-manage-scrolled${grade}`, w, h, `${q}&view=rooms&chores=people&kids=1&areaicons=1`, 'manageScrolled'],
+      [`${vp}-v44-own-names${grade}`, w, h, `${q}&user=kiosk&ownlists=1&adult=1`, 'ownHide'],
+      [`${vp}-v44-reset${grade}`, w, h, q, 'resetRow'],
+    ];
+  })),
+  ['phone360-v44-climate', 360, 800, `?now=${morning}&sun=up&view=climate&climates=2`, 'thermoRange'],
   // v0.43: the address rows before an admin confirms the addresses, and TV & Movies after an add whose check failed
   ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
     const q = `?now=${at}&sun=${sun}&sidebar=hidden`;
@@ -365,8 +391,39 @@ const partSheet = (part, added = [], started = []) => async (p, page) => {
   await p.locator(`dash-modal .partsec[data-part=${part}]`).evaluate((el) => el.previousElementSibling.scrollIntoView());
 };
 
+/** Home Assistant drops (?cut= does it by itself half a second after the page opens: a sheet is opened first here). */
+const drop = async (page) => { await page.evaluate(() => window.dash.socket(false)); await page.waitForTimeout(300); };
+
 // Open a detail sheet before the shot.
 const sheets = {
+  lightCut: async (p, page) => { await p.locator('button.tile.light[aria-pressed="true"]').first().click({ delay: 900 }); await page.waitForTimeout(500); await drop(page); },
+  tvCut: async (p, page) => { await sheets.tv(p, page); await drop(page); },
+  titleCut: async (p, page) => { await sheets.tv(p, page); await p.locator('button.poster', { hasText: 'Harbor Lights' }).click(); await page.waitForTimeout(1000); await drop(page); },
+  choresCut: async (p, page) => { await sheets.allChores(p, page); await drop(page); },
+  peopleCut: async (p, page) => { await sheets.settingsPins(p, page); await drop(page); },
+  cameraCut: async (p, page) => { await sheets.camera(p, page); await page.waitForTimeout(500); await drop(page); },
+  // Three notices, one with a title of 59 letters (nothing in the made-up house says that much)
+  longNotice: async (p, page) => {
+    await page.evaluate(() => {
+      const bar = 'M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z';
+      window.dash.el.stripItems = () => [
+        { id: 'a', level: 'alert', icon: bar, title: 'Sample washing machine in the basement needs a grown-up now', detail: 'for 18 min' },
+        { id: 'b', level: 'info', icon: bar, title: 'Front door unlocked', detail: 'for 2 min' },
+        { id: 'batteries', level: 'info', icon: bar, title: '3 batteries low', detail: 'Lounge sensor' },
+      ];
+      window.dash.el.requestUpdate();
+    });
+  },
+  // A thermostat with a range, four modes and humidity (none of the made-up ones has them)
+  thermoRange: async (p, page) => {
+    await page.evaluate(() => {
+      const id = Object.keys(window.dash.states).find((k) => k.startsWith('climate.'));
+      const { temperature: _t, ...attributes } = window.dash.states[id].attributes;
+      window.dash.set({ [id]: { state: 'heat_cool', attributes: { ...attributes, hvac_modes: ['off', 'heat', 'cool', 'heat_cool'], current_humidity: 38, target_temp_low: 20.5, target_temp_high: 24.5, hvac_action: 'heating' } } });
+    });
+  },
+  manageScrolled: async (p, page) => { await sheets.manageTable(p, page); await p.locator('dash-modal .ch-scroll').evaluate((el) => { el.scrollLeft = el.scrollWidth; }); },
+  resetRow: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal hold-button[label="Hold to reset"]').evaluate((el) => el.scrollIntoView({ block: 'end' })); },
   partArr: partSheet('arr'),
   partArrSteps: partSheet('arr', ['arr']),
   partArrStepsEnd: async (p, page) => { await sheets.partArrSteps(p, page); await p.locator('dash-modal .partsec[data-part=arr] hold-button').evaluate((el) => el.scrollIntoView({ block: 'center' })); },

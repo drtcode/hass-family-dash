@@ -41,18 +41,20 @@ export function renderToggle(host: FamilyDashPanel, id: string, name: string): T
   if (t.unavailable) return html`<div class="tile off-line" title="Offline">${icon(off)}<span><span class="nm">${name}</span><small>Offline</small></span></div>`;
   const on = (host.pending[id] ?? (t.on ? 'on' : 'off')) === 'on';
   const locked = d !== 'light' && host.kidSafe;
+  const cut = cutOff(host);
   const caps = d === 'light' ? lightCaps(host.hass!.states[id]) : undefined;
   const lvl = host.sliding[id];
   const pct = lvl ?? (on ? t.brightness : undefined);
   const gesture = {
     long: () => host.openSheet({ kind: 'device', id, name }),
-    slide: caps?.dimmable ? (() => {
+    // Chromium still sends pointer events to a disabled button: while cut there is no slide. The long-press stays, it only looks.
+    slide: caps?.dimmable && !cut ? (() => {
       const start = on ? t.brightness ?? 100 : 0;
       return { start, change: (p: number, final: boolean) => host.dim(id, p, final, start), revert: () => host.undim(id) };
     })() : undefined,
   };
   // .nm: Now's Lights card cuts a long name at two lines; the title keeps all of it.
-  return html`<button class="tile light ${on || (lvl ?? 0) > 0 ? 'on' : ''} ${lvl != null ? 'sliding' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked} title=${name}
+  return html`<button class="tile light ${on || (lvl ?? 0) > 0 ? 'on' : ''} ${lvl != null ? 'sliding' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked || cut} title=${name}
       style=${lvl != null ? `--lvl:${lvl}%` : ''}
       @pointerdown=${(e: PointerEvent) => host.gest.down(e, gesture)}
       @contextmenu=${(e: Event) => e.preventDefault()}
@@ -153,20 +155,21 @@ export function renderClimate(host: FamilyDashPanel): TemplateResult {
 /** A thermostat's controls: on the Climate page and in its sheet (from a Warmth cell). Locked in kid-safe mode. */
 export function climateBody(host: FamilyDashPanel, c: ClimateVM): TemplateResult {
   const locked = host.kidSafe;
+  const cut = cutOff(host);
   const mode = host.pending[c.entity] ?? c.mode;
   const off = mode === 'off';
   const range = !off && c.target == null && c.low != null && c.high != null;
   const target = host.targets[c.entity] ?? c.target;
   const stepper = (label: string, value: number | null, end?: 'low' | 'high') => value == null ? nothing : html`<div class="stepper">
-      <button aria-label=${`Lower ${c.name}${end ? ` ${label.toLowerCase()}` : ''}`} ?disabled=${locked || value <= c.min} @click=${() => host.nudge(c, -1, end)}>${icon(mdiMinus)}</button>
+      <button aria-label=${`Lower ${c.name}${end ? ` ${label.toLowerCase()}` : ''}`} ?disabled=${locked || cut || value <= c.min} @click=${() => host.nudge(c, -1, end)}>${icon(mdiMinus)}</button>
       <b class="num">${value}°<small>${locked ? 'Locked' : host.targets[end ? `${c.entity}|${end}` : c.entity] != null ? 'Setting…' : label}</small></b>
-      <button aria-label=${`Raise ${c.name}${end ? ` ${label.toLowerCase()}` : ''}`} ?disabled=${locked || value >= c.max} @click=${() => host.nudge(c, 1, end)}>${icon(mdiPlus)}</button>
+      <button aria-label=${`Raise ${c.name}${end ? ` ${label.toLowerCase()}` : ''}`} ?disabled=${locked || cut || value >= c.max} @click=${() => host.nudge(c, 1, end)}>${icon(mdiPlus)}</button>
     </div>`;
   const doing = c.heating ? 'Heating' : c.action === 'cooling' ? 'Cooling' : 'Holding';
   return html`<div class="now num">${c.current}°</div>
       <div class="st">${c.unavailable ? 'Offline' : off ? 'Off' : html`${icon(mdiFire, `i flame ${c.heating ? '' : 'idle'}`)}${doing}`}${c.humidity != null && !c.unavailable ? html` · <span class="num">${c.humidity}%</span> humidity` : nothing}</div>
       ${!c.unavailable && c.modes.length > 1 ? html`<div class="modes" role="radiogroup" aria-label=${`${c.name} mode`}>
-        ${c.modes.map((m) => html`<button role="radio" aria-checked=${m === mode ? 'true' : 'false'} ?disabled=${locked}
+        ${c.modes.map((m) => html`<button role="radio" aria-checked=${m === mode ? 'true' : 'false'} ?disabled=${locked || cut}
           @click=${() => { if (m !== mode) setMode(host, c, m); }}>${MODE_LABEL[m] ?? m}</button>`)}
       </div>` : nothing}
       ${c.unavailable || off ? nothing : range
@@ -184,6 +187,7 @@ export function sheetAppliance(host: FamilyDashPanel, a: Appliance): TemplateRes
   const sel = r.programSelect ? h.states[r.programSelect] : undefined;
   const options: string[] = Array.isArray(sel?.attributes.options) ? sel!.attributes.options : [];
   const busy = vm.status === 'running' || vm.status === 'paused';
+  const cut = cutOff(host);
   const head = vm.status === 'running' ? (vm.minutes != null ? `Running · ${duration(vm.minutes)} left` : vm.line)
     : vm.status === 'attention' ? vm.reason ?? 'Needs attention' : vm.status === 'idle' && (a.kind === 'fridge' || a.kind === 'freezer') ? 'All good'
     : ({ done: 'Done', paused: 'Paused', idle: 'Ready', off: 'Off', unavailable: 'Offline' } as Record<string, string>)[vm.status] ?? vm.line;
@@ -203,11 +207,11 @@ export function sheetAppliance(host: FamilyDashPanel, a: Appliance): TemplateRes
       ${vm.progress != null ? html`<div class="prog" role="progressbar" aria-valuenow=${vm.progress} aria-valuemin="0" aria-valuemax="100"><i style="width:${vm.progress}%"></i></div>` : nothing}
       ${facts.length ? html`<dl class="facts">${facts.map(([k, v]) => html`<div><dt>${k}</dt><dd class="num">${v}</dd></div>`)}</dl>` : nothing}
       ${!host.kidSafe && sel && options.length && !busy && remoteOk(h, a) ? html`<label class="fld"><span>Program</span>
-        <select @change=${(e: Event) => host.call('select', 'select_option', r.programSelect!, { option: (e.target as HTMLSelectElement).value })}>
+        <select ?disabled=${cut} @change=${(e: Event) => host.call('select', 'select_option', r.programSelect!, { option: (e.target as HTMLSelectElement).value })}>
           ${options.map((o) => html`<option value=${o} ?selected=${sel!.state === o}>${said(o)}</option>`)}</select></label>` : nothing}
       ${acts.length ? html`<div class="aacts">${acts.map((x) => x.hold
-      ? html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label=${x.label} ?disabled=${cutOff(host)} @confirm=${() => runSteps(host, x)}></hold-button>`
-      : html`<button class="gbtn big" @click=${() => runSteps(host, x)}>${x.label}</button>`)}</div>`
+      ? html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label=${x.label} ?disabled=${cut} @confirm=${() => runSteps(host, x)}></hold-button>`
+      : html`<button class="gbtn big" ?disabled=${cut} @click=${() => runSteps(host, x)}>${x.label}</button>`)}</div>`
       : host.kidSafe && could ? html`<p class="muted">Starting and stopping need a grown-up.</p>` : nothing}
       ${r.start && !remoteOk(h, a) && vm.status !== 'unavailable' && a.kind !== 'cooktop' ? html`<p class="muted">To start it from here, turn on remote start on the appliance.</p>` : nothing}
       ${list.length ? html`<h3 class="sh">Readings</h3><dl class="facts readings">${list.map((x) => html`<div><dt>${x.name}</dt><dd class="num">${x.value}</dd></div>`)}</dl>
@@ -225,21 +229,22 @@ export function sheetDevice(host: FamilyDashPanel, id: string, name: string): Te
   const on = (host.pending[id] ?? e?.state) === 'on';
   const t = toggleVM(h, id, name);
   const level = host.sliding[id] ?? (on ? t.brightness ?? 100 : 0);
+  const cut = cutOff(host);
   const list = host.showAll ? vm.readings : vm.readings.slice(0, 12);
   return html`<div class="devsheet">
       ${vm.room ? html`<p class="muted">${vm.room}</p>` : nothing}
       <div class="devctl">${isUnavailable(e) ? html`<p class="muted">Offline</p>` : html`
         ${d === 'climate' ? nothing : html`<div class="grid3">${renderToggle(host, id, name)}</div>`}
         ${caps?.dimmable ? html`<label class="slider"><span>Brightness <b class="num">${level}%</b></span>
-          <input type="range" min="0" max="100" step="1" .value=${String(level)} aria-label=${`${name} brightness`}
+          <input type="range" min="0" max="100" step="1" .value=${String(level)} aria-label=${`${name} brightness`} ?disabled=${cut}
             @input=${(ev: Event) => host.dim(id, Number((ev.target as HTMLInputElement).value), false)}
             @change=${(ev: Event) => host.dim(id, Number((ev.target as HTMLInputElement).value), true)}></label>` : nothing}
         ${caps?.temp ? html`<label class="slider warmth"><span>Colour temperature <b class="num">${caps.temp.now ?? '–'} K</b></span>
-          <input type="range" min=${caps.temp.min} max=${caps.temp.max} step="50" .value=${String(caps.temp.now ?? caps.temp.min)} aria-label=${`${name} colour temperature`}
+          <input type="range" min=${caps.temp.min} max=${caps.temp.max} step="50" .value=${String(caps.temp.now ?? caps.temp.min)} aria-label=${`${name} colour temperature`} ?disabled=${cut}
             @change=${(ev: Event) => host.call('light', 'turn_on', id, { color_temp_kelvin: Number((ev.target as HTMLInputElement).value) })}></label>
-          <div class="presets">${([['Warm', 2700], ['Neutral', 4000], ['Cool', 6000]] as Array<[string, number]>).map(([n, k]) => html`<button class="tile"
+          <div class="presets">${([['Warm', 2700], ['Neutral', 4000], ['Cool', 6000]] as Array<[string, number]>).map(([n, k]) => html`<button class="tile" ?disabled=${cut}
             @click=${() => host.call('light', 'turn_on', id, { color_temp_kelvin: Math.min(caps.temp!.max, Math.max(caps.temp!.min, k)) })}>${n}</button>`)}</div>` : nothing}
-        ${caps?.color ? html`<div class="swatches">${SWATCHES.map(([n, hue, sat]) => html`<button class="sw" aria-label=${n} style="background:hsl(${hue} ${sat}% 55%)"
+        ${caps?.color ? html`<div class="swatches">${SWATCHES.map(([n, hue, sat]) => html`<button class="sw" aria-label=${n} style="background:hsl(${hue} ${sat}% 55%)" ?disabled=${cut}
           @click=${() => host.call('light', 'turn_on', id, { hs_color: [hue, sat] })}></button>`)}</div>` : nothing}
         ${d === 'media_player' ? mediaControls(host, id, name, locked) : nothing}
         ${d === 'climate' ? html`<div class="cc insheet">${climateBody(host, climateVM(h, id, name))}</div>` : nothing}`}

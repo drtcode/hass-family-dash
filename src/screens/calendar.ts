@@ -167,7 +167,7 @@ export function renderCalendar(host: FamilyDashPanel): TemplateResult {
     host.setCal({ hidden: hidden.length >= cals.length ? [] : hidden });
   };
   const add = host.canWrite && host.writable(CAN_CREATE).length
-    ? html`<button class="addbtn" @click=${(e: Event) => openAdd(host, e)}>${icon(mdiAdd)}Add event</button>` : nothing;
+    ? html`<button class="addbtn" ?disabled=${cutOff(host)} @click=${(e: Event) => openAdd(host, e)}>${icon(mdiAdd)}Add event</button>` : nothing;
 
   const row = (e: CalEvent, key: string) => {
     const t = clock(e.start, tz);
@@ -262,7 +262,7 @@ export function sheetAdd(host: FamilyDashPanel): TemplateResult {
       <label class="fld"><span>Notes <small>(optional)</small></span><textarea name="notes" rows="3" maxlength=${NOTES_MAX} .value=${d.notes} @input=${(e: Event) => set({ notes: val(e) })}></textarea></label>
       <div class="formfoot">
         ${d.error ? html`<p class="ferr" role="alert">${d.error}</p>` : nothing}
-        <button class="save" type="submit" ?disabled=${d.busy}>${editing ? (d.busy ? 'Saving…' : 'Save changes') : d.busy ? 'Adding…' : 'Add event'}</button>
+        <button class="save" type="submit" ?disabled=${d.busy || cutOff(host)}>${editing ? (d.busy ? 'Saving…' : 'Save changes') : d.busy ? 'Adding…' : 'Add event'}</button>
       </div>
     </form>`;
 }
@@ -282,7 +282,7 @@ export function sheetEvent(host: FamilyDashPanel, ev: CalEvent): TemplateResult 
       ${cal ? html`<p class="erow"><span class="dot" style="background:${cal.color}"></span><span>${cal.label}</span></p>` : nothing}
       ${ev.location ? html`<p class="erow">${icon(mdiMapMarkerOutline)}<span>${ev.location}</span></p>` : nothing}
       ${ev.description ? html`<p class="edesc">${ev.description}</p>` : nothing}
-      ${canEdit(host, ev) ? html`<button class="editbtn" @click=${(e: Event) => openEdit(host, ev, e)}>${icon(mdiPencilOutline)}Edit${ev.recurrenceId ? ' this time' : ''}</button>` : nothing}
+      ${canEdit(host, ev) ? html`<button class="editbtn" ?disabled=${cutOff(host)} @click=${(e: Event) => openEdit(host, ev, e)}>${icon(mdiPencilOutline)}Edit${ev.recurrenceId ? ' this time' : ''}</button>` : nothing}
       ${host.canWrite && ev.uid && host.writable(CAN_DELETE).some((c) => c.entity === ev.calendar)
       ? html`<hold-button class="del" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold to delete"
             spoken=${`Delete ${eventTitle(h, ev)}${ev.recurrenceId ? ', this time only' : ''}, hold`} duration="1200" ?disabled=${cutOff(host)} @confirm=${() => deleteEvent(host, ev)}></hold-button>

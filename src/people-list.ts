@@ -100,6 +100,19 @@ export function putBack(list: PersonCfg[], gone: { row: PersonCfg; at: number })
   return out;
 }
 
+/** A row as it is once the links are carried out: someone another screen linked since the sheet opened (I-116). */
+export const linkedRow = (row: PersonCfg, links: Link[] | undefined): PersonCfg => applyLinks([row], links)[0];
+
+/**
+ * `from` (the keys the sheet opened with) after Add: the person goes, also under a name that was linked to them. Add is a new wish, so
+ * Save puts them on even if another screen removed them since (I-116).
+ */
+export const fromAfterAdd = (from: string[], entity: string, links: Link[] | undefined): string[] =>
+  from.filter((k) => (links?.find((l) => l.from === k)?.to ?? k) !== entity);
+
+/** `from` after Remove: the row's key is in it again, or a removed person still on the house's list would come back at Save. */
+export const fromAfterRemove = (from: string[], row: PersonCfg): string[] => [...new Set([...from, rowKey(row)])];
+
 /** The keys of the people Save removes: the removed rows', without a key that a row in the draft still has. */
 export function goneKeys(gone: PeopleUi['gone'], draft: PersonCfg[]): string[] {
   const still = new Set(draft.map(rowKey));
@@ -115,7 +128,7 @@ export function peopleToSave(draft: PersonCfg[], now: PersonCfg[], from: string[
   const had = new Set([...from, ...from.map((k) => links?.find((l) => l.from === k)?.to ?? k)]);
   const here = new Set(now.map(rowKey));
   const mine = applyLinks(draft, links).filter((p) => !had.has(rowKey(p)) || here.has(rowKey(p)));
-  const known = new Set([...from, ...mine.map(rowKey)]);
+  const known = new Set([...had, ...mine.map(rowKey)]); // `had`: someone removed here stays out under their linked key too
   return [...mine, ...now.filter((p) => !known.has(rowKey(p)))];
 }
 

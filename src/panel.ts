@@ -15,7 +15,7 @@ import {
 import { applyConfig, config, type DashConfig } from './config';
 import { kidsFor, pinKids } from './kids';
 import { house } from './discover';
-import { Fitter } from './fit';
+import { Fitter, TodayFitter } from './fit';
 import { applianceVM } from './appliances';
 import { arm as armExit } from './kiosk-guard';
 import { injectFonts } from './fonts';
@@ -38,7 +38,7 @@ import {
 import { styles } from './styles';
 import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
-import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser, reloadFresh, takeFilesMsg, watchFiles } from './screens/shared';
+import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, cutOff, icon, kidUser, reloadFresh, renderCutLine, takeFilesMsg, watchFiles } from './screens/shared';
 import type { FilesState, StatusAnswer } from './updater';
 import { followLinks, loadPins, onPinAdmin, padKids, recallSetup, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
@@ -48,7 +48,7 @@ import { newPeopleUi, type PeopleUi } from './people-list';
 import { arrTick, arrVMs, closePop, closeStaleReplace, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
 import { renderMedia, sheetShow } from './screens/media';
 import {
-  renderChip, renderLights, renderNow, renderScenes, sheetBatteries, sheetForecast, shownEvents, stripItems,
+  fitToday, renderChip, renderLights, renderNow, renderScenes, sheetBatteries, sheetForecast, shownEvents, stripItems,
 } from './screens/now';
 import { renderAppliance, renderClimate, renderRoom, renderRooms, sheetAppliance, sheetDevice } from './screens/rooms';
 import {
@@ -127,6 +127,9 @@ export class FamilyDashPanel extends LitElement {
   @state() sceneRows: number | null = null;
   @state() lightRows: number | null = null;
   @state() nowTight = false;
+  /** Most events Today shows where Now's left column scrolls by itself (the short wall tablet); null = all. */
+  @state() todayRows: number | null = null;
+  todayFit = new TodayFitter();
   /** Settings from the ⚙ sheet: the house layer (system data) and this login's layer (kid-safe tablet). */
   @state() houseLayer: Stored = {};
   @state() tabletLayer: Stored = {};
@@ -180,6 +183,7 @@ export class FamilyDashPanel extends LitElement {
   @state() setupWin: SetupWindow = recallSetup();
   /** Per light, during a slide: the level it started from and whether anything was sent yet. */
   private slideFrom: Record<string, { start: number; sent: boolean }> = {};
+  private wasCut = false;
   private swallowClick = false;
   /** Asleep (art or the Night clock): the finger that went down; what it did is decided when it comes up. */
   private wakeDown?: { id: number; x: number; y: number };
@@ -335,10 +339,11 @@ export class FamilyDashPanel extends LitElement {
     if (this.camStream && this.sheet?.kind !== 'camera') this.stopCam();
     if (this.arrPop) showPop(this);
     this.fitNow();
+    fitToday(this);
     if (this.artOn) this.ensureArt();
   }
 
-  private colRo = new ResizeObserver(() => this.fitNow());
+  private colRo = new ResizeObserver(() => { this.fitNow(); fitToday(this); });
   private observedCol?: Element;
 
   /**
@@ -424,6 +429,12 @@ export class FamilyDashPanel extends LitElement {
     // All chores' Who filter starts on whoever is at the screen, so another person (or nobody) drops the last pick.
     if (changed.has('adultBy') || changed.has('kidBy')) this.choresUi = { ...this.choresUi, who: null };
     if (!this.hass) return;
+    // A slide the cut catches in mid-air gets no `change` from a range input that just went off: drop it, so the real level shows (I-105).
+    const cut = cutOff(this);
+    if (cut && !this.wasCut) { this.sliding = {}; this.slideFrom = {}; }
+    // The line takes or gives back room on Now. Fit scenes and lights again from all of them: a column only grown back can settle on other tiles
+    if (cut !== this.wasCut) { this.sceneRows = this.lightRows = null; this.nowTight = false; }
+    this.wasCut = cut;
     if (changed.has('hass')) {
       if (!this.started) { this.started = true; this.watchConnection(); this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }
       choresHass(this);
@@ -741,6 +752,8 @@ export class FamilyDashPanel extends LitElement {
   private get signedOut(): boolean { return (this.adultBy !== null || this.kidBy !== null) && !this.adultActive && !this.kidActive; }
 
   async call(domain: string, service: string, entity: string, data: Record<string, unknown> = {}) {
+    // Nothing goes out while cut (I-105): this catches what waited, such as a stepper's send or a slide that ends now. The line already says why.
+    if (cutOff(this)) { const p = { ...this.pending }; delete p[entity]; this.pending = p; return; }
     try {
       this.error = '';
       await this.hass!.callService(domain, service, { entity_id: entity, ...data });
@@ -862,6 +875,7 @@ export class FamilyDashPanel extends LitElement {
 
   /** Dimming by slide: show the level at once, send at most ~4 a second, and always the last. */
   dim(entity: string, pct: number, final: boolean, start = pct) {
+    if (cutOff(this)) return;
     this.slideFrom[entity] ??= { start, sent: false };
     this.sliding = { ...this.sliding, [entity]: pct };
     const send = () => {
@@ -931,7 +945,7 @@ export class FamilyDashPanel extends LitElement {
   render() {
     if (!this.hass) return html`<div class="shell"></div>`;
     const nav = this.sections;
-    return html`<div class="shell">
+    return html`<div class="shell ${cutOff(this) ? 'cut' : ''}">
       <nav class="rail" aria-label="Sections">
         ${nav.map(([v, label, ic]) => html`<button aria-current=${this.view === v ? 'page' : 'false'} @click=${() => this.go(v)}>${icon(ic)}${label}</button>`)}
         <span class="spacer"></span>
@@ -947,6 +961,7 @@ export class FamilyDashPanel extends LitElement {
       </nav>
       <main class="enter ${this.view} ${this.swipeIn} ${(this.kidSafe && !this.kidActive) || !kidUser(this.hass) ? '' : 'is-adult'}">
         ${renderAdultBar(this)}
+        ${renderCutLine(this)}
         ${this.view === 'now' ? renderNow(this) : this.view === 'rooms' ? renderRooms(this) : this.view === 'climate' ? renderClimate(this)
           : this.view === 'calendar' ? renderCalendar(this) : this.view === 'media' ? renderMedia(this) : renderSecurity(this)}
       </main>
@@ -1040,7 +1055,7 @@ export class FamilyDashPanel extends LitElement {
       case 'whodid': label = 'Who did it?'; body = sheetWhoDid(this, s.occ); break;
       case 'photo': label = photoLabel(this, s.id); body = sheetPhoto(this, s.id); break;
     }
-    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => { closePop(this, false); followMenus(this.renderRoot); }}>${body}${renderChoreToast(this, true)}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} ?cut=${cutOff(this)} label=${label} @close=${this.closeSheet} @bodyscroll=${() => { closePop(this, false); followMenus(this.renderRoot); }}>${renderCutLine(this, 'top')}${body}${renderChoreToast(this, true)}</dash-modal>`;
   }
 
   @state() arrUrlDraft: Partial<Record<ArrApp, string>> = {};

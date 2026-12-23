@@ -135,8 +135,8 @@ export default async function () {
     check('Marked (Radarr down): the Movies section says why and the time of the rows, TV shows has no note', /^Couldn’t reach Radarr\. Showing what was here at \d{1,2}:\d{2}( [ap]m)?\. Undo is off until it’s back\.$/.test(why) && await section(page, 'TV shows').locator('.markednote').count() === 0, why);
     await page.evaluate(() => { window.__ARR__.down = ''; window.__DASH_OFFLINE__ = true; window.dispatchEvent(new Event('offline')); }); await settled(page);
     const notes = (await sheet(page).locator('.marked section .markednote').allTextContents()).map((t) => t.trim());
-    check('Marked (offline): both Undos are off and both sections say the screen is offline', await undo(page, 'Clockwork Fox').isDisabled() && await undo(page, 'Backyard Rangers').isDisabled()
-      && notes.length === 2 && notes.every((t) => /^This screen is offline\. Showing what was here at .+ Undo is off until it’s back\.$/.test(t)), notes.join(' | '));
+    check('Marked (offline): both Undos are off and both sections give only the time of the rows', await undo(page, 'Clockwork Fox').isDisabled() && await undo(page, 'Backyard Rangers').isDisabled()
+      && notes.length === 2 && notes.every((t) => /^Showing what was here at \d{1,2}:\d{2}( [AP]M)?\.$/i.test(t)), notes.join(' | '));
     await page.close();
   }
 

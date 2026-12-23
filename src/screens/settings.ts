@@ -8,7 +8,7 @@ import { mdiCheck, mdiArrowUp, mdiArrowDown, mdiDotsVertical } from '@mdi/js';
 import { config, type DashConfig, type PersonCfg } from '../config';
 import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
 import {
-  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, newPeopleUi, nextColor, PEOPLE_MAX, peopleToSave, putBack, removedKids, rowId, rowKey,
+  addable, addedNote, fixColours, fromAfterAdd, fromAfterRemove, goneKeys, goneNote, joinPins, linkedRow, newPeopleUi, nextColor, PEOPLE_MAX, peopleToSave, putBack, removedKids, rowId, rowKey,
 } from '../people-list';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
@@ -46,9 +46,12 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
 }
 
-/** The People list in force: the settings', else the people Home Assistant has (every one, hidden ones too). */
+/**
+ * The People list in force: the settings', else the people Home Assistant has (every one, hidden ones too). Each row holds the colour
+ * on screen, so a move or an old sheet can't change anyone's (I-114).
+ */
 export function peopleInForce(host: FamilyDashPanel): PersonCfg[] {
-  return (config.people ?? house(host.hass!).peopleAll.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p }));
+  return fixColours(config.people ?? house(host.hass!).peopleAll.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p }));
 }
 
 /** What the sheet edits: the settings in force now, for the keys the sheet knows. */
@@ -67,6 +70,9 @@ export function draftSettings(host: FamilyDashPanel) {
   host.peopleUi = newPeopleUi(host.setDraft.people);
 }
 
+/** The removed rows as they are now linked (I-116). `peopleUi.gone` keeps the rows themselves: Put back finds one by identity. */
+const linkedGone = (host: FamilyDashPanel) => host.peopleUi.gone.map((g) => ({ ...g, row: linkedRow(g.row, host.houseLayer.links) }));
+
 /**
  * Save in People, house settings (I-082). The settings may have changed on another admin's screen since the sheet opened, so only the
  * rows Remove took out are removed, and someone added, linked or removed elsewhere stays that way. A removed person's kid PIN is turned
@@ -77,7 +83,7 @@ export async function savePeople(host: FamilyDashPanel) {
   if (!d) return;
   const ui = host.peopleUi;
   const list = peopleToSave(d.people ?? [], peopleInForce(host), ui.from, host.houseLayer.links);
-  const gone = goneKeys(ui.gone, list);
+  const gone = goneKeys(linkedGone(host), list);
   const names = gone.filter((k) => k.startsWith('name:'));
   for (const k of gone) {
     if (!(await closePersonSetup(host, k))) { host.setMsgAt = 'people'; host.requestUpdate(); return; }
@@ -92,20 +98,24 @@ export async function savePeople(host: FamilyDashPanel) {
   host.peopleUi = { ...host.peopleUi, open: null, gone: [], from: list.map(rowKey) };
 }
 
-/** The kid-safe tablet drops its own People or hide list and follows the house's again (I-084). Nothing else on it changes. */
+/**
+ * The kid-safe tablet drops its own People list, or its own names and hide list, and follows the house's again (I-084, I-113).
+ * Nothing else on it changes.
+ */
 export async function followHouse(host: FamilyDashPanel, key: 'people' | 'hide') {
   const h = host.hass!;
   const at = key === 'people' ? 'people' : 'names'; // the section's Save, beside which the message shows
+  const what = key === 'people' ? 'People list' : host.tabletLayer.names === undefined ? 'hide list' : 'names and hide list';
   host.setMsgAt = at;
   try {
     const got = await h.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: SETTINGS_KEY });
-    const value = mergeSection(got?.value, { [key]: undefined }, 'tablet');
+    const value = mergeSection(got?.value, key === 'people' ? { people: undefined } : { names: undefined, hide: undefined }, 'tablet');
     await h.callWS({ type: 'frontend/set_user_data', key: SETTINGS_KEY, value });
     host.tabletLayer = value;
     host.applyEffective();
-    host.setDraft = { ...host.setDraft!, ...(key === 'people' ? { people: peopleInForce(host) } : { hide: [...config.hide] }) };
+    host.setDraft = { ...host.setDraft!, ...(key === 'people' ? { people: peopleInForce(host) } : { names: { ...config.names }, hide: [...config.hide] }) };
     if (key === 'people') host.peopleUi = newPeopleUi(host.setDraft.people);
-    host.setMsg = `This tablet follows the house’s ${key === 'people' ? 'People' : 'hide'} list again.`;
+    host.setMsg = `This tablet follows the house’s ${what} again.`;
   } catch { host.setMsg = 'Not changed: Home Assistant refused it.'; }
   host.setMsgAt = at;
   host.updateComplete.then(() => host.renderRoot.querySelector<HTMLElement>(`.save-${at}`)?.focus());
@@ -197,7 +207,7 @@ export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
         : up ? html`${said(`Update ${up} ready`, 'upready')}<hold-button label="Hold to update" ?disabled=${cutOff(host)} @confirm=${() => applyUpdate(host, up)}></hold-button>`
         : host.updCheck === 'done' ? said('You’re up to date · checked just now')
         : host.updCheck === 'error' ? said('Couldn’t check. Try again') : nothing}
-        ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking'} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
+        ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking' || cutOff(host)} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
       </div>
       ${up && !host.updating ? html`<p class="muted small updnote">Home Assistant doesn’t restart until you say so.</p>` : nothing}
       ${host.filesMsg ? said(host.filesMsg) : nothing}
@@ -284,12 +294,12 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
           <label class="fld arrlbl"><span>${name} address</span><input type="url" class=${`arrurl ${app}`} inputmode="url" maxlength="255" placeholder=${app === 'sonarr' ? 'http://nas.local:8989' : 'http://nas.local:7878'}
             .value=${draft} @input=${(e: Event) => { host.arrUrlDraft = { ...host.arrUrlDraft, [app]: (e.target as HTMLInputElement).value }; }}></label>
           <button class="sbtn arrsave" ?disabled=${draft === (saved ?? '') || cutOff(host)} @click=${() => saveArrUrl(host, app, draft)}>Save</button>
-          <button class="sbtn arrtest" ?disabled=${!used || st === 'Testing…'} @click=${() => testArr(host, app)}>Test</button>
+          <button class="sbtn arrtest" ?disabled=${!used || st === 'Testing…' || cutOff(host)} @click=${() => testArr(host, app)}>Test</button>
         </div>
         ${ask ? html`<span class="arrask" role="status">${ask}</span>` : nothing}
         ${st ? html`<span class=${`arrst ${tone}`} role="status">${st}</span>` : html`<span class="arrst" role="status"></span>`}
         ${h.states[ARR_INSECURE[app]]
-        ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
+        ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'} ?disabled=${cutOff(host)}
               @change=${(e: Event) => setArrInsecure(host, app, (e.target as HTMLInputElement).checked)}><span>Accept self-signed certificate</span></label>`
         : /^https:/i.test(used ?? '') && !waits ? html`<p class="muted small arrold">Self-signed certificate? Run the installer line again to get a switch for it:</p>${cmdBox(host, cmd, `arr-${app}`)}` : nothing}
       </div>`;
@@ -502,7 +512,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
   const upd = (patch: Stored) => { host.setDraft = { ...d, ...patch }; host.setMsg = ''; };
   const num = (e: Event) => Number((e.target as HTMLInputElement).value);
   const save = (keys: Array<keyof Stored>, run: () => unknown = () => saveSettings(host, keys)) => ro ? nothing
-    : html`<div class="setsave">${host.setMsg && host.setMsgAt === keys[0] ? said(host.setMsg) : nothing}<button class=${`sbtn save-${keys[0]}`} @click=${run}>Save</button></div>`;
+    : html`<div class="setsave">${host.setMsg && host.setMsgAt === keys[0] ? said(host.setMsg) : nothing}<button class=${`sbtn save-${keys[0]}`} ?disabled=${cutOff(host)} @click=${run}>Save</button></div>`;
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const hourSel = (v: number, set: (n: number) => void) => html`<select ?disabled=${ro} @change=${(e: Event) => set(num(e))}>
       ${hours.map((n) => html`<option value=${n} ?selected=${n === v}>${String(n).padStart(2, '0')}:00</option>`)}</select>`;
@@ -543,16 +553,17 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
   };
   // PINs are the admin's, on the house settings only (I-073): a state and buttons per person, and rows for grown-ups not on the list.
   const ui = host.peopleUi;
-  const pins = mode === 'house' ? joinPins(ppl, pinRows(h), new Set(saved.map(rowKey)), new Set(goneKeys(ui.gone, ppl))) : undefined;
+  const pins = mode === 'house' ? joinPins(ppl, pinRows(h), new Set(saved.map(rowKey)), new Set(goneKeys(linkedGone(host), ppl))) : undefined;
   const state = (r: PinRow | undefined, more = '') => (r ? html`<small class="pstate">${pinState(r)}${more}</small>` : nothing);
   // The kid-safe tablet keeping its own list says so (I-084); only a grown-up with a settings PIN gets the button.
-  const ownList = (key: 'people' | 'hide', text: string, label: string) => (!kidUser(h) || host.tabletLayer[key] === undefined ? nothing
+  const ownNames = host.tabletLayer.names !== undefined; // its names replace the house's, like its hide list (I-113)
+  const ownList = (key: 'people' | 'hide', text: string, label: string) => (!kidUser(h) || (host.tabletLayer[key] === undefined && !(key === 'hide' && ownNames)) ? nothing
     : html`<div class="ownlist" data-own=${key}><p class="muted small">${text}</p>
         ${mode === 'tablet' ? html`<button class="sbtn ownbtn" ?disabled=${cutOff(host)} @click=${() => followHouse(host, key)}>${label}</button>` : nothing}</div>`);
   const removeRow = (i: number) => () => {
     const list = fixColours(ppl), row = list[i];
     host.setMsg = '';
-    host.peopleUi = { ...host.peopleUi, open: null, gone: [...host.peopleUi.gone, { row, at: i }] };
+    host.peopleUi = { ...host.peopleUi, open: null, gone: [...host.peopleUi.gone, { row, at: i }], from: fromAfterRemove(host.peopleUi.from, row) };
     host.setDraft = { ...d, people: list.filter((_, j) => j !== i) };
     focusRow(host, rowId(row), '.putback');
   };
@@ -565,6 +576,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
   const add = (entity: string) => {
     const g = ui.gone.find((x) => x.row.entity === entity);
     if (g) restore(g); else upd({ people: [...ppl, { entity, color: nextColor(ppl.map((p) => p.color)) }] });
+    host.peopleUi = { ...host.peopleUi, from: fromAfterAdd(host.peopleUi.from, entity, host.houseLayer.links) };
   };
 
   return html`<div class="setsheet ${ro ? 'ro' : ''}">
@@ -635,7 +647,6 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
 
       <h3 class="sh">People</h3>
       ${ownList('people', 'This tablet has its own People list. Changes made for the house don’t show here.', 'Use the house’s People list')}
-      ${pins && cutOff(host) ? html`<p class="muted small pinsoff" role="status">Offline. PIN changes, Link and Hide need Home Assistant.</p>` : nothing}
       <div class="setlist">
         ${ppl.map((p, i) => {
         // Not saved yet. A row the sheet opened with and another admin removed since isn't "added": Save leaves it out.
@@ -675,14 +686,18 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       ${mode === 'tablet' ? html`<p class="muted small paddtab">To add, link, hide or remove someone, an admin does it from their phone.</p>` : nothing}
       <p class="muted small">Who can unlock adult mode, and who is kid-safe, stay in the YAML.</p>
       ${mode === 'house' ? html`<p class="muted small pinsaves">PIN changes, Link and Hide save at once. Order, colours, new and removed people wait for Save.</p>` : nothing}
-      ${mode === 'house' ? ui.gone.map((g) => html`<div class="setrow goneline" data-row=${rowId(g.row)}>
-          <span class="pname">${coded(goneNote(h, g.row, personName(g.row), ppl.some((p) => rowKey(p) === rowKey(g.row))))}</span>
-          <button class="sbtn putback" aria-label=${`Put back: ${personName(g.row)}`} @click=${() => restore(g)}>Put back</button></div>`) : nothing}
+      ${mode === 'house' ? ui.gone.map((g) => {
+    const row = linkedRow(g.row, host.houseLayer.links);
+    return html`<div class="setrow goneline" data-row=${rowId(g.row)}>
+          <span class="pname">${coded(goneNote(h, row, personName(g.row), ppl.some((p) => rowKey(p) === rowKey(row))))}</span>
+          <button class="sbtn putback" aria-label=${`Put back: ${personName(g.row)}`} @click=${() => restore(g)}>Put back</button></div>`;
+  }) : nothing}
       ${save(['people'], () => (mode === 'house' ? savePeople(host) : saveSettings(host, ['people'])))}
       ${mode === 'house' ? settingsPins(host) : nothing}
 
       <h3 class="sh">Names and hiding</h3>
-      ${ownList('hide', 'This tablet has its own hide list. What the house hides doesn’t count here, except people.', 'Use the house’s hide list')}
+      ${ownNames ? ownList('hide', 'This tablet has its own names and hide list. What the house names or hides doesn’t count here, except hidden people.', 'Use the house’s names and hide list')
+    : ownList('hide', 'This tablet has its own hide list. What the house hides doesn’t count here, except people.', 'Use the house’s hide list')}
       <h4 class="sub hidhead">Hidden now (${hiddenNow.length})</h4>
       <div class="setlist hidlist">
         ${hiddenNow.map((r) => html`<div class="setrow hidrow" data-kind=${r.kind}>
@@ -705,6 +720,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       </div>
       ${showsPerson ? html`<p class="muted small hidpeople">${mode === 'house' ? 'Hiding a person removes them everywhere, also from the PIN pad. They can’t unlock the tablet until you show them again.'
         : 'People are hidden for the whole house. An admin does that from their phone.'}</p>` : nothing}
+      ${mode === 'tablet' && !ownNames && host.tabletLayer.hide === undefined ? html`<p class="muted small ownfirst">Saving gives this tablet its own names and hide list.</p>` : nothing}
       ${save(['names', 'hide'])}
 
       <h3 class="sh">Appliances</h3>
@@ -714,8 +730,8 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       </div>
       ${save(['fridgeDoorMinutes', 'cooktopAlertMinutes'])}
 
-      ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small">Clears everything saved here; the YAML settings apply again.</p>
+      ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small resetnote">${coded('Clears everything saved here; the YAML settings apply again. Kid PINs given here end too: a kid with a Home Assistant login then counts as a grown-up, unless `adults` in the YAML settings says who is one.')}</p>
         <hold-button label="Hold to reset" duration="2000" ?disabled=${cutOff(host)} @confirm=${() => resetSettings(host)}></hold-button>`
-    : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" @click=${() => resetSettings(host)}>Use house settings</button></div>` : nothing}
+    : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" ?disabled=${cutOff(host)} @click=${() => resetSettings(host)}>Use house settings</button></div>` : nothing}
     </div>`;
 }

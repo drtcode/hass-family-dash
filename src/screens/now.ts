@@ -14,7 +14,7 @@ import {
 import { rain, type RainPer } from '../rain';
 import { openSettings } from './settings';
 import { isDown, arrSetup, type ArrApp } from '../arr';
-import { clock, dayLabel, dayOffset, hour24, longDate, shortHour } from '../time';
+import { clock, dayKey, dayLabel, dayOffset, hour24, longDate, shortHour } from '../time';
 import type { CalEvent, Forecast } from '../types';
 import { tapPerson } from './kidsafe';
 import { pinKids } from '../kids';
@@ -128,12 +128,31 @@ export function renderStrip(host: FamilyDashPanel): TemplateResult {
 
 export function shownEvents(host: FamilyDashPanel): CalEvent[] { return host.events.filter(host.shownCal); }
 
+/**
+ * Where Now's left column scrolls by itself (the short wall tablet), Today gives up events until the column fits (I-108); elsewhere the page scrolls
+ * and Today shows all. The rule is TodayFitter in fit.ts; this measures. The key holds what changes the column's height but not the events shown, taken
+ * from all of the events (not the rows drawn: each step would then change the key and reset the rows, for ever).
+ */
+export function fitToday(host: FamilyDashPanel) {
+  const col = host.renderRoot.querySelector<HTMLElement>('main.now .cols > .col:not(.right)');
+  if (!col || host.phone || getComputedStyle(col).overflowY !== 'auto') {
+    host.todayFit.reset();
+    if (host.todayRows !== null) host.todayRows = null;
+    return;
+  }
+  const h = host.hass!;
+  const key = [col.clientHeight, col.querySelector<HTMLElement>('section[aria-labelledby="wm"]')?.offsetHeight ?? 0,
+    dayKey(host.now, h.config.time_zone), calendarsAvailable(h).offline.length, ...host.shownEvents.map((e) => `${e.uid ?? e.summary}@${e.start.getTime()}`)].join('|');
+  const rows = host.todayFit.step(host.todayRows, col.querySelectorAll('.agenda .ev').length, key, col.clientHeight - col.scrollHeight);
+  if (rows !== host.todayRows) host.todayRows = rows;
+}
+
 export function renderAgenda(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
   const tz = h.config.time_zone;
   const { offline } = calendarsAvailable(h);
   const upcoming = host.shownEvents.filter((e) => e.end.getTime() > host.now.getTime() || dayOffset(e.start, host.now, tz) === 0);
-  const max = host.phone ? 6 : 4;
+  const max = host.phone ? 6 : host.todayRows ?? 4;
   const allToday = upcoming.filter((e) => dayOffset(e.start, host.now, tz) <= 0);
   // Too many for the screen: drop what's already over first, then the latest.
   let todays = allToday;
@@ -221,7 +240,7 @@ export function moreTile(host: FamilyDashPanel, n: number, what: string, kind: '
 }
 
 export function sceneTile(host: FamilyDashPanel, s: { entity: string; name: string }): TemplateResult {
-  return html`<button class="tile ${host.pending[s.entity] ? 'recent' : ''}" title=${s.name} aria-label=${s.name} @click=${() => host.runScene(s.entity)}>
+  return html`<button class="tile ${host.pending[s.entity] ? 'recent' : ''}" title=${s.name} aria-label=${s.name} ?disabled=${cutOff(host)} @click=${() => host.runScene(s.entity)}>
       ${icon(mdiPalette)}<span class="two">${s.name}</span>
     </button>`;
 }

@@ -535,8 +535,7 @@ export default async function (part) {
         check('Add off: when the app answers again, Add comes back by itself', await p.locator('dash-modal .addoffnote').count() === 0 && !(await p.locator('dash-modal .addsearch button').isDisabled())
           && await p.locator('dash-modal .frow button.addbtn').first().isEnabled());
         await page.evaluate(() => { window.__DASH_OFFLINE__ = true; window.dispatchEvent(new Event('offline')); }); await settled(page);
-        const off = (await p.locator('dash-modal .addoffnote').textContent()).trim();
-        check('Add off: offline says "This screen is offline" and disables Search', off === 'This screen is offline. Adding is off until it’s back.' && await p.locator('dash-modal .addsearch button').isDisabled(), off);
+        check('Add off: offline, there is no note (the line on top says why) and Search is off', await p.locator('dash-modal .addoffnote').count() === 0 && await p.locator('dash-modal .addsearch button').isDisabled());
         await page.close();
       }
       {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Fitter, fitKey, fitStep, type FitMeasure, type FitState } from '../src/fit.ts';
+import { Fitter, TodayFitter, fitKey, fitStep, type FitMeasure, type FitState } from '../src/fit.ts';
 
 // A fake column: other cards take `base`, the two titles `titles`, and each row of tiles its own height (gap included).
 interface Fake { sceneRow: number; lightRow: number; titles: number; base: number }
@@ -169,4 +169,64 @@ test('Fitter: stops after too many changes with no input changing, says so once,
   const again = fitter.step(s, lying(420, s));
   assert.equal(again.stopped, false);
   assert.ok(!same(again.state, frozen), 'fitting resumed');
+});
+
+// ---------- Today on Now's left column (I-108) ----------
+
+test('Today: a new key starts again from all, and steps at once when it was showing all', () => {
+  const f = new TodayFitter();
+  assert.equal(f.step(null, 4, 'a', 0), null, 'it fits');
+  assert.equal(f.step(null, 4, 'b', -40), 3, 'a new key with all showing: measured with all, so it gives one up');
+  assert.equal(f.step(3, 3, 'c', -40), null, 'a new key with a cut list: all again, then measure');
+  assert.equal(f.step(null, 4, 'c', -40), 3);
+});
+
+test('Today: the same key gives up one event while the column overflows, and keeps the answer when it fits', () => {
+  const f = new TodayFitter();
+  f.step(null, 4, 'k', 0);
+  assert.equal(f.step(null, 4, 'k', -2), 3);
+  assert.equal(f.step(3, 3, 'k', -30), 2);
+  assert.equal(f.step(2, 2, 'k', -1), 2, '1 px short is rounding, not overflow');
+  assert.equal(f.step(2, 2, 'k', 0), 2);
+  assert.equal(f.step(2, 2, 'k', 80), 2, 'spare room never grows it back under the same key');
+});
+
+test('Today: never fewer than one event', () => {
+  const f = new TodayFitter();
+  f.step(null, 2, 'k', -5);
+  assert.equal(f.step(1, 1, 'k', -200), 1);
+  assert.equal(f.step(null, 0, 'k', -200), null, 'no events: nothing to give up');
+});
+
+test('Today: reset forgets the key, so the next measure starts from all', () => {
+  const f = new TodayFitter();
+  f.step(null, 4, 'k', -5);
+  f.reset();
+  assert.equal(f.step(3, 3, 'k', -40), null);
+});
+
+test('Today: whatever the heights, one key settles within three steps', () => {
+  // Rows of random heights, a day header before each later day's rows, "N more today" and a random room. The panel's rule for what a max draws.
+  let seed = 1;
+  const rnd = (n: number) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  for (let t = 0; t < 2000; t++) {
+    const today = rnd(7), later = rnd(6), heights = Array.from({ length: today + later }, () => 40 + rnd(40)), room = rnd(360);
+    const drawn = (max: number) => {
+      const shownToday = Math.min(today, max), more = today - shownToday;
+      const shownLater = Math.min(later, Math.max(0, max - shownToday - (more ? 1 : 0)));
+      const h = heights.slice(0, shownToday).reduce((a, b) => a + b, 0) + heights.slice(today, today + shownLater).reduce((a, b) => a + b, 0)
+        + (more ? 24 : 0) + (shownLater ? 24 : 0);
+      return { shown: shownToday + shownLater, free: room - h };
+    };
+    const f = new TodayFitter();
+    let rows: number | null = null, steps = 0, settled = false;
+    for (let i = 0; i < 10; i++) {
+      const d = drawn(rows ?? 4);
+      const next: number | null = f.step(rows, d.shown, 'k', d.free);
+      if (next === rows) { settled = true; break; }
+      assert.ok(next !== null && next < (rows ?? 5), `only down: ${rows} to ${next}`);
+      rows = next; steps++;
+    }
+    assert.ok(settled && steps <= 3, `case ${t}: ${steps} steps`);
+  }
 });

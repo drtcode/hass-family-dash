@@ -58,6 +58,31 @@ export default async function () {
       }
       await page.close();
     }
+    // I-106: a title's sheet says how old it is: only the time while cut (the line on top says why), the app's words and the time when the app is down
+    for (const [form, vp] of [['1097', { width: 1097, height: 617 }], ['phone', { width: 390, height: 844 }]]) {
+      const page = await lib('?sun=up&arr=1&arrqueue=library', 'TV', vp);
+      const p = panel(page);
+      await show(page, 'Backyard Rangers'); // Paused
+      const row = p.locator('dash-modal .arrstale');
+      const words = async () => (await row.count()) ? (await row.textContent()).replace(/\s+/g, ' ').trim() : '';
+      const age = /^Showing what was here at \d{1,2}:\d{2}( [AP]M)?\.$/i;
+      const offline = async (off) => { await page.evaluate((o) => { window.__DASH_OFFLINE__ = o; window.dispatchEvent(new Event(o ? 'offline' : 'online')); }, off); await settled(page); };
+      const away = async (off) => { await page.evaluate((o) => window.dash.socket(!o), off); await settled(page); };
+      const appDown = async (down) => { await page.evaluate(async (d) => { window.__ARR__.down = d; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); }, down); await settled(page); };
+      check(`Show sheet (age, ${form}): no row while all is well`, await row.count() === 0);
+      for (const [what, cut] of [['offline', offline], ['disconnected', away]]) {
+        await cut(true);
+        check(`Show sheet (age, ${form}, ${what}): only the time, under the title, with no button`, age.test(await words()) && await row.locator('button').count() === 0
+          && await row.evaluate((e) => e.previousElementSibling?.classList.contains('showhead') === true && getComputedStyle(e).marginBottom === '0px'), await words());
+        await cut(false);
+        check(`Show sheet (age, ${form}, ${what}): gone when the connection is back`, await until(async () => await row.count() === 0), await words());
+      }
+      await appDown('1');
+      check(`Show sheet (age, ${form}): after two misses, the app’s words and the time, with no button`, /^.*Sonarr.*\. Showing what was here at \d{1,2}:\d{2}( [AP]M)?\.$/i.test(await words()) && await row.locator('button').count() === 0, await words());
+      await appDown('');
+      check(`Show sheet (age, ${form}): gone when the app answers again`, await until(async () => await row.count() === 0), await words());
+      await page.close();
+    }
     { // &arrqueue=library (v0.38): an episode in the queue says what its download does, amber only while it moves
       const page = await lib('?sun=up&arr=1&arrqueue=library');
       const p = panel(page);

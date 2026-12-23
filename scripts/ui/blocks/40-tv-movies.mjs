@@ -97,7 +97,8 @@ export default async function (part) {
       check('TV & Movies (queue states): the long count stays inside the card', await p.locator('.dlq').evaluate((c) => c.scrollWidth <= c.clientWidth + 1));
       await page.close();
     }
-    // I-098: the library says it is old while the screen is offline or Home Assistant is disconnected, with no Try again
+    // I-098, I-105: the library says how old it is while the screen is offline or Home Assistant is disconnected, with no Try again; the
+    // reason is the line on top of the screen (block 58), so the row doesn't repeat it
     if (part(1)) for (const [form, vp] of [['1097', { width: 1097, height: 617 }], ['phone', { width: 390, height: 844 }]]) {
       const { page } = await media('?sun=up&arr=1&arrqueue=library', vp);
       const p = panel(page);
@@ -111,16 +112,16 @@ export default async function (part) {
       const away = async (off) => { await page.evaluate((o) => window.dash.socket(!o), off); await settled(page); };
       const appDown = async (down) => { await page.evaluate(async (d) => { window.__ARR__.down = d; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); }, down); await settled(page); };
       check(`TV & Movies (stale, ${form}): no line while all is well`, await line.count() === 0);
-      for (const [what, cut, why] of [['offline', offline, 'This screen is offline.'], ['disconnected', away, 'Can’t reach Home Assistant.']]) {
-        const shows = new RegExp(`^${why.replace('.', '\\.')} Showing what was here at \\d{1,2}:\\d{2}`);
+      for (const [what, cut] of [['offline', offline], ['disconnected', away]]) {
+        const shows = /^Showing what was here at \d{1,2}:\d{2}( [AP]M)?\.$/i;
         await cut(true);
-        check(`TV & Movies (stale, ${form}, ${what}): the line says why and when, with no Try again`, shows.test(await words()) && await retry() === 0, await words());
+        check(`TV & Movies (stale, ${form}, ${what}): the row says only when, with no Try again`, shows.test(await words()) && await retry() === 0, await words());
         check(`TV & Movies (stale, ${form}, ${what}): the Paused chip stays`, await paused() > 0);
         await cut(false);
         check(`TV & Movies (stale, ${form}, ${what}): the line goes when the connection is back`, await until(async () => await line.count() === 0), await words());
         await cut(true);
         await appDown('1');
-        check(`TV & Movies (stale, ${form}, ${what}, app down too): still the screen’s reason, with no Try again`, shows.test(await words()) && await retry() === 0, await words());
+        check(`TV & Movies (stale, ${form}, ${what}, app down too): still only the time, with no Try again`, shows.test(await words()) && await retry() === 0, await words());
         await cut(false);
         check(`TV & Movies (stale, ${form}, ${what}, app down too): connected again, the app’s reason with Try again`, await until(async () => /Sonarr/.test(await words()) && await retry() === 1), await words());
         await appDown('');

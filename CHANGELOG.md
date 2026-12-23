@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.44.0
+- **Changed:** when the screen is offline or Home Assistant is disconnected, a line at the top of every screen and open sheet says so, and every control that changes something is off and dimmed. It keeps the state it had. Looking around still works.
+- **Changed:** on the wall tablet, **Today** shows fewer events when the left column doesn’t fit, and says how many more.
+- A show’s or movie’s page says how old its list is, such as a **Paused** from an hour ago.
+- **Fixed:** on a phone, Climate no longer prints text over text. Long notice titles stay inside their chips. In **Manage chores** on a phone, the chore’s name stays in view as you scroll.
+- **Fixed:** people keep their colour when you move someone. An old **People** sheet no longer undoes a link or a removal made on another screen.
+- **Fixed:** a tablet with its own names says so, and its button returns the names with the hide list.
+- **Hold to reset** now says that it ends the kid PINs given in Settings.
+- **No need to run `--arr` again.**
+
 ## v0.43.1
 - **Changed:** **Manage chores** has one **Import / Export** menu: **Export**, **Export with photos**, **CSV template** and **Import**.
 - **Changed:** in **Manage chores > Categories**, you pick a category’s icon from a grid of icons. Each category fits on one line on a phone.

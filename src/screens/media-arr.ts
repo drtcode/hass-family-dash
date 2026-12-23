@@ -15,7 +15,7 @@ import {
   type Profile, type Series, type ShowVM, isDown, queueVMs,
 } from '../arr';
 import { openPad } from './kidsafe';
-import { atTime, icon, posterImg } from './shared';
+import { atTime, cutOff, icon, posterImg } from './shared';
 
 // ---------- TV & Movies (Sonarr, Radarr) ----------
 
@@ -168,7 +168,7 @@ export function setLibView(host: FamilyDashPanel, tab: ArrTab, patch: Partial<Li
 
 /** Find found nothing: open Add for this tab with the words typed and look them up now (no PIN: Add opens as ever; adding a result keeps its own lock). */
 export function searchFor(host: FamilyDashPanel, tab: ArrTab, term: string, e: Event) {
-  if (addOff(host.arrHealth[appOf(tab)], host.online)) return;
+  if (addOff(host.arrHealth[appOf(tab)], !cutOff(host))) return;
   openArrAdd(host, tab, e);
   host.arrFound = null; // an earlier search's list must not show while this one runs
   host.arrAddQ = term.trim().slice(0, 100);
@@ -264,7 +264,7 @@ export async function arrUndoDelete(host: FamilyDashPanel, vm: ShowVM) {
   const h = host.hass!;
   const app = appOf(vm.kind);
   const key = `${vm.kind}${vm.id}`;
-  if (host.arrUndo?.state === 'busy' || addOff(host.arrHealth[app], host.online) || !arrCanUndo(h, app)) return;
+  if (host.arrUndo?.state === 'busy' || addOff(host.arrHealth[app], !cutOff(host)) || !arrCanUndo(h, app)) return;
   host.arrUndo = { key, state: 'busy', title: vm.title };
   try {
     const list = listOf<Tag>(await arrCall(h, TAG_CMD[app]));
@@ -306,8 +306,8 @@ export function sheetMarked(host: FamilyDashPanel): TemplateResult {
       ${sections.map(({ tab, rows }) => {
     const app = appOf(tab);
     const hl = host.arrHealth[app];
-    const off = addOff(hl, host.online);
-    const note = undoOffNote(hl, host.online, atTime(hl?.okAt ?? 0, h.config.time_zone));
+    const off = addOff(hl, !cutOff(host));
+    const note = undoOffNote(hl, !cutOff(host), hl?.okAt ? atTime(hl.okAt, h.config.time_zone) : '');
     return html`<section aria-label=${tab === 'tv' ? 'TV shows' : 'Movies'}>
           <h3>${tab === 'tv' ? 'TV shows' : 'Movies'}</h3>
           ${note ? html`<p class="markednote" role="status">${note}</p>` : nothing}
@@ -401,7 +401,7 @@ export function openArrAdd(host: FamilyDashPanel, tab: ArrTab, e?: Event, resume
 
 export async function arrLookup(host: FamilyDashPanel, tab: ArrTab) {
   const term = host.arrAddQ.trim().slice(0, 100);
-  if (!term || addOff(host.arrHealth[appOf(tab)], host.online)) return; // HA4: nothing is sent while the app is down or the screen is offline
+  if (!term || addOff(host.arrHealth[appOf(tab)], !cutOff(host))) return; // HA4: nothing is sent while the app is down or the screen is cut off
   closePop(host, false);
   host.arrFound = { tab, list: host.arrFound?.tab === tab ? host.arrFound.list : null, busy: true, err: '' };
   try {
@@ -472,8 +472,8 @@ export function arrDefaultPerson(host: FamilyDashPanel): string {
 
 export function sheetArrAdd(host: FamilyDashPanel, tab: ArrTab): TemplateResult {
   const f = host.arrFound?.tab === tab ? host.arrFound : null;
-  const off = addOff(host.arrHealth[appOf(tab)], host.online);
-  const note = addOffNote(host.arrHealth[appOf(tab)], host.online);
+  const off = addOff(host.arrHealth[appOf(tab)], !cutOff(host));
+  const note = addOffNote(host.arrHealth[appOf(tab)], !cutOff(host));
   return html`<div class="addsheet">
       <form class="addsearch" role="search" @submit=${(e: Event) => { e.preventDefault(); arrLookup(host, tab); }}>
         <input class="arrq" type="search" enterkeyhint="search" maxlength="100" aria-label=${tab === 'tv' ? 'Find a show' : 'Find a movie'}
@@ -517,7 +517,7 @@ export function foundRow(host: FamilyDashPanel, tab: ArrTab, x: FoundVM): Templa
   const dflt = defaultTier(config.arr?.quality, config.arr?.[appOf(tab)]);
   const act = x.inLib ? html`<span class="tag">In library</span>`
     : a?.state === 'added' ? html`<span class="tag added">Added ✓</span>`
-    : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding' || addOff(host.arrHealth[appOf(tab)], host.online)} aria-haspopup="dialog"
+    : html`<button class="sbtn addbtn ${locked ? 'locked' : ''}" ?disabled=${a?.state === 'adding' || addOff(host.arrHealth[appOf(tab)], !cutOff(host))} aria-haspopup="dialog"
           @click=${(e: Event) => openArrPop(host, tab, x, e)}>${a?.state === 'adding' ? 'Adding…' : locked ? html`${icon(mdiLockOutline)}${lockWord(host, x.cert, dflt, dflt)}` : 'Add'}</button>`;
   return html`<div class="frow">
       <span class="pimg tiny">${posterImg(x)}</span>
@@ -590,7 +590,7 @@ export function placePop(host: FamilyDashPanel) {
 /** Add in the popover: the lock is worked out now (adult mode may have ended), the picks are remembered, the popover goes, then the gate. */
 export function popAdd(host: FamilyDashPanel, e: Event) {
   const pop = host.arrPop;
-  if (!pop || addOff(host.arrHealth[appOf(pop.tab)], host.online)) return;
+  if (!pop || addOff(host.arrHealth[appOf(pop.tab)], !cutOff(host))) return;
   const { tab, f, opt } = pop;
   const cfg = config.arr?.[appOf(tab)];
   const dflt = defaultTier(config.arr?.quality, cfg);
@@ -626,7 +626,7 @@ export function addPop(host: FamilyDashPanel, pop: NonNullable<FamilyDashPanel['
           @click=${() => set({ tags: on.has(t.id) ? opt.tags.filter((x) => x !== t.id) : [...opt.tags, t.id] })}>${on.has(t.id) ? icon(mdiCheck) : nothing}${t.name}</button>`)}</div>` : nothing}
         <div class="popfoot">
           <button class="popcancel" @click=${() => closePop(host, true)}>Cancel</button>
-          <button class="popadd ${locked ? 'locked' : ''}" ?disabled=${addOff(host.arrHealth[app], host.online)} @click=${(e: Event) => popAdd(host, e)}>${locked ? html`${icon(mdiLockOutline)}${lockWord(host, f.cert, opt.quality, dflt)}` : 'Add'}</button>
+          <button class="popadd ${locked ? 'locked' : ''}" ?disabled=${addOff(host.arrHealth[app], !cutOff(host))} @click=${(e: Event) => popAdd(host, e)}>${locked ? html`${icon(mdiLockOutline)}${lockWord(host, f.cert, opt.quality, dflt)}` : 'Add'}</button>
         </div>
       </div>`;
 }

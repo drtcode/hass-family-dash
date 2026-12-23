@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, bestState, queueWord, queueStates, type QueueState, type OffGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, staleNote, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, bestState, queueWord, queueStates, type QueueState, type OffGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, staleWords, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -293,16 +293,17 @@ test('bestState and queueWord (v0.38): a title with several downloads says the o
   assert.deepEqual(order.map(queueWord), ['Downloading', 'Adding…', 'Waiting', 'Paused', 'Stuck', 'Failed', 'Offline', 'Can’t add']);
 });
 
-test('staleNote (v0.39): why the library is old; this screen first, then Home Assistant, then the app', () => {
+test('staleWords: while cut only the age; the app’s words and the age after two misses; else nothing', () => {
   const down = nextHealth(nextHealth(undefined, 'Sonarr isn’t answering', 1), 'Sonarr isn’t answering', 2);
   const blip = nextHealth(undefined, 'Sonarr isn’t answering', 1);
-  assert.equal(staleNote(undefined, true, true), '');
-  assert.equal(staleNote(blip, true, true), '', 'one miss is not news');
-  assert.equal(staleNote(down, true, true), 'Sonarr isn’t answering');
-  assert.equal(staleNote(undefined, false, true), 'This screen is offline');
-  assert.equal(staleNote(undefined, true, false), 'Can’t reach Home Assistant');
-  assert.equal(staleNote(down, false, false), 'This screen is offline', 'offline wins');
-  assert.equal(staleNote(down, true, false), 'Can’t reach Home Assistant', 'the socket wins over the app');
+  const age = 'Showing what was here at 1:52 PM.';
+  assert.equal(staleWords(undefined, false, '1:52 PM'), null);
+  assert.equal(staleWords(blip, false, '1:52 PM'), null, 'one miss is not news');
+  assert.deepEqual(staleWords(down, false, '1:52 PM'), { why: 'Sonarr isn’t answering', age });
+  assert.deepEqual(staleWords(down, false, ''), { why: 'Sonarr isn’t answering', age: '' });
+  assert.deepEqual(staleWords(undefined, true, '1:52 PM'), { why: '', age });
+  assert.deepEqual(staleWords(down, true, '1:52 PM'), { why: '', age }, 'the cut wins over the app');
+  assert.equal(staleWords(down, true, ''), null, 'cut with no good answer yet: nothing to say');
 });
 
 test('queueStates: one state per show, movie or episode; a record without the id is left out', () => {
@@ -762,7 +763,7 @@ test('Preview on Add: a found movie carries its trailer id; a found show never d
 
 // ---------- v0.30: Add off while the app is down, Replace, the library's per-tab switches ----------
 
-test('addOff: down after two misses, or the screen offline; one blip is not news', () => {
+test('addOff: down after two misses, or the screen cut off; one blip is not news', () => {
   const h = (fails: number) => ({ fails, since: 1, msg: 'Couldn’t reach Radarr', okAt: 0 });
   assert.equal(addOff(h(0), true), false);
   assert.equal(addOff(h(1), true), false);
@@ -771,7 +772,7 @@ test('addOff: down after two misses, or the screen offline; one blip is not news
   assert.equal(addOff(h(0), false), true, 'offline: off');
   assert.equal(addOffNote(h(0), true), '');
   assert.equal(addOffNote(h(2), true), 'Couldn’t reach Radarr. Adding is off until it’s back.');
-  assert.equal(addOffNote(h(2), false), 'This screen is offline. Adding is off until it’s back.');
+  assert.equal(addOffNote(h(2), false), '', 'cut: the line on top says why');
 });
 
 test('replaceData: a whole number above 0 only', () => {
@@ -907,10 +908,12 @@ test('markedVMs: from the fresh list, else what was there; by id, in A–Z order
   assert.deepEqual(names(markedVMs([], fresh, [4, 5])), ['4:Twin', '5:Twin'], 'two ids with one title are two rows');
 });
 
-test('undoOffNote: the app’s words and the time while it is down; the offline words win; nothing when Undo is on', () => {
+test('undoOffNote: the app’s words and the time while it is down; only the time while cut; nothing when Undo is on', () => {
   const down = { fails: 2, since: 1, msg: 'Couldn’t reach Radarr', okAt: 5 };
   assert.equal(undoOffNote(down, true, '3:12 PM'), 'Couldn’t reach Radarr. Showing what was here at 3:12 PM. Undo is off until it’s back.');
-  assert.equal(undoOffNote(down, false, '3:12 PM'), 'This screen is offline. Showing what was here at 3:12 PM. Undo is off until it’s back.');
+  assert.equal(undoOffNote(down, false, '3:12 PM'), 'Showing what was here at 3:12 PM.');
+  assert.equal(undoOffNote(undefined, false, '3:12 PM'), 'Showing what was here at 3:12 PM.');
+  assert.equal(undoOffNote(undefined, false, ''), '');
   assert.equal(undoOffNote({ ...down, fails: 1 }, true, '3:12 PM'), '', 'one blip');
   assert.equal(undoOffNote(undefined, true, '3:12 PM'), '');
 });

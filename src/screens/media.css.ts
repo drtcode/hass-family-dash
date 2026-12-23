@@ -230,6 +230,7 @@ export const mediaStyles = css`
   .cmdbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; -webkit-user-select: all; -webkit-touch-callout: default; }
   /* The show sheet (v0.22): a bare dialog; only the seasons scroll. */
   .showsheet { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+  .showsheet .arrstale { margin: 0; } /* the sheet's gap spaces it */
   .showhead { display: grid; grid-template-columns: 60px minmax(0, 1fr) 56px; gap: 16px; align-items: start; }
   .showhead .pimg.hd { width: 60px; height: 88px; aspect-ratio: auto; border-radius: 10px; }
   .showhead .pimg.hd .pmono { font-size: 20px; left: 8px; bottom: 6px; }
