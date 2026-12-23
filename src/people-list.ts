@@ -80,7 +80,7 @@ export const rowId = (p: PersonCfg): string => p.entity ?? `name:${p.name ?? ''}
 /** What Settings → People keeps while the sheet is open. */
 export interface PeopleUi {
   /** The open line, and the person picked in the Link line ('' is nobody). */
-  open: { row: string; line: 'more' | 'link'; to: string } | null;
+  open: { row: string; line: 'link'; to: string } | null;
   /** The rows Remove took out, with their place. Save takes the people to remove from here only. */
   gone: Array<{ row: PersonCfg; at: number }>;
   /** The keys on the list when the sheet opened (then: the keys it wrote). Someone not in it was added elsewhere. */

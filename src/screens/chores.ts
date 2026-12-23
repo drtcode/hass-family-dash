@@ -5,6 +5,7 @@
 // so a rule such as "view only on the kid-safe tablet" or "no action while the snapshot is stale" is written once.
 // The rules themselves are src/chores.ts (pure); the calls are src/chores-api.ts. Nothing here renders when choresOn() is false (HA5).
 import type { FamilyDashPanel } from '../panel';
+import { closePopMenu, placeMenu } from './shared';
 import { chorePeople, meKey, pinKids } from '../kids';
 import { html, nothing, type TemplateResult } from 'lit';
 import {
@@ -897,16 +898,7 @@ async function runImport(host: FamilyDashPanel) {
   say(importedText(pics, missing, plan), true);
 }
 
-const closeIo = (e: Event) => (e.currentTarget as HTMLElement).closest<HTMLElement>('.ch-io')?.hidePopover();
-const closeMenu = (host: FamilyDashPanel) => host.renderRoot.querySelector<HTMLElement>('.ch-io')?.hidePopover();
-/** The Import / Export menu is in the top layer: put it under its button, right edges lined up, 8 px from every edge. */
-function placeIo(e: Event) {
-  const pop = e.currentTarget as HTMLElement, btn = pop.previousElementSibling;
-  if (!btn || !pop.matches(':popover-open')) return;
-  const r = btn.getBoundingClientRect();
-  pop.style.left = `${Math.max(8, Math.min(innerWidth - 8 - pop.offsetWidth, r.right - pop.offsetWidth))}px`;
-  pop.style.top = `${Math.max(8, Math.min(innerHeight - 8 - pop.offsetHeight, r.bottom + 8))}px`;
-}
+const closeMenu = (host: FamilyDashPanel) => host.renderRoot.querySelector<HTMLElement>('#ch-io')?.hidePopover();
 
 export function sheetManage(host: FamilyDashPanel): TemplateResult {
   const c = ctx(host);
@@ -927,21 +919,21 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
     return html`<div class="ch-catrow">
     <input class="ch-in" type="text" maxlength="40" .value=${name} aria-label=${id ? `Name of ${name}` : 'New category name'} placeholder=${id ? '' : 'New category'}>
     <button class="ch-btn ch-n48 ch-pick" popovertarget=${pop} aria-label=${`Icon: ${ICON_WORD[ic] ?? ICON_WORD.other}`}>${icon(categoryIcon(ic))}${icon(mdiChevronDown)}</button>
-    <div id=${pop} class="ch-io ch-icons" popover role="group" aria-label="Icon" @toggle=${placeIo}>${ICON_KEYS.map((k) => html`<button class="ch-btn ch-n48" aria-label=${ICON_WORD[k]} title=${ICON_WORD[k]} aria-pressed=${k === ic ? 'true' : 'false'}
-      @click=${(e: Event) => { closeIo(e); ui(host, { catIcons: { ...host.choresUi.catIcons, [key]: k } }); }}>${icon(categoryIcon(k))}</button>`)}</div>
+    <div id=${pop} class="popmenu ch-icons" popover role="group" aria-label="Icon" @toggle=${placeMenu}>${ICON_KEYS.map((k) => html`<button class="ch-btn ch-n48" aria-label=${ICON_WORD[k]} title=${ICON_WORD[k]} aria-pressed=${k === ic ? 'true' : 'false'}
+      @click=${(e: Event) => { closePopMenu(e); ui(host, { catIcons: { ...host.choresUi.catIcons, [key]: k } }); }}>${icon(categoryIcon(k))}</button>`)}</div>
     <button class="ch-btn ch-save" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, ic, id)}>${id ? 'Save' : '+ Add'}</button></div>`;
   };
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
         <div class="ch-hb"><button class="ch-btn" popovertarget="ch-io">Import / Export${icon(mdiChevronDown)}</button>
-          <div id="ch-io" class="ch-io" popover @toggle=${placeIo}>
+          <div id="ch-io" class="popmenu ch-io" popover @toggle=${placeMenu}>
             <div role="group" aria-labelledby="ch-io-ex"><p class="muted" id="ch-io-ex">Export</p>
-              <button class="ch-btn ch-n48" @click=${(e: Event) => { closeIo(e); exportChores(host); }}>Export</button>
+              <button class="ch-btn ch-n48" @click=${(e: Event) => { closePopMenu(e); exportChores(host); }}>Export</button>
               ${hasPeople(c.snap) ? html`<button class="ch-btn ch-n48" ?disabled=${!!exp} @click=${() => exportWithPhotos(host)}>${exp ? `Getting photo ${exp.n} of ${exp.total}…` : 'Export with photos'}</button>` : nothing}</div>
             <div role="group" aria-labelledby="ch-io-im"><p class="muted" id="ch-io-im">Import</p>
-              <button class="ch-btn ch-n48" @click=${(e: Event) => { closeIo(e); saveFile(csvTemplate(), 'text/csv', CSV_TEMPLATE_NAME); }}>CSV template</button>
+              <button class="ch-btn ch-n48" @click=${(e: Event) => { closePopMenu(e); saveFile(csvTemplate(), 'text/csv', CSV_TEMPLATE_NAME); }}>CSV template</button>
               <label class="ch-btn ch-file ch-n48">Import<input class="ch-vh" type="file" accept=".json,.csv,application/json,text/csv" aria-label="Import" ?disabled=${off(host)}
-                @change=${(e: Event) => { const i = e.target as HTMLInputElement; closeIo(e); void readImport(host, i.files?.[0]); i.value = ''; }}></label></div></div>
+                @change=${(e: Event) => { const i = e.target as HTMLInputElement; closePopMenu(e); void readImport(host, i.files?.[0]); i.value = ''; }}></label></div></div>
           <button class="addbtn" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, {})}>${icon(mdiPlus)}Add chore</button></div></div>
       <p class="muted ch-note">CSV: one chore per row. Where is a room or floor by name; empty means the whole house. Who is a first name; empty means anyone.</p>
       ${imp ? html`<div class="ch-imp" role="status"><p>${imp.text}</p>

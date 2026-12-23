@@ -261,15 +261,15 @@ export default async function (part) {
     const tab = await h.page('?sun=up&user=kiosk&kids=1', TAB);
     await openSettings(admin);
     await more(admin, 'Kai');
-    const buttons = () => rowOf(admin, 'Kai').locator('.moreline button').allTextContents().then((l) => l.map((t) => t.trim()).join('+'));
-    check(`More (${at}): a name-only person has Link, Hide and Remove`, (await buttons()) === 'Link to Home Assistant+Hide+Remove' && (await rowOf(admin, 'Kai').locator('.pmore').getAttribute('aria-expanded')) === 'true', await buttons());
+    const buttons = () => rowOf(admin, 'Kai').locator('.moreline:popover-open button').allTextContents().then((l) => l.map((t) => t.trim()).join('+'));
+    check(`More (${at}): a name-only person has Link, Hide and Remove`, (await buttons()) === 'Link to Home Assistant+Hide+Remove' && (await rowOf(admin, 'Kai').locator('.moreline').evaluate((e) => e.matches(':popover-open'))), await buttons());
     const size = at < 760 ? 48 : 56;
-    const tall = await rowOf(admin, 'Kai').locator('.pmore, .moreline button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    const tall = await rowOf(admin, 'Kai').locator('.pmore, .moreline:popover-open button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
     check(`More (${at}): the buttons are ${size} px`, tall.length === 4 && tall.every((n) => n === size), tall.join(','));
     check(`More (${at}): nothing overflows sideways`, await sheet(admin).evaluate((e) => e.scrollWidth <= e.clientWidth + 1) && await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await more(admin, 'Robin');
-    check(`More (${at}): one line is open at a time, and a grown-up with a person has Remove only`, (await sheet(admin).locator('.moreline').count()) === 1
-      && (await rowOf(admin, 'Robin').locator('.moreline button').allTextContents()).join() === 'Remove');
+    check(`More (${at}): one menu is open at a time, and a grown-up with a person has Remove only`, (await sheet(admin).locator('.moreline:popover-open').count()) === 1
+      && (await rowOf(admin, 'Robin').locator('.moreline:popover-open button').allTextContents()).join() === 'Remove');
     await admin.evaluate(() => window.dash.socket(false)); await settled(admin);
     await more(admin, 'Kai');
     check(`More (${at}): offline, Link and Hide are off and the section says why`, await rowOf(admin, 'Kai').locator('.mlink').isDisabled() && await rowOf(admin, 'Kai').locator('.mhide').isDisabled()
