@@ -224,7 +224,7 @@ export const mediaStyles = css`
   .setsheet .arrline .arrlbl input.arrurl { width: 28ch; max-width: 100%; }
   .arrline .sbtn { min-height: var(--tap); }
   .arrconn .arrst:empty { display: none; }
-  .arrst { font-size: 14px; color: var(--muted); }
+  .arrst, .arrask { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
   .arrst.ok { color: var(--ink); font-weight: 600; }
   .arrst.bad { color: var(--alert); font-weight: 600; }
   .cmdbox { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; -webkit-user-select: all; -webkit-touch-callout: default; }

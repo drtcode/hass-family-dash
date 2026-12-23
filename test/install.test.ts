@@ -2,7 +2,7 @@
 // and a local server for the Supervisor, which runs the house's own update.py as the shell command does.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARGS, CHORES, CY, exec, fakeRepo, house, install, publish, put, release, server, snapshot, type Release } from './ha-helpers.ts';
 
@@ -119,9 +119,10 @@ test('arguments: flags in any order; an unknown flag or anything after COMMIT is
 
 /**
  * A Supervisor whose Home Assistant runs the house's update.py, with the marker loaded at the last restart. `early`: what the sensor
- * shows the first times it is asked, while Home Assistant is still starting (null: no such entity yet).
+ * shows the first times it is asked, while Home Assistant is still starting (null: no such entity yet). `before` runs just before
+ * each update, as a change made in the house while the installer runs.
  */
-async function supervisor(cfg: string, early: Array<string | null> = []) {
+async function supervisor(cfg: string, early: Array<string | null> = [], before: () => void = () => {}) {
   const calls: string[] = [];
   const waiting = [...early];
   const gh = await server({}, async (req, res, body) => {
@@ -138,6 +139,7 @@ async function supervisor(cfg: string, early: Array<string | null> = []) {
     if (req.url?.startsWith('/core/api/services/shell_command/family_dash_update')) {
       const { version } = JSON.parse(body);
       calls.push(version);
+      before();
       const r = await exec('python3', [join(cfg, 'family_dash/update.py'), shows() ?? 'unknown', version], { FAMILY_DASH_CONFIG: cfg, FAMILY_DASH_BASE: gh.url });
       return json({ changed_states: [], service_response: { stdout: r.out.trim(), stderr: '', returncode: r.code } });
     }
@@ -243,6 +245,38 @@ test('an existing house keeps the line\'s files when the latest signed release i
     assert.equal(signedNow.code, 0, signedNow.out);
     assert.deepEqual(calls, ['v1.2.0']);
     assert.equal(signedNow.read('family_dash/installed.txt'), 'v1.2.0\n');
+  } finally { await gh.close(); }
+});
+
+test('the updater finds a newer version installed: the last line says which', async () => {
+  const repo = fakeRepo('v1.2.0');
+  const cfg = house(CY, DASH);
+  // An update from the dashboard finishes while the installer runs.
+  const { gh } = await supervisor(cfg, [], () => put(join(cfg, 'family_dash/installed.txt'), 'v1.3.0\n'));
+  try {
+    publish(gh.files, 'v1.2.0', release(repo));
+    const r = await install(repo.dir, ARGS, { cfg, releases: [{ tag: 'v1.2.0' }], supervisor: gh.url });
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^==> Done\. v1\.3\.0 is installed, which is newer than v1\.2\.0\.$/m);
+    assert.doesNotMatch(r.out, /already installed/);
+  } finally { await gh.close(); }
+});
+
+test('installed.txt without the dashboard file: the run says so and stops; without installed.txt it installs', async () => {
+  const repo = fakeRepo('v1.1.0');
+  const cfg = house(CY, { 'family_dash/installed.txt': 'v1.1.0\n' });
+  const { gh } = await supervisor(cfg);
+  try {
+    publish(gh.files, 'v1.1.0', release(repo));
+    const r = await install(repo.dir, ARGS, { cfg, releases: [{ tag: 'v1.1.0' }], supervisor: gh.url });
+    assert.equal(r.code, 9, r.out);
+    assert.match(r.out, /installed\.txt says v1\.1\.0, but the dashboard file is missing\. Delete family_dash\/installed\.txt, then run this line again\./);
+    assert.doesNotMatch(r.out, /Done/);
+    assert.equal(r.read('www/family-dash/dash.js'), null);
+    rmSync(join(cfg, 'family_dash/installed.txt'));
+    const again = await install(repo.dir, ARGS, { cfg, releases: [{ tag: 'v1.1.0' }], supervisor: gh.url });
+    assert.equal(again.code, 0, again.out);
+    assert.equal(again.read('www/family-dash/dash.js'), 'dash v1.1.0\n');
   } finally { await gh.close(); }
 });
 

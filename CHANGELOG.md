@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.43.0
+- **Changed:** only an admin can change the Sonarr and Radarr addresses now. After the restart, open **Settings → Movies & TV**, check each address and tap **Save**. The TV and Movies tabs are hidden for the family until then.
+- **Hold to restart after this update** (TV & Movies changed). **No need to run `--arr` again.**
+- **Fixed:** after an install from Settings, a failed check shows **Check again**, and “Home Assistant isn’t back yet” shows even when Settings is closed. The installer’s last line says when a newer version is already installed.
+- For the maintainer: two timing-dependent checks no longer fail on a busy machine, and a build tool’s security advisories are cleared.
+
 ## v0.42.0
 - **Install TV & Movies or House chores from Settings:** in a house without them, an admin holds **Hold to install**. For TV & Movies, Settings then shows the line and the two keys to add by hand, each with **Copy**. Then **Hold to restart**. It needs a signed release installed.
 - **Changed:** a new house can install while the newest release waits for its signature. The installer takes the latest signed one and says so.

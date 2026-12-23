@@ -44,9 +44,11 @@ export default async function () {
     await page.close();
   }
   {
-    const { page } = await open('?sun=up&view=security&cams=hls');
-    await camOpen(page); await advance(page, 2500); // page time: the stream connects
-    check('Camera: native HLS plays, badge Live', (await badge(page)) === 'Live');
+    // Real timers: the harness's recorder and the video run in real time, so a page clock that jumps 4 s leaves a clip too short to play.
+    const { page } = await open('?sun=up&view=security&cams=hls', undefined, { clock: false });
+    await panel(page).locator('button.cam').first().click();
+    let b = '';
+    check('Camera: native HLS plays, badge Live', await until(async () => (b = await badge(page).catch(() => '')) === 'Live', 10_000), String(b));
     await page.close();
   }
   {

@@ -3,6 +3,7 @@
 // before v0.19, without add / quality; &arrold=019: v0.19.0, without the tag list; &arrtwins=0: before v0.18.1, without the _insecure twins;
 // ?arr=big: about 120 more invented titles on each tab, for search and A–Z, some with a Radarr-style sortTitle;
 // &arrold=021: v0.21, without the Watching calls; &arrold=023: v0.23, without the Delete calls).
+// &arraddr=moved (v0.43): a new package whose addresses are only in the old helpers; &arraddr=old: a package from before v0.43.0.
 // &arrold=032 (v0.34): a v0.32 package, everything but the unwatched-missing call (Undo stays). window.__ARR__.failOff = true makes that call fail.
 // &arrdel=1: Delete (v0.24) has run before: a show (Backyard Rangers, with a missing episode and a queue item) and a movie
 // (Clockwork Fox, with a queue item) already carry the "delete" tag (id 9), which exists in both apps; &arrdel=fail: both
@@ -216,7 +217,29 @@ export function arrMock(mode: string, now: Date) {
     input_text: { set_value: {} }, ...(twins ? { input_boolean: { turn_on: {}, turn_off: {} } } : {}),
   };
   const insecure: Record<string, string> = twins ? { 'input_boolean.family_dash_sonarr_insecure': 'off', 'input_boolean.family_dash_radarr_insecure': 'off' } : {};
-  const urls: Record<string, string> = mode === 'nourl' ? {} : { 'input_text.family_dash_sonarr_url': 'http://nas.local:8989', 'input_text.family_dash_radarr_url': 'http://nas.local:7878' };
+  // The address helpers. A new package (the default) has its address entries saved; &arraddr=moved: the addresses are only in
+  // the old helpers; &arraddr=old: a package from before v0.43.0 (as &arrold= and &arrtwins=0 stand for). ?arr=nourl: none.
+  const query = new URLSearchParams(location.search);
+  const kind = query.get('arraddr') ?? (query.get('arrold') || !twins ? 'old' : 'new');
+  const ADDRESS = { sonarr: 'http://nas.local:8989', radarr: 'http://nas.local:7878' };
+  const helpers: Record<string, { state: string; attributes: Record<string, unknown> }> = {};
+  for (const app of ['sonarr', 'radarr'] as const) {
+    const url = mode === 'nourl' ? '' : ADDRESS[app];
+    helpers[`input_text.family_dash_${app}_url`] = { state: kind === 'new' ? '' : url, attributes: { max: 255, ...(kind === 'old' ? {} : { unit_of_measurement: 'before v0.43.0' }) } };
+    if (kind === 'new' && url) helpers[`input_text.family_dash_${app}_address`] = { state: 'unknown', attributes: { max: 255, unit_of_measurement: url } };
+  }
+  /** Home Assistant's input_text/list, create and update. The entry's state follows a moment after the answer, as there. */
+  const ws = async (msg: Record<string, unknown>, admin: boolean, states: Record<string, unknown>, write: (id: string, p: Record<string, unknown>) => void) => {
+    const items = Object.keys(states).flatMap((id) => /^input_text\.(family_dash_\w+_address)$/.exec(id)?.[1] ?? []).map((id) => ({ id }));
+    if (msg.type === 'input_text/list') return items;
+    if (!admin) throw { code: 'unauthorized', message: 'Unauthorized' };
+    const { type, input_text_id, name, ...attributes } = msg;
+    let id = String(input_text_id);
+    if (type === 'input_text/create') id = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    else if (type !== 'input_text/update' || !items.some((i) => i.id === id)) throw { code: 'not_found', message: `Unable to find input_text_id ${id}` };
+    setTimeout(() => write(`input_text.${id}`, { entity_id: `input_text.${id}`, state: 'unknown', attributes: { ...attributes, friendly_name: name } }), 150);
+    return { id, name, ...attributes };
+  };
   const status = new URLSearchParams(location.search).get('arrstatus');
 
   /** A held call (window.__ARR__.hold): a copy of the answer as it was when the call was made, given at release(). */
@@ -346,5 +369,5 @@ export function arrMock(mode: string, now: Date) {
       default: return ok({ id: 1, status: 'queued' });
     }
   }
-  return { services, call, urls, insecure };
+  return { services, call, helpers, ws, insecure };
 }

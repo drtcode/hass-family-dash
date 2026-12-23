@@ -291,8 +291,17 @@ export default async function (part) {
     const p = panel(page);
     await open1(page, 'Backyard Rangers');
     await sheetTap(page);
+    // Hold the app's call back until the sheet is gone. The page clock also runs in real time, so on a busy machine
+    // the mock's 300 ms answer can beat Escape, and the message then lands on the sheet.
+    await page.evaluate(() => {
+      const h = window.dash.el.hass, real = h.callService.bind(h);
+      h.callService = (d, s, ...rest) => (s.endsWith('_replace')
+        ? new Promise((done) => { window.__release = () => done(real(d, s, ...rest)); }) : real(d, s, ...rest));
+    });
     await hold(page, sheet(page).locator('.showdl hold-button.rephold button'), 1250); // the hold fires at 1.2 s; the call still runs
     await page.keyboard.press('Escape'); await settled(page);
+    await until(async () => await sheet(page).count() === 0);
+    await page.evaluate(() => window.__release());
     await advance(page, 500);
     check('Replace (sheet closed, failure): the card’s row says what went wrong', await until(async () => /isn’t answering \(error 500\)/.test(await p.locator('.dlq .repmsg').textContent().catch(() => ''))) && await sheet(page).count() === 0, String(await p.locator('.dlq .repmsg').count()));
     await page.close();
