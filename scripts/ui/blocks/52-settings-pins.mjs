@@ -542,14 +542,18 @@ export default async function (part) {
     await openSettings(admin);
     const [first] = (await summary(admin)).map((r) => r[0]);
     await press(admin, rowOf(admin, first).locator('.pinbtn')); // the choice line is open as the connection drops
-    const off = () => panel(admin).locator('dash-modal .pinbtn, dash-modal .pinchoice button, dash-modal hold-button.unkid button').evaluateAll((els) => els.map((e) => e.disabled));
-    const said = () => panel(admin).locator('dash-modal .pinsoff').allTextContents();
-    check('People: the PIN buttons are on while connected', (await off()).every((d) => !d) && (await said()).length === 0);
-    await admin.evaluate(() => window.dash.socket(false)); await settled(admin);
-    check('People: the connection down turns the PIN buttons, the choice and Remove PIN off', await until(async () => { const d = await off(); return d.length >= 6 && d.every(Boolean); }), JSON.stringify(await off()));
-    check('People: and the section says why', (await said()).join('') === 'Offline. PIN changes, Link and Hide need Home Assistant.', JSON.stringify(await said()));
-    await admin.evaluate(() => window.dash.socket(true)); await settled(admin);
-    check('People: and back on when it returns', await until(async () => (await off()).every((d) => !d) && (await said()).length === 0));
+    await press(admin, panel(admin).locator('dash-modal .pinadmin button', { hasText: 'Allow PIN setup' })); // Close PIN setup now shows
+    const off = () => panel(admin).locator('dash-modal .pinbtn, dash-modal .pinchoice button, dash-modal hold-button.unkid button, dash-modal .pinadmin button').evaluateAll((els) => els.map((e) => e.disabled));
+    const pinsoff = () => panel(admin).locator('dash-modal .pinsoff').count();
+    check('People: the PIN buttons are on while connected', (await off()).every((d) => !d) && (await pinsoff()) === 0);
+    for (const [how, set] of [['disconnected', (up) => admin.evaluate((u) => window.dash.socket(u), up)],
+      ['offline', (up) => admin.evaluate((u) => { window.__DASH_OFFLINE__ = !u; window.dispatchEvent(new Event(u ? 'online' : 'offline')); }, up)]]) {
+      await set(false); await settled(admin);
+      check(`People (${how}): the PIN buttons, the choice, Remove PIN and PIN setup are off`, await until(async () => { const d = await off(); return d.length >= 8 && d.every(Boolean); }), JSON.stringify(await off()));
+      check(`People (${how}): the section says nothing of its own`, (await pinsoff()) === 0);
+      await set(true); await settled(admin);
+      check(`People (${how}): and back on when it returns`, await until(async () => (await off()).every((d) => !d)), JSON.stringify(await off()));
+    }
     await h.ctx.close();
   }
 

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
 import { PALETTE } from '../src/discover.ts';
 import {
-  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, linkDefault, linkNote, linkPerson, linkTargets, movesText, nextColor, peopleToSave, pinAct, putBack, removedKids, rowId,
-  rowKey,
+  addable, addedNote, fixColours, fromAfterAdd, fromAfterRemove, goneKeys, goneNote, joinPins, linkDefault, linkedRow, linkNote, linkPerson, linkTargets, movesText, nextColor, peopleToSave,
+  pinAct, putBack, removedKids, rowId, rowKey,
 } from '../src/people-list.ts';
 import type { Stored } from '../src/settings.ts';
 import type { PinRow } from '../src/kids.ts';
@@ -120,6 +120,45 @@ test('peopleToSave: an old sheet doesn’t bring back someone another screen rem
   assert.deepEqual(peopleToSave(sheet, [{ entity: 'person.sam' }, { entity: 'person.ari' }, { name: 'Noor' }], from, links), [{ entity: 'person.sam' }, { entity: 'person.ari' }, { name: 'Noor' }]);
   // Someone this sheet added (not in `from`) is kept.
   assert.deepEqual(peopleToSave([{ entity: 'person.sam' }, { entity: 'person.robin' }], [{ entity: 'person.sam' }], ['person.sam'], []), [{ entity: 'person.sam' }, { entity: 'person.robin' }]);
+});
+
+const kaiLink = [{ id: 'linkid01', from: 'name:kai', to: 'person.kai_example', pin: true }];
+
+test('linkedRow and peopleToSave: a row removed here that another screen linked since stays removed (I-116)', () => {
+  const from = ['person.sam', 'name:kai'];
+  const gone = [{ row: { name: 'Kai', color: '#123456' }, at: 1 }];
+  const draft = [{ entity: 'person.sam' }];
+  const now = [{ entity: 'person.sam' }, { entity: 'person.kai_example', name: 'Kai', color: '#123456' }];
+  assert.deepEqual(linkedRow(gone[0].row, kaiLink), { entity: 'person.kai_example', name: 'Kai', color: '#123456' });
+  assert.deepEqual(linkedRow(gone[0].row, []), gone[0].row, 'no link: as it was');
+  const list = peopleToSave(draft, now, from, kaiLink);
+  assert.deepEqual(list, draft);
+  assert.deepEqual(goneKeys(gone.map((g) => ({ ...g, row: linkedRow(g.row, kaiLink) })), list), ['person.kai_example'], 'their PIN goes with the key they have now');
+});
+
+test('fromAfterAdd: Add brings back someone another screen removed; fromAfterRemove: Remove takes them out again (I-116)', () => {
+  const from = ['person.sam', 'person.ari'];
+  const draft = [{ entity: 'person.sam' }, { entity: 'person.ari' }];
+  const now = [{ entity: 'person.sam' }]; // Ari was removed elsewhere
+  assert.deepEqual(peopleToSave(draft, now, from, []), now, 'an old row stays out');
+  const added = fromAfterAdd(from, 'person.ari', []);
+  assert.deepEqual(added, ['person.sam']);
+  assert.deepEqual(peopleToSave(draft, now, added, []), draft, 'Add puts them on');
+  // Add then Remove of someone still on the house’s list: without their key in `from` again, Save would bring them back.
+  const again = fromAfterRemove(added, { entity: 'person.ari' });
+  assert.deepEqual(again, ['person.sam', 'person.ari']);
+  assert.deepEqual(peopleToSave([{ entity: 'person.sam' }], draft, again, []), [{ entity: 'person.sam' }]);
+  assert.deepEqual(fromAfterRemove(again, { entity: 'person.ari' }), again, 'no key twice');
+});
+
+test('fromAfterAdd and peopleToSave: a link that was there before the sheet opened (I-116)', () => {
+  // The name-only row was linked before: the sheet shows the person, and `from` has their key.
+  const from = ['person.sam', 'person.kai_example'];
+  const row = { entity: 'person.kai_example', name: 'Kai' };
+  assert.deepEqual(linkedRow(row, kaiLink), row);
+  assert.deepEqual(peopleToSave([{ entity: 'person.sam' }], [{ entity: 'person.sam' }, row], from, kaiLink), [{ entity: 'person.sam' }]);
+  // Linked while the sheet was open: `from` still has the name, and Add of the person takes that out too.
+  assert.deepEqual(fromAfterAdd(['person.sam', 'name:kai'], 'person.kai_example', kaiLink), ['person.sam']);
 });
 
 test('removedKids: a removed PIN kid with a person is marked; on the list again they are not; nobody else is', () => {

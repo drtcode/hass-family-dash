@@ -224,8 +224,8 @@ export function settingsPins(host: FamilyDashPanel): TemplateResult {
       <p class="muted small pinwhere">To see who has a PIN: on the tablet, enter a grown-up’s PIN, then tap PINs.</p>
       <p class="muted small">The kid-safe tablet only takes new PINs while you allow it. ${left > 0 ? html`<b>Open now${forWhom ? ` for ${forWhom}` : ''}, about ${left} min left.</b>` : 'Closed.'}</p>
       <div class="setrow pinadmin">
-        <button class="sbtn" @click=${() => pinAdminWrite(host, 'open')}>Allow PIN setup on the tablet for 10 min</button>
-        ${left > 0 ? html`<button class="sbtn" @click=${() => pinAdminWrite(host, 'close')}>Close PIN setup now</button>` : nothing}
+        <button class="sbtn" ?disabled=${cutOff(host)} @click=${() => pinAdminWrite(host, 'open')}>Allow PIN setup on the tablet for 10 min</button>
+        ${left > 0 ? html`<button class="sbtn" ?disabled=${cutOff(host)} @click=${() => pinAdminWrite(host, 'close')}>Close PIN setup now</button>` : nothing}
       </div>
       <div class="setrow pinreset">
         <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" ?disabled=${cutOff(host)} @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
