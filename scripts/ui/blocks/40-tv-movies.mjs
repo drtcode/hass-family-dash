@@ -171,6 +171,24 @@ export default async function (part) {
       };
       /** The status line of one app's address row: its words and whether it is coloured (ok or bad). */
       const line = async (page, i = 0) => panel(page).locator('.arrst').nth(i).evaluate((e) => ({ text: e.textContent.trim(), ok: e.classList.contains('ok'), bad: e.classList.contains('bad') }));
+      // The Sonarr row's lines: the one about an offered address, and any status under it. Found by their words.
+      const rowLines = (page) => panel(page).locator('.arrconn').first().locator('.arrask, .arrst');
+      const askLoc = (page) => rowLines(page).filter({ hasText: 'Check the address' });
+      const askLine = async (page) => ((await askLoc(page).allTextContents())[0] ?? '').trim();
+      const under = (page) => rowLines(page).evaluateAll((els) => {
+        const e = els.find((x) => x.textContent.trim() && !x.textContent.includes('Check the address'));
+        return { text: e?.textContent.trim() ?? '', ok: !!e?.classList.contains('ok'), bad: !!e?.classList.contains('bad') };
+      });
+      const sentence = (url) => `Check the address: ${url}. Then tap Save. After that, only an admin can change it.`;
+      const LONG = 'http://sonarr.home.example.com.other.example.net:8989/sonarr/with/a/long/path';
+      const OLD_SONARR = 'input_text.family_dash_sonarr_url';
+      /** Sets the old helper's address. `entry: true` also gives it the new package's form. */
+      const setOld = (page, url, entryForm) => page.evaluate(([id, state, isNew]) => {
+        const attributes = window.dash.el.hass.states[id].attributes;
+        window.dash.set({ [id]: { state, attributes: isNew ? { ...attributes, unit_of_measurement: 'before v0.43.0' } : attributes } });
+      }, [OLD_SONARR, url, entryForm]);
+      const tested = (page, re) => until(() => page.evaluate((src) => new RegExp(src).test(window.dash.el.arrTest.sonarr ?? ''), re.source));
+      const cutOffEnd = (p) => p.locator('input.arrurl.sonarr').evaluate((e) => e.scrollWidth > e.clientWidth);
       const says = (page, re, i = 0) => until(async () => re.test((await line(page, i)).text));
       const SONARR = 'input_text.family_dash_sonarr_address';
       const entry = (page, id = SONARR) => page.evaluate((e) => window.dash.el.hass.states[e]?.attributes.unit_of_measurement ?? null, id);
@@ -191,9 +209,10 @@ export default async function (part) {
         const { page, ws } = await settings('?sun=up&arr=1&arraddr=moved');
         const p = panel(page);
         const save = p.locator('button.arrsave').first();
-        const before = await line(page);
+        const ask = await askLine(page);
+        const before = await under(page);
         check('Movies & TV address (moved): the old address is offered, with the sentence, muted, and Save on', await p.locator('input.arrurl.sonarr').inputValue() === 'http://nas.local:8989'
-          && before.text === 'Check the address: http://nas.local:8989. Then tap Save. After that, only an admin can change it.' && !before.ok && !before.bad && await save.isEnabled() && await p.locator('button.arrtest').first().isDisabled(), JSON.stringify(before));
+          && ask === sentence('http://nas.local:8989') && before.text === '' && await save.isEnabled() && await p.locator('button.arrtest').first().isDisabled(), JSON.stringify({ ask, before }));
         await advance(page, 1500);
         check('Movies & TV address (moved): nothing is saved by itself', !ws.length && await entry(page) === null, JSON.stringify(ws));
         await page.evaluate(() => window.dash.socket(false)); await settled(page);
@@ -210,15 +229,43 @@ export default async function (part) {
       { // the offered address is longer than the field: the line shows all of it, wrapped, on a phone too
         const { page } = await settings('?sun=up&arr=1&arraddr=moved', { width: 390, height: 844 });
         const p = panel(page);
-        const long = 'http://sonarr.home.example.com.other.example.net:8989/sonarr/with/a/long/path';
-        await page.evaluate((url) => { const id = 'input_text.family_dash_sonarr_url'; window.dash.set({ [id]: { state: url, attributes: window.dash.el.hass.states[id].attributes } }); }, long);
-        await says(page, /other\.example/);
-        const l = await line(page);
-        const fit = await p.locator('.arrst').first().evaluate((e) => ({ line: e.scrollWidth - e.clientWidth, sheet: e.closest('.arrconn').scrollWidth - e.closest('.arrconn').clientWidth }));
-        const cut = await p.locator('input.arrurl.sonarr').evaluate((e) => e.scrollWidth > e.clientWidth);
-        check('Movies & TV address (moved): an address longer than the field is all in the line, which doesn’t overflow at 390', cut && l.text === `Check the address: ${long}. Then tap Save. After that, only an admin can change it.`
-          && !l.ok && !l.bad && fit.line <= 0 && fit.sheet <= 0, JSON.stringify({ l, fit, cut }));
+        await setOld(page, LONG);
+        await until(async () => (await askLine(page)).includes('other.example'));
+        const ask = await askLine(page);
+        const fit = await askLoc(page).evaluate((e) => ({ line: e.scrollWidth - e.clientWidth, sheet: e.closest('.arrconn').scrollWidth - e.closest('.arrconn').clientWidth, color: getComputedStyle(e).color, muted: getComputedStyle(e.closest('.arrconn').parentElement.querySelector('.muted')).color }));
+        const cut = await cutOffEnd(p);
+        check('Movies & TV address (moved): an address longer than the field is all in the line, which doesn’t overflow at 390', cut && ask === sentence(LONG)
+          && fit.color === fit.muted && fit.line <= 0 && fit.sheet <= 0, JSON.stringify({ ask, fit, cut }));
         await page.close();
+      }
+      { // a ✓ from the old address, then Home Assistant comes back with the new package and this page doesn't reload
+        const { page } = await settings('?sun=up&arr=1&arraddr=old', { width: 390, height: 844 });
+        const p = panel(page);
+        await p.locator('button.arrtest').first().click();
+        const first = await says(page, /Connected ✓/);
+        await setOld(page, LONG, true);
+        await until(async () => (await askLine(page)) !== '');
+        const ask = await askLine(page);
+        const l = await under(page);
+        check('Movies & TV address (moved): an earlier "Connected ✓" doesn’t hide the offered address, or stay under it', first && await cutOffEnd(p)
+          && ask === sentence(LONG) && l.text === '' && !l.ok && await p.locator('button.arrsave').first().isEnabled(), JSON.stringify({ first, ask, l }));
+        await page.close();
+      }
+      { // ticking the self-signed switch before Save runs a test: its result goes under the sentence, not over it
+        for (const [status, want] of [['', ''], ['down', 'Can’t reach']]) {
+          const { page } = await settings(`?sun=up&arr=1&arraddr=moved${status && `&arrstatus=${status}`}`, { width: 390, height: 844 });
+          const p = panel(page);
+          await setOld(page, LONG);
+          await until(async () => (await askLine(page)).includes('other.example'));
+          await p.locator('input.arrinsecure.sonarr').check();
+          const ran = await tested(page, status ? /reach/ : /Connected ✓/);
+          await settled(page);
+          const ask = await askLine(page);
+          const l = await under(page);
+          check(`Movies & TV address (moved): the self-signed tick keeps the offered address, and ${want ? `shows “${want}” under it` : 'shows no ✓ under it'}`, ran && await cutOffEnd(p)
+            && ask === sentence(LONG) && l.text === want && !l.ok && l.bad === !!want, JSON.stringify({ ran, ask, l }));
+          await page.close();
+        }
       }
       { // after Save, while the state doesn't yet carry the new address, the progress line is muted, not alert red
         const { page } = await settings('?sun=up&arr=1&arraddr=moved');
@@ -245,7 +292,9 @@ export default async function (part) {
         const { page } = await settings('?sun=up&arr=1&arraddr=moved');
         await page.evaluate(() => { const h = window.dash.el.hass, real = h.callWS.bind(h); h.callWS = async (m) => { if (m.type === 'input_text/create') throw { code: 'unauthorized' }; return real(m); }; });
         await panel(page).locator('button.arrsave').first().click();
-        check('Movies & TV address: a refused save says "Couldn’t save"', await says(page, /^Couldn’t save$/) && await entry(page) === null);
+        const refused = await until(async () => (await under(page)).text === 'Couldn’t save');
+        const ask = await askLine(page);
+        check('Movies & TV address: a refused save says "Couldn’t save", with the offered address still above it', refused && ask === sentence('http://nas.local:8989') && (await under(page)).bad && await entry(page) === null, ask);
         await page.close();
       }
       { // clearing a saved address, with another one in the old helper

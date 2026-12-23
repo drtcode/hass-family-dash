@@ -275,8 +275,10 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
     // never saved without a tap: someone else may have set the offered address
     const confirm = !arrOldPackage(h, app) && offer !== null && draft === offer;
     const ask = confirm ? checkAddress(offer) : '';
-    const st = host.arrTest[app] ?? (ask || (setup[app] === 'ready' ? '' : 'Not set up'));
-    const tone = /✓/.test(st) ? 'ok' : [ask, 'Testing…', SAVED_TESTING, AFTER_RESTART].includes(st) ? '' : 'bad';
+    // the offered address has its own line, which no status replaces; nothing has tested that address, so no earlier ✓ under it
+    const held = host.arrTest[app] ?? '';
+    const st = ask ? (/✓/.test(held) ? '' : held) : held || (setup[app] === 'ready' ? '' : 'Not set up');
+    const tone = /✓/.test(st) ? 'ok' : ['Testing…', SAVED_TESTING, AFTER_RESTART].includes(st) ? '' : 'bad';
     return html`<div class="arrconn">
         <div class="arrline">
           <label class="fld arrlbl"><span>${name} address</span><input type="url" class=${`arrurl ${app}`} inputmode="url" maxlength="255" placeholder=${app === 'sonarr' ? 'http://nas.local:8989' : 'http://nas.local:7878'}
@@ -284,6 +286,7 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
           <button class="sbtn arrsave" ?disabled=${draft === (saved ?? '') || cutOff(host)} @click=${() => saveArrUrl(host, app, draft)}>Save</button>
           <button class="sbtn arrtest" ?disabled=${!used || st === 'Testing…'} @click=${() => testArr(host, app)}>Test</button>
         </div>
+        ${ask ? html`<span class="arrask" role="status">${ask}</span>` : nothing}
         ${st ? html`<span class=${`arrst ${tone}`} role="status">${st}</span>` : html`<span class="arrst" role="status"></span>`}
         ${h.states[ARR_INSECURE[app]]
         ? html`<label class="fld chk"><input type="checkbox" class=${`arrinsecure ${app}`} .checked=${h.states[ARR_INSECURE[app]].state === 'on'}
