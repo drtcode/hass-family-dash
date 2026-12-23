@@ -51,7 +51,8 @@ export default async function () {
   }
 
   { // I-108: the wall tablet, adult mode, appliances and two rows of Warmth
-    const { page } = await open('?sun=up&sample=1&appliances=1&user=kiosk&adult=1&climates=6', { width: 1097, height: 617 });
+    // The made-up house, whatever the run asks for: the count of Warmth's rows and of events depends on it.
+    const { page } = await open('?sun=up&sample=1&appliances=1&user=kiosk&adult=1&climates=6', { width: 1097, height: 617 }, { fixtures: 'sample' });
     const col = () => panel(page).locator('main.now .cols > .col:not(.right)');
     const measure = () => col().evaluate((c) => {
       const warm = c.querySelector('section[aria-labelledby="wm"]').getBoundingClientRect(), box = c.getBoundingClientRect();
