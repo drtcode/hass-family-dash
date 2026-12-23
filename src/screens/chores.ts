@@ -10,6 +10,7 @@ import { html, nothing, type TemplateResult } from 'lit';
 import {
   mdiAccountGroup, mdiAccountOutline, mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver,
   mdiFormatListChecks, mdiHomeOutline, mdiImageOutline, mdiMinus, mdiMinusCircleOutline, mdiPencilOutline, mdiPlus, mdiTextureBox,
+  mdiChevronDown,
 } from '@mdi/js';
 import { config } from '../config';
 import { addDays } from '../time';
@@ -833,13 +834,14 @@ async function exportWithPhotos(host: FamilyDashPanel) {
   const c = ctx(host);
   if (!c || host.choresUi.exp) return;
   const h = host.hass!, ids = c.snap.chores.filter((x) => x.photo).map((x) => x.id), people = listed(host);
-  if (!ids.length) { saveExport(c, people); return; }
+  if (!ids.length) { saveExport(c, people); closeMenu(host); return; }
   ui(host, { exp: { n: 1, total: ids.length } });
   const { photos, missing } = await collectPhotos(ids, {
     get: async (id) => (await getPhoto(host.hass ?? h, id)).data, stale: () => stale(host), max: EXPORT_PHOTOS_MAX, step: (n, total) => ui(host, { exp: { n, total } }),
   });
   ui(host, { exp: null });
   saveExport(c, people, photos);
+  closeMenu(host);
   const text = exportText(c.snap.chores.length, missing);
   if (text) toast(host, { text });
 }
@@ -892,6 +894,17 @@ async function runImport(host: FamilyDashPanel) {
   say(importedText(pics, missing, plan), true);
 }
 
+const closeIo = (e: Event) => (e.currentTarget as HTMLElement).closest<HTMLElement>('.ch-io')?.hidePopover();
+const closeMenu = (host: FamilyDashPanel) => host.renderRoot.querySelector<HTMLElement>('.ch-io')?.hidePopover();
+/** The Import / Export menu is in the top layer: put it under its button, right edges lined up, 8 px from every edge. */
+function placeIo(e: Event) {
+  const pop = e.currentTarget as HTMLElement, btn = pop.previousElementSibling;
+  if (!btn || !pop.matches(':popover-open')) return;
+  const r = btn.getBoundingClientRect();
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - 8 - pop.offsetWidth, r.right - pop.offsetWidth))}px`;
+  pop.style.top = `${Math.max(8, Math.min(innerHeight - 8 - pop.offsetHeight, r.bottom + 8))}px`;
+}
+
 export function sheetManage(host: FamilyDashPanel): TemplateResult {
   const c = ctx(host);
   if (!c) return html`<p class="muted">${host.choresErr || 'Loading chores…'}</p>`;
@@ -912,11 +925,15 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
     <button class="ch-btn" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, id)}>${id ? 'Save' : '+ Add'}</button></div>`;
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
-        <div class="ch-hb"><button class="ch-btn" @click=${() => exportChores(host)}>Export chores</button>
-          ${hasPeople(c.snap) ? html`<button class="ch-btn" ?disabled=${!!exp} @click=${() => exportWithPhotos(host)}>${exp ? `Getting photo ${exp.n} of ${exp.total}…` : 'Export with photos'}</button>` : nothing}
-          <button class="ch-btn ch-n48" @click=${() => saveFile(csvTemplate(), 'text/csv', CSV_TEMPLATE_NAME)}>CSV template</button>
-          <label class="ch-btn ch-file">Import chores<input class="ch-vh" type="file" accept=".json,.csv,application/json,text/csv" aria-label="Import chores" ?disabled=${off(host)}
-            @change=${(e: Event) => { const i = e.target as HTMLInputElement; void readImport(host, i.files?.[0]); i.value = ''; }}></label>
+        <div class="ch-hb"><button class="ch-btn" popovertarget="ch-io">Import / Export${icon(mdiChevronDown)}</button>
+          <div id="ch-io" class="ch-io" popover @toggle=${placeIo}>
+            <div role="group" aria-labelledby="ch-io-ex"><p class="muted" id="ch-io-ex">Export</p>
+              <button class="ch-btn ch-n48" @click=${(e: Event) => { closeIo(e); exportChores(host); }}>Export</button>
+              ${hasPeople(c.snap) ? html`<button class="ch-btn ch-n48" ?disabled=${!!exp} @click=${() => exportWithPhotos(host)}>${exp ? `Getting photo ${exp.n} of ${exp.total}…` : 'Export with photos'}</button>` : nothing}</div>
+            <div role="group" aria-labelledby="ch-io-im"><p class="muted" id="ch-io-im">Import</p>
+              <button class="ch-btn ch-n48" @click=${(e: Event) => { closeIo(e); saveFile(csvTemplate(), 'text/csv', CSV_TEMPLATE_NAME); }}>CSV template</button>
+              <label class="ch-btn ch-file ch-n48">Import<input class="ch-vh" type="file" accept=".json,.csv,application/json,text/csv" aria-label="Import" ?disabled=${off(host)}
+                @change=${(e: Event) => { const i = e.target as HTMLInputElement; closeIo(e); void readImport(host, i.files?.[0]); i.value = ''; }}></label></div></div>
           <button class="addbtn" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, {})}>${icon(mdiPlus)}Add chore</button></div></div>
       <p class="muted ch-note">CSV: one chore per row. Where is a room or floor by name; empty means the whole house. Who is a first name; empty means anyone.</p>
       ${imp ? html`<div class="ch-imp" role="status"><p>${imp.text}</p>

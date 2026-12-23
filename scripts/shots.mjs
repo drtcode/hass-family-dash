@@ -404,7 +404,7 @@ const sheets = {
   manageImport: async (p, page) => {
     await sheets.allChores(p, page); await p.getByRole('button', { name: 'Manage chores' }).click(); await page.waitForTimeout(400);
     const csv = 'Chore,Category,Where,Who,Every (days)\nWater the fern,Cleaning,Whole house,Kai,7\nSweep the porch,Outside,,Nobody Known,14\nBroken row,,,,3\n';
-    await p.locator('dash-modal input[aria-label="Import chores"]').setInputFiles({ name: 'chores.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await p.locator('dash-modal input[aria-label="Import"]').setInputFiles({ name: 'chores.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
     await page.waitForTimeout(500);
   },
   manage: async (p, page) => { await p.getByRole('tab', { name: /All chores/ }).click(); await p.getByRole('button', { name: 'Manage chores' }).click(); await page.waitForTimeout(400); },
@@ -426,7 +426,7 @@ const sheets = {
     const photo = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; return c.toDataURL('image/jpeg', 0.8).split(',')[1]; });
     const row = (name, extra = {}) => ({ name, description: '', category: 'Cleaning', where_kind: 'house', where_name: 'Whole house', where_id: null, reset_days: 7, show_before_days: 0, snooze_days: 0, fixed_schedule: false, next_due: null, ...extra });
     const file = { format: 'house-chores', version: 1, categories: [], chores: [row('Water the fern', { photo }), row('Sweep the porch', { photo }), row('Sample brush', { photo: 'not a photo' })] };
-    await p.locator('dash-modal input[aria-label="Import chores"]').setInputFiles({ name: 'chores.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+    await p.locator('dash-modal input[aria-label="Import"]').setInputFiles({ name: 'chores.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
     await page.waitForTimeout(500);
   },
   reportStreaks: async (p, page) => {

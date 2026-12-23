@@ -439,7 +439,8 @@ export default async function (part) {
     const m = p.locator('dash-modal');
     await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
     const dl = page.waitForEvent('download');
-    await m.getByRole('button', { name: 'Export chores' }).click();
+    await m.getByRole('button', { name: 'Import / Export' }).click();
+    await m.getByRole('button', { name: 'Export', exact: true }).click();
     const d = await dl;
     const out = JSON.parse(readFileSync(await d.path(), 'utf8'));
     check('Export: the file is house-chores-<today>.json', d.suggestedFilename() === 'house-chores-2026-12-11.json');
@@ -636,7 +637,7 @@ export default async function (part) {
     check('Old integration: Done works, asks nothing and sends no person', !('person' in (await sent(p, 'house_chores/act'))[0]) && (await p.locator('dash-modal').count()) === 0 && (await p.locator('.ch-pn').count()) === 0);
     await press(page, p.getByRole('button', { name: 'Manage chores' }));
     check('Old integration: no Who column', !(await m.locator('thead th').allTextContents()).includes('Who'));
-    check('Old integration: one export button, with no photos to offer', (await m.getByRole('button', { name: 'Export chores' }).count()) === 1 && (await m.getByRole('button', { name: 'Export with photos' }).count()) === 0);
+    check('Old integration: one export button, with no photos to offer', (await m.getByRole('button', { name: 'Export', exact: true, includeHidden: true }).count()) === 1 && (await m.getByRole('button', { name: 'Export with photos', includeHidden: true }).count()) === 0);
     await press(page, m.getByRole('button', { name: 'Add chore' }));
     check('Old integration: no Who field', (await m.locator('label.fld', { hasText: /^\s*Who(?!le)/ }).count()) === 0);
     await m.locator('input[type=text]').fill('Sample wipe');
@@ -838,6 +839,7 @@ export default async function (part) {
     await until(async () => (await p.locator('.ch-pn').count()) > 0);
     await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
     const dl = page.waitForEvent('download');
+    await m.getByRole('button', { name: 'Import / Export' }).click();
     await m.getByRole('button', { name: 'CSV template' }).click();
     const d = await dl;
     const header = 'Chore,Description,Category,Where,Who,Every (days),Show early (days),Snooze (days),Fixed schedule (yes or no),First due (YYYY-MM-DD)';
@@ -868,6 +870,7 @@ export default async function (part) {
     const q = panel(phone.page);
     await press(phone.page, q.getByRole('tab', { name: /All chores/ })); await press(phone.page, q.getByRole('button', { name: 'Manage chores' }));
     const n = q.locator('dash-modal');
+    await press(phone.page, n.getByRole('button', { name: 'Import / Export' }));
     check('Phone (390): the buttons wrap, the template button is 48 px and nothing overflows', (await size(n.getByRole('button', { name: 'CSV template' })))[1] === 48 && await n.locator('.ch-hb').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
       && await phone.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await phone.page.close();
@@ -1023,11 +1026,12 @@ export default async function (part) {
     await press(page, p.getByRole('tab', { name: /All chores/ })); await press(page, p.getByRole('button', { name: 'Manage chores' }));
     const exportFile = async (button = 'Export with photos') => {
       const dl = page.waitForEvent('download');
-      await m.getByRole('button', { name: button }).click();
+      await m.getByRole('button', { name: 'Import / Export' }).click();
+      await m.getByRole('button', { name: button, exact: true }).click();
       return JSON.parse(readFileSync(await (await dl).path(), 'utf8'));
     };
     await spy(p);
-    const bare = await exportFile('Export chores');
+    const bare = await exportFile('Export');
     check('Export chores: no photos in the file, and none asked for', bare.chores.length > 0 && !bare.chores.some((c) => 'photo' in c) && (await sent(p, 'house_chores/photo')).length === 0);
     const out = await exportFile();
     const photo = out.chores.find((c) => c.name === 'Toilet')?.photo;
@@ -1038,6 +1042,7 @@ export default async function (part) {
     const trouble = (type, how) => p.evaluate((el, o) => { const h = el.hass; h.__real ??= h.callWS; h.callWS = o.how ? (msg) => (msg.type !== o.type ? h.__real(msg) : o.how === 'hang' ? new Promise((res, rej) => { window.__fail = () => rej(new Error('Connection lost')); }) : Promise.reject(new Error('Connection lost'))) : h.__real; }, { type, how });
     await trouble('house_chores/photo', 'hang');
     const held = page.waitForEvent('download');
+    await m.getByRole('button', { name: 'Import / Export' }).click();
     await m.getByRole('button', { name: 'Export with photos' }).click(); await settled(page);
     const busy = m.getByRole('button', { name: 'Getting photo 1 of 1\u2026' });
     check('Export: while it gets the photos the button says which and is off', (await busy.count()) === 1 && await busy.isDisabled());

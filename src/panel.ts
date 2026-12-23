@@ -1039,7 +1039,7 @@ export class FamilyDashPanel extends LitElement {
       case 'whodid': label = 'Who did it?'; body = sheetWhoDid(this, s.occ); break;
       case 'photo': label = photoLabel(this, s.id); body = sheetPhoto(this, s.id); break;
     }
-    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => closePop(this, false)}>${body}${renderChoreToast(this, true)}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => { closePop(this, false); this.renderRoot.querySelector<HTMLElement>('.ch-io')?.hidePopover(); }}>${body}${renderChoreToast(this, true)}</dash-modal>`;
   }
 
   @state() arrUrlDraft: Partial<Record<ArrApp, string>> = {};

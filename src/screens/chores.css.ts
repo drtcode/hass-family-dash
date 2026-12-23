@@ -128,6 +128,12 @@ export const choresStyles = css`
   /* Five buttons and the count share a row on the wall tablet */
   .ch-hb .ch-btn, .ch-hb .addbtn { padding-inline: var(--s3); white-space: nowrap; }
   .ch-manage > .ch-gh > p { white-space: nowrap; }
+  .ch-io { position: fixed; inset: auto; margin: 0; width: 240px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 12px; border: 0; border-radius: 20px;
+    background: var(--card); color: var(--ink); box-shadow: 0 16px 48px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--line); }
+  .ch-io::backdrop { background: transparent; }
+  .ch-io [role="group"] { display: flex; flex-direction: column; gap: 8px; }
+  .ch-io [role="group"] + [role="group"] { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .ch-io p { margin: 0; font-size: 13px; font-weight: 600; }
   .ch-file { cursor: pointer; position: relative; }
   .ch-file:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .ch-table.wide:has(.ch-ri) { min-width: 0; }
