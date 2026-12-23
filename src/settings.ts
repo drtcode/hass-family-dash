@@ -105,6 +105,8 @@ export interface Stored {
   arr?: ArrCfg;
   /** House only: the PIN kids, by person key. */
   pinKids?: string[];
+  /** House only: PIN kids removed from the People list (`person.` keys). Never grown-ups by default, until they are on the list again. */
+  removedKids?: string[];
   /** House only: name-only people linked to a Home Assistant person, newest last (the tablet moves their kid PIN from these). */
   links?: Link[];
   /** House only: where whole-house chores show: an area id, or 'none' for a Whole house card (unset: an area named General or Everywhere, if any). */
@@ -112,7 +114,7 @@ export interface Stored {
 }
 
 /** House-only keys: the tablet layer can't change how long adult mode lasts. */
-const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr', 'choresHouseArea', 'pinKids', 'links']);
+const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr', 'choresHouseArea', 'pinKids', 'removedKids', 'links']);
 
 const int = (v: unknown, min: number, max: number): number | undefined =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
@@ -176,6 +178,7 @@ export function validate(raw: unknown, layer: Layer): Stored {
     out.names = names;
   }
   if (Array.isArray(r.pinKids)) out.pinKids = personKeys(r.pinKids);
+  if (Array.isArray(r.removedKids)) out.removedKids = personKeys(r.removedKids);
   if (Array.isArray(r.hide)) out.hide = r.hide.slice(0, 500).filter((h): h is string => typeof h === 'string' && (KEYLIKE.test(h) || isPersonKey(h)));
   if (Array.isArray(r.links)) {
     const links = r.links.flatMap((l: unknown) => {

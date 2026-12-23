@@ -157,7 +157,8 @@ async function linkNow(host: FamilyDashPanel, from: PersonCfg, to: string) {
       }
     }
     const link = { id: newId(), yamlAdult: !!config.adults?.includes(to) };
-    const inForce: Stored = { people: peopleInForce(host), pinKids: personKeys(config.pinKids), arr: config.arr, hide: config.hide, links: host.houseLayer.links };
+    const inForce: Stored = { people: peopleInForce(host), pinKids: personKeys(config.pinKids), arr: config.arr, hide: config.hide, links: host.houseLayer.links,
+      removedKids: personKeys(config.removedKids) };
     const patch = linkPerson(inForce, from, to, link);
     if (!patch.people) return say('Not linked: the People list changed. Close Settings and try again.');
     const ok = await saveSettings(host, Object.keys(patch) as Array<keyof Stored>, patch);
@@ -199,7 +200,12 @@ export function moreUnder(host: FamilyDashPanel, p: PersonCfg, list: PersonCfg[]
   const hidden = nameOnly && isPersonKey(key) && isHidden(h, key);
   // Two rows with one key can't be told apart, so neither is linked.
   const shared = isPersonKey(key) && list.filter((x) => rowKey(x) === key).length > 1;
-  const link = () => { host.peopleUi = { ...host.peopleUi, open: { row, line: 'link', to: linkDefault(linkTargets(h, list.filter((x) => x !== p), p.name ?? ''), p.name ?? '') } }; };
+  // The Link line replaces the tapped button: focus goes to its select, or back to More when there is nobody to link to (D20).
+  const link = () => {
+    const targets = linkTargets(h, list.filter((x) => x !== p), p.name ?? '');
+    host.peopleUi = { ...host.peopleUi, open: { row, line: 'link', to: linkDefault(targets, p.name ?? '') } };
+    focusRow(host, row, targets.length ? '.linkto' : '.pmore');
+  };
   return html`${open?.line === 'more' ? html`<div class="pinchoice moreline" role="group" aria-label=${`More: ${name}`}>
         ${nameOnly && !shared ? html`<button class="sbtn mlink" aria-label=${`Link to Home Assistant: ${name}`} ?disabled=${cutOff(host)} @click=${link}>Link to Home Assistant</button>` : nothing}
         ${nameOnly && isPersonKey(key) ? html`<button class="sbtn mhide" aria-label=${`${hidden ? 'Show' : 'Hide'}: ${name}`} ?disabled=${cutOff(host)} @click=${() => hidePerson(host, p, !hidden)}>${hidden ? 'Show' : 'Hide'}</button>` : nothing}

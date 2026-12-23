@@ -8,7 +8,7 @@ import { mdiCheck, mdiArrowUp, mdiArrowDown, mdiDotsVertical } from '@mdi/js';
 import { config, type DashConfig, type PersonCfg } from '../config';
 import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
 import {
-  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, newPeopleUi, nextColor, PEOPLE_MAX, peopleToSave, putBack, rowId, rowKey,
+  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, newPeopleUi, nextColor, PEOPLE_MAX, peopleToSave, putBack, removedKids, rowId, rowKey,
 } from '../people-list';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
@@ -66,7 +66,8 @@ export function draftSettings(host: FamilyDashPanel) {
 
 /**
  * Save in People, house settings (I-082). The settings may have changed on another admin's screen since the sheet opened, so only the
- * rows Remove took out are removed, and someone added or linked elsewhere stays. A removed person's kid PIN is turned off.
+ * rows Remove took out are removed, and someone added, linked or removed elsewhere stays that way. A removed person's kid PIN is turned
+ * off, and `removedKids` keeps them from counting as a grown-up where a tablet's own list still holds them.
  */
 export async function savePeople(host: FamilyDashPanel) {
   const d = host.setDraft;
@@ -80,6 +81,8 @@ export async function savePeople(host: FamilyDashPanel) {
   }
   const patch: Stored = { people: list };
   if (gone.length) Object.assign(patch, { pinKids: personKeys(config.pinKids).filter((k) => !gone.includes(k)), hide: config.hide.filter((k) => !names.includes(k)) });
+  const was = personKeys(config.removedKids), marked = removedKids(was, personKeys(config.pinKids), gone, list);
+  if (marked.join() !== was.join()) patch.removedKids = marked;
   if (!(await saveSettings(host, Object.keys(patch) as Array<keyof Stored>, patch))) return;
   const now = host.setDraft!;
   host.setDraft = { ...now, people: list, pinKids: (now.pinKids ?? []).filter((k) => !gone.includes(k)), hide: (now.hide ?? []).filter((k) => !names.includes(k)) };
@@ -603,7 +606,8 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       ${pins && cutOff(host) ? html`<p class="muted small pinsoff" role="status">Offline. PIN changes, Link and Hide need Home Assistant.</p>` : nothing}
       <div class="setlist">
         ${ppl.map((p, i) => {
-        const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity);
+        // Not saved yet. A row the sheet opened with and another admin removed since isn't "added": Save leaves it out.
+        const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity) && !ui.from.includes(p.entity);
         const pin = pins?.mine[i];
         const name = personName(p);
         const key = rowKey(p);

@@ -107,13 +107,26 @@ export function goneKeys(gone: PeopleUi['gone'], draft: PersonCfg[]): string[] {
 }
 
 /**
- * The list a Save writes. The sheet may be old: the links in force are carried out on its draft (so it can't undo a Link), and someone
- * on the list in force whom it never had (`from`) stays, at the end. A removed row was in `from`, so it doesn't come back.
+ * The list a Save writes. The sheet may be old: the links in force are carried out on its draft (so it can't undo a Link), a row it
+ * had (`from`) that the list in force no longer has was removed elsewhere and stays out, and someone on the list in force whom it
+ * never had stays, at the end. A row removed here was in `from`, so it doesn't come back.
  */
 export function peopleToSave(draft: PersonCfg[], now: PersonCfg[], from: string[], links: Link[] | undefined): PersonCfg[] {
-  const mine = applyLinks(draft, links);
+  const had = new Set([...from, ...from.map((k) => links?.find((l) => l.from === k)?.to ?? k)]);
+  const here = new Set(now.map(rowKey));
+  const mine = applyLinks(draft, links).filter((p) => !had.has(rowKey(p)) || here.has(rowKey(p)));
   const known = new Set([...from, ...mine.map(rowKey)]);
   return [...mine, ...now.filter((p) => !known.has(rowKey(p)))];
+}
+
+/**
+ * The `removedKids` a Save stores when it writes `list`: those before (`was`), plus the PIN kids among the removed keys (`gone`),
+ * less everyone on `list` (added again, so they are what anyone on the list is). Only a `person.` can ever be a grown-up.
+ */
+export function removedKids(was: string[], pinKids: string[], gone: string[], list: PersonCfg[]): string[] {
+  const on = new Set(list.map(rowKey));
+  const now = gone.filter((k) => k.startsWith('person.') && pinKids.includes(k));
+  return [...new Set([...was, ...now])].filter((k) => !on.has(k)).slice(-30);
 }
 
 /** What the line above Save says about a removed row. `shared`: another row has its key, so the PIN stays. */
@@ -180,6 +193,7 @@ export function linkPerson(s: Stored, from: PersonCfg, to: string, link: { id: s
   const out: Stored = {};
   if (!row) return out;
   out.people = list.filter((p) => p === row || p.entity !== to).map((p) => (p === row ? { entity: to, name: row.name, color: row.color } : p));
+  if (s.removedKids?.includes(to)) out.removedKids = s.removedKids.filter((k) => k !== to); // on the list again
   if (!isPersonKey(key)) return out; // no key: nothing is stored under it
   const swap = (keys: string[]) => [...new Set(keys.flatMap((k) => (k === key ? [to] : [k])))];
   const kid = !!s.pinKids?.includes(key);

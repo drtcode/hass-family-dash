@@ -93,6 +93,7 @@ export default async function (part) {
     await openSettings(admin);
     await openLink(admin, 'Kai');
     const select = rowOf(admin, 'Kai').locator('.linkto');
+    check('Link: focus goes to the select', await until(async () => (await focused(admin)) === 'name:Kai|linkto'), await focused(admin));
     check('Link: the person with the same first name is picked already', (await select.inputValue()) === 'person.kai_example', await select.inputValue());
     check('Link: says what moves, and that it can’t be undone', (await rowOf(admin, 'Kai').locator('.linkmoves').textContent()) === 'Kai’s chores, streak, kid PIN, limit and folders move to them. This can’t be undone.',
       await rowOf(admin, 'Kai').locator('.linkmoves').textContent());
@@ -338,6 +339,90 @@ export default async function (part) {
     await settled(admin);
     const after = await stored(admin);
     check('Added elsewhere: after Save they are on the list, with their kid PIN', after.people.some((p) => p.name === 'Jules') && after.pinKids.includes('name:jules'), JSON.stringify(after));
+    await h.ctx.close();
+  }
+
+  if (part(2)) {
+    // Another screen removes a PIN kid with a login while the sheet is open: its Save doesn't bring them back
+    const h = await house();
+    const admin = await h.page('?sun=up&kids=login');
+    const other = await h.page('?sun=up&kids=login');
+    await admin.bringToFront();
+    await openSettings(admin);
+    await other.bringToFront();
+    await openSettings(other);
+    await inMore(other, 'Sam', '.mremove');
+    await press(other, sheet(other).locator('.save-people'));
+    await until(async () => !(await stored(other)).people.some((p) => p.entity === 'person.sam_example'));
+    await admin.bringToFront();
+    await settled(admin);
+    check('Removed elsewhere: the old sheet’s row doesn’t say what Sam will be once saved', (await rowOf(admin, 'Sam').count()) === 1 && (await rowOf(admin, 'Sam').locator('.addnote').count()) === 0);
+    await press(admin, sheet(admin).locator('.save-people'));
+    await until(async () => (await sheet(admin).locator('.setsave .setmsg').allTextContents()).includes('Saved for every screen.'));
+    await settled(admin);
+    const after = await stored(admin);
+    check('Removed elsewhere: after Save they stay off the list, and marked', !after.people.some((p) => p.entity === 'person.sam_example') && JSON.stringify(after.removedKids) === '["person.sam_example"]'
+      && (await rowOf(admin, 'Sam').count()) === 0, JSON.stringify(after));
+    await h.ctx.close();
+  }
+
+  if (part(2)) {
+    // A removed PIN kid with a login, on a tablet with its own People list
+    const h = await house();
+    const admin = await h.page('?sun=up&kids=login&pins=1');
+    const tab = await h.page('?sun=up&user=kiosk&kids=login&pins=1', TAB);
+    await tab.evaluate(() => window.dash.el.hass.callWS({ type: 'frontend/set_user_data', key: 'family-dash-settings',
+      value: { people: [{ entity: 'person.robin_example' }, { entity: 'person.sam_example' }] } }));
+    await tab.reload({ waitUntil: 'networkidle' });
+    await ready(tab);
+    const tapSam = async () => {
+      await tab.bringToFront();
+      await tab.evaluate(() => window.dash.el.go('now')); await settled(tab);
+      await press(tab, panel(tab).locator('header.top button.person', { hasText: 'Sam' }));
+      const text = await padText(tab);
+      await close(tab);
+      return text.replace(/\s+/g, ' ');
+    };
+    const signed = await signIn(tab, 'Sam', '1470');
+    check('Own list: Sam is a PIN kid first', signed.kid === 'person.sam_example', JSON.stringify(signed));
+    await admin.bringToFront();
+    await openSettings(admin);
+    await inMore(admin, 'Sam', '.mremove');
+    await press(admin, sheet(admin).locator('.save-people'));
+    await until(async () => (await stored(admin)).removedKids?.length === 1);
+    check('Own list, removed: the signed-in kid is signed out', await until(async () => (await who(tab)).kid === null), JSON.stringify(await who(tab)));
+    await press(admin, sheet(admin).getByRole('button', { name: 'Allow PIN setup on the tablet for 10 min' }));
+    await until(async () => (await tab.evaluate(() => window.dash.el.setupWin.forMs)) > 0);
+    const gone = await tapSam();
+    check('Own list, removed: Sam isn’t a grown-up, even while PIN setup is open for everyone', /Sam has no PIN here/.test(gone) && !/PIN for Sam/.test(gone), gone);
+    await openPad(tab);
+    check('Own list, removed: the pad doesn’t offer Sam', !(await panel(tab).locator('dash-modal .adult').allTextContents()).some((t) => /Sam/.test(t)), await padText(tab));
+    await close(tab);
+    // Added again: what anyone added with a login is
+    await admin.bringToFront();
+    await press(admin, sheet(admin).locator('.padd summary'));
+    await press(admin, sheet(admin).locator('.addrow', { hasText: 'Sam' }).locator('.paddbtn'));
+    await press(admin, sheet(admin).locator('.save-people'));
+    await until(async () => (await stored(admin)).people.some((p) => p.entity === 'person.sam_example'));
+    check('Added again: the mark goes', JSON.stringify((await stored(admin)).removedKids) === '[]', JSON.stringify(await stored(admin)));
+    const back = await until(async () => /PIN for Sam/.test(await tapSam()));
+    check('Added again: a grown-up on the tablet, as before', back, await tapSam());
+    await h.ctx.close();
+  }
+
+  if (part(2)) {
+    // Link with nobody to link to: focus goes back to More
+    const h = await house();
+    const admin = await h.page('?sun=up&kids=1');
+    await admin.evaluate(() => {
+      const k = 'family-dash-settings', s = JSON.parse(localStorage.getItem('mock-system-data'))[k];
+      window.dash.sysSet(k, { ...s, hide: ['person.*'] });
+    });
+    await settled(admin);
+    await openSettings(admin);
+    await openLink(admin, 'Kai');
+    check('Link with nobody to link to: says so, and focus goes back to More', /Nobody to link to/.test(await rowOf(admin, 'Kai').locator('.linkline').textContent())
+      && (await until(async () => (await focused(admin)) === 'name:Kai|iconbtn pmore')), await focused(admin));
     await h.ctx.close();
   }
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
 import { PALETTE } from '../src/discover.ts';
 import {
-  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, linkDefault, linkNote, linkPerson, linkTargets, movesText, nextColor, peopleToSave, pinAct, putBack, rowId,
+  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, linkDefault, linkNote, linkPerson, linkTargets, movesText, nextColor, peopleToSave, pinAct, putBack, removedKids, rowId,
   rowKey,
 } from '../src/people-list.ts';
 import type { Stored } from '../src/settings.ts';
@@ -111,6 +111,24 @@ test('peopleToSave: someone added elsewhere stays, someone linked elsewhere stay
   assert.deepEqual(peopleToSave(draft, linked, from, links), [{ entity: 'person.sam' }, { entity: 'person.kai_example', name: 'Kai' }]);
 });
 
+test('peopleToSave: an old sheet doesn’t bring back someone another screen removed', () => {
+  const from = ['person.sam', 'person.ari', 'name:kai', 'name:noor'];
+  const sheet = [{ entity: 'person.sam' }, { entity: 'person.ari' }, { name: 'Kai' }, { name: 'Noor' }];
+  assert.deepEqual(peopleToSave(sheet, [{ entity: 'person.sam' }, { name: 'Noor' }], from, []), [{ entity: 'person.sam' }, { name: 'Noor' }]);
+  // Linked elsewhere and then removed there: the links are carried out on `from` too.
+  const links = [{ id: 'linkid01', from: 'name:kai', to: 'person.kai_example', pin: true }];
+  assert.deepEqual(peopleToSave(sheet, [{ entity: 'person.sam' }, { entity: 'person.ari' }, { name: 'Noor' }], from, links), [{ entity: 'person.sam' }, { entity: 'person.ari' }, { name: 'Noor' }]);
+  // Someone this sheet added (not in `from`) is kept.
+  assert.deepEqual(peopleToSave([{ entity: 'person.sam' }, { entity: 'person.robin' }], [{ entity: 'person.sam' }], ['person.sam'], []), [{ entity: 'person.sam' }, { entity: 'person.robin' }]);
+});
+
+test('removedKids: a removed PIN kid with a person is marked; on the list again they are not; nobody else is', () => {
+  const list = [{ entity: 'person.sam' }];
+  assert.deepEqual(removedKids([], ['person.kai', 'name:noor', 'person.sam'], ['person.kai', 'name:noor', 'person.robin'], list), ['person.kai']);
+  assert.deepEqual(removedKids(['person.kai'], [], [], list), ['person.kai'], 'stays marked through later Saves');
+  assert.deepEqual(removedKids(['person.kai'], [], [], [...list, { entity: 'person.kai' }]), [], 'added again');
+});
+
 test('linkTargets: not hidden, not the kid-safe login’s own; the same first name first, then by name; people on the list count', () => {
   applyConfig({ kidSafeUsers: ['Kiosk'], hide: ['person.ari'] });
   const got = linkTargets(linkHass(), [{ entity: 'person.kai_example' }, { name: 'Kai' }], 'Kai');
@@ -182,6 +200,11 @@ test('linkPerson: place, name and colour; unset colours filled; pinKids, limits,
   assert.equal(out.arr!.person, 'person.kai_example');
   assert.deepEqual(out.hide, ['person.kai_example', 'light.x']);
   assert.deepEqual(out.links, [{ id: 'oldlink02', from: 'name:ari', to: 'person.ari', pin: true }, { id: 'newlink01', from: 'name:kai', to: 'person.kai_example', pin: true }]);
+});
+
+test('linkPerson: linking to a removed PIN kid puts them on the list, so their mark goes', () => {
+  const s: Stored = { people: [{ name: 'Kai' }], removedKids: ['person.kai_example', 'person.ari'] };
+  assert.deepEqual(linkPerson(s, { name: 'Kai' }, 'person.kai_example', { id: 'newlink01', yamlAdult: false }).removedKids, ['person.ari']);
 });
 
 test('linkPerson: a listed row for the person merges; case 1 (YAML grown-up) drops the kid mark; no arr; no key', () => {

@@ -197,6 +197,12 @@ test('splitTags: named tags show, the rest are hidden, each in the app’s order
   assert.deepEqual(ids(splitTags(undefined, { 1: name })), [[], []], 'no tags yet');
 });
 
+test('removedKids: person keys only; house only', () => {
+  assert.deepEqual(validate({ removedKids: ['person.kai', 'person.kai', 'light.lamp', 7] }, 'house').removedKids, ['person.kai']);
+  assert.equal(validate({ removedKids: ['person.kai'] }, 'tablet').removedKids, undefined);
+  assert.deepEqual(effective({}, validate({ removedKids: ['person.kai'] }, 'house'), validate({ removedKids: [] }, 'tablet')).removedKids, ['person.kai'], 'a tablet can not clear it');
+});
+
 test('links (I-083): good ones kept, bad ones dropped, 30 at most; house only', () => {
   const good = { id: 'linkid01', from: 'name:kai', to: 'person.kai_example', pin: true };
   const bad = [{ ...good, id: 'x' }, { ...good, from: 'person.kai' }, { ...good, to: 'name:kai' }, { ...good, pin: 'yes' }, null, 'junk'];

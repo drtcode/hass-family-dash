@@ -45,6 +45,19 @@ test('a removed kid gains a login: they are on the default adults list with no P
   applyConfig(undefined);
 });
 
+test('a removed PIN kid with a login is not on the default grown-ups list, though a tablet’s own People list still holds them', () => {
+  const h = hass();
+  const own = [{ entity: 'person.alex' }, { entity: 'person.kai' }];
+  applyConfig({ people: own, pinKids: [], removedKids: ['person.kai'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.alex']);
+  assert.equal(pinRole(h, 'person.kai'), undefined, 'neither a grown-up nor a kid');
+  applyConfig({ people: own, pinKids: [], removedKids: ['person.kai'], adults: ['person.kai'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.kai'], 'the YAML `adults` still decides');
+  applyConfig({ people: own, pinKids: [] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.alex', 'person.kai'], 'added again: the mark is gone');
+  applyConfig(undefined);
+});
+
 test('pinRole and padFits: a pad that picked a grown-up no longer fits once they are a PIN kid, and the other way round', () => {
   const h = hass();
   const pad = (kid: boolean, may = true) => ({ person: 'person.kai', kid, may: () => may });

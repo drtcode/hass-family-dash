@@ -108,7 +108,8 @@ Also built in:
   It says what they will be (a grown-up, or not) before you press **Save**. It is for admins: on the kid-safe tablet, add
   people from the admin’s phone.
   **Remove** (under **More** on a row, or beside someone just added) takes anyone off the list when you press **Save**; a
-  line above Save says so, with **Put back**. Removing someone with a kid PIN turns their PIN off. Their limit, folders and
+  line above Save says so, with **Put back**. Removing someone with a kid PIN turns their PIN off. They don’t count as a
+  grown-up either, also on a tablet with its own People list, until you add them again. Their limit, folders and
   assigned chores stay stored. Someone from Home Assistant can be added again; someone listed by name only can’t, after Save.
   **Link to Home Assistant** (under **More**, for someone listed by name only) moves them to their new Home Assistant person:
   their kid PIN, limit, folders, chores and streak go with them, and their name stays. It saves at once and can’t be undone
@@ -116,7 +117,8 @@ Also built in:
   when House chores is older than the dashboard. Linking or removing someone the YAML `people` lists doesn’t change the YAML,
   so **Hold to reset** brings them back.
   A tablet that saved its own People or hide list says so, with a button that returns just that list to the house’s. Until
-  then it keeps a removed grown-up, so to end someone’s access on it, clear their PIN (on the tablet: **PINs**) and hide them.
+  then it keeps a removed grown-up (not a removed PIN kid), so to end someone’s access on it, clear their PIN (on the tablet:
+  **PINs**) and hide them.
   Where each setting is stored: [DEPLOY → Where settings are stored](DEPLOY.md#where-settings-are-stored).
 
   | Timer | Default | Where |
@@ -405,7 +407,7 @@ own limit (`arr.limits`) can be saved for the house by an admin, never by the ta
 |---|---|---|
 | `people` | every `person.*` except kid-safe users | the family in order; kids can be listed by name with no entity. Admins can add people in Settings → People → **Add a person** |
 | `kidSafeUsers` | none | HA user names that get the kid-safe profile and night clock |
-| `adults` | the people above who have an HA user, except kid-safe users and PIN kids | who can unlock with a PIN (`person.*` ids). Someone named here is a grown-up even if `pinKids` names them too. A hidden person is never one |
+| `adults` | the people above who have an HA user, except kid-safe users, PIN kids and removed PIN kids | who can unlock with a PIN (`person.*` ids). Someone named here is a grown-up even if `pinKids` names them too. A hidden person is never one |
 | `pinKids` | none | older kids who sign in with their own PIN: `person.*` ids, or `name:kai` for someone listed by name only (lower case, anything but a–z and 0–9 as `-`). Set in Settings → People |
 | `settingsAdults` | everyone in `adults` | whose PIN lets them change settings on the kid-safe tablet (`person.*` ids) |
 | `kids` | `{ "limit": 2, "find": true, "unrated": false }` | TV & Movies on the kid-safe tablet: `limit` 0 (nothing) … 4 (anything), 2 = PG · TV-PG; `find`: kids can start Find missing; `unrated`: kids can add unrated titles |
