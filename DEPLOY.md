@@ -155,8 +155,8 @@ plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's 
 key field, and the browser never sees them.
 
 1. **Install, once.** Signed in as an admin: Settings → **Movies & TV** → **Hold to install**. The updater puts in the
-   package from the signed release that is installed, and nothing else. It needs signed updates (§1) and an updater
-   from v0.42.0 (after an update, **Hold to restart** once). The section then shows what is left:
+   package from the signed release that is installed, and nothing else. It needs signed updates (§1) and the updater
+   from v0.42.0, which **Hold to update** brings. The section then shows what is left:
    1. **Keys.** In Sonarr (and Radarr): Settings → General → **API Key**. Add both lines to `/config/secrets.yaml`
       yourself, never in a chat or the repo. With only one app, leave the other line as it is:
       ```yaml
@@ -167,7 +167,8 @@ key field, and the browser never sees them.
       ```yaml
           family_dash_arr: !include packages/family_dash_arr.yaml
       ```
-   3. **Hold to restart.** It restarts only when the line and keys are there and the configuration check passes.
+   3. **Hold to restart.** It restarts only when the keys are there, the line too, and the configuration check passes.
+      In a layout the updater can't see, it can't check for the line.
 
    With `packages: !include_dir_named packages` there is no line to add, and **Hold to install** asks for the keys
    first: Home Assistant loads the file at its next start, and a missing key stops it from starting. With any other

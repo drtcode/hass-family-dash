@@ -2,7 +2,7 @@
 
 ## v0.42.0
 - **Install TV & Movies or House chores from Settings:** in a house without them, an admin holds **Hold to install**. For TV & Movies, Settings then shows the line and the two keys to add by hand, each with **Copy**. Then **Hold to restart**. It needs a signed release installed.
-- **Changed:** installing for the first time, or running the installer line, no longer waits for the newest release’s signature. It takes the latest signed one and says so.
+- **Changed:** a new house can install while the newest release waits for its signature. The installer takes the latest signed one and says so.
 - **No need to run `--arr` again.**
 - For the maintainer: the signing change list warns when a tag was moved, and every pull request now checks for security advisories in what the dashboard ships.
 
