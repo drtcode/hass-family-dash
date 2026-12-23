@@ -281,7 +281,7 @@ say "Restarting Home Assistant (about a minute)"
 
 notes() {
   if [ -n "$added" ]; then echo "Put your real API keys in secrets.yaml (placeholders added for:$added), then restart HA once more."; fi
-  if [ "$ARR_FLAG" = 1 ]; then echo "TV & Movies: signed in as an admin, Home → Settings → Movies & TV → enter the Sonarr/Radarr addresses → Test."; fi
+  if [ "$ARR_FLAG" = 1 ]; then echo "TV & Movies: signed in as an admin, Home → Settings → Movies & TV → enter the Sonarr/Radarr addresses → Save → Test."; fi
   if [ "$CHORES_FLAG" = 1 ]; then echo "House chores: add House chores in Settings > Devices & services."; fi
 }
 
@@ -351,8 +351,18 @@ if returned 0; then
   fi
   say "Done. Open Home in the sidebar."
 elif returned 3; then
+  # Exit 3: the updater says TAG is not newer than installed.txt ("Already on vX.Y.Z; …").
   echo "$line"
-  say "Done. $TAG was already installed."
+  have=""; already='^Already on (v[0-9]+\.[0-9]+\.[0-9]+);'
+  if [[ "$line" =~ $already ]]; then have="${BASH_REMATCH[1]}"; fi
+  if [ ! -f "$CONFIG/www/family-dash/dash.js" ]; then
+    echo "installed.txt says ${have:-$TAG}, but the dashboard file is missing. Delete family_dash/installed.txt, then run this line again."
+    exit 9
+  elif [ -n "$have" ] && [ "$have" != "$TAG" ]; then
+    say "Done. $have is installed, which is newer than $TAG."
+  else
+    say "Done. $TAG was already installed."
+  fi
 else
   if [ -n "$line" ]; then echo "$line"; else echo "$res"; fi
   echo "Not installed: see the message above."; exit 9
