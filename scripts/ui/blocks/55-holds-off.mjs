@@ -180,7 +180,7 @@ const STAYS = [
   '.x', '.previewbtn', '.markedbtn', '.delcancel', '.repcancel', '.popcancel', '.cchip', '.mday', '[aria-label="Previous month"]',
   '[aria-label="Next month"]', 'button.ev', 'button.rhead', '.rmore', 'button.appl', '.showall', 'button.art', '.moret', '.grown button',
   '.ch-open', '.ch-link', '.ch-photo', '.ch-filters .seg button', '.ch-filters select', '.ch-side .seg button', '.ch-hb button:not(.addbtn)',
-  '.ch-foot button:not(.ch-go)', 'button[aria-label^="Cancel changes"]', '.ch-catrow input', '.ch-catrow select', '.ch-x',
+  '.ch-foot button:not(.ch-go)', 'button[aria-label^="Cancel changes"]', '.ch-catrow input', '.ch-catrow .ch-pick', '.ch-icons button', '.ch-x',
   '.addform input', '.addform textarea', '.ch-form select', '.arrq', '.addpop .who button', '.addpop .seg button', '.addpop .tagchip',
   '.abtn.lock', '.abtn:not(.own)',
   // Now and the header only open something to look at, or dismiss a note of this screen's own
@@ -347,7 +347,7 @@ async function controls() {
     await check1(page, 'All chores', ['.ch-tick', '.ch-manage']);
     await press(page, panel(page).locator('button.ch-manage'));
     await panel(page).locator('dash-modal .ch-table').waitFor(); await settled(page);
-    await check1(page, 'Manage chores', ['dash-modal .ch-hb .addbtn', 'dash-modal .ch-catrow button', 'dash-modal #ch-ha', 'dash-modal .ch-file input', 'dash-modal td button.ch-ibtn']);
+    await check1(page, 'Manage chores', ['dash-modal .ch-hb .addbtn', 'dash-modal .ch-catrow .ch-save', 'dash-modal #ch-ha', 'dash-modal .ch-file input', 'dash-modal td button.ch-ibtn']);
     await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
     // The toast goes after 8 s, so its Undo is checked on its own, not by the sweep.
     await press(page, panel(page).locator('.ch-tick').first());
@@ -375,6 +375,7 @@ async function controls() {
   }
   { // the kid's Change PIN, and the grown-ups' PINs sheet (Set, Change, Clear, Reset tries)
     const kid = await start('?sun=up&user=kiosk&kids=1&kid=1');
+    await kid.page.setViewportSize({ width: 1097, height: 1400 }); // tall, so the line costs Now no light tile and the sweep compares like with like
     await check1(kid.page, 'Kid signed in', ['.abtn.own']);
     await kid.page.close();
     const { page, sent } = await start('?sun=up&user=kiosk&pins=1&adult=1');

@@ -57,12 +57,14 @@ export const settingsStyles = css`
   .personrow > .av { flex: none; margin: 0 var(--s2); }
   .personrow .pbtns { display: flex; gap: var(--s2); }
   .personrow .iconbtn, .personrow hold-button { width: var(--tap); height: var(--tap); flex: none; }
-  .personrow .pspace { width: var(--tap); flex: none; } /* where up and down would be, so this row's PIN button lines up */
+  .personrow .pspace { width: var(--tap); flex: none; } /* where up, down or More would be, so this row's buttons line up */
   .personrow .premove, .addrow .paddbtn { min-height: var(--tap); }
   .personrow .pinmsg, .pinchoice { flex: 1 0 100%; margin: 0; }
   .pinchoice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
   .pinchoice p { flex: 1 0 100%; }
   .pinchoice .sbtn { min-height: var(--tap); }
+  .morepop:popover-open { display: flex; flex-direction: column; gap: var(--s2); }
+  .morepop .sbtn { min-height: var(--tap); background: var(--well); color: var(--ink); }
   .linkline .fld { flex: 1 0 100%; }
   .personrow .linkline hold-button { --hold-h: var(--tap); width: auto; height: auto; } /* a labelled hold, not one of the row's square ones */
   .goneline { flex-wrap: wrap; }

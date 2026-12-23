@@ -159,7 +159,20 @@ export default async function () {
     await page.close();
   }
 
-  { // Manage chores: the invisible select over a room stays invisible, and Import chores dims with its file field.
+  { // Now fits its scenes and lights to the room left, and the line takes some: once the line goes, the same tiles are back.
+    const { page } = await open('?sun=up&user=kiosk&kids=1&kid=1', { width: 1097, height: 617 });
+    const tiles = () => panel(page).locator('main.now .col.right button.tile').allTextContents().then((l) => l.map((t) => t.replace(/\s+/g, ' ').trim()).join(' | '));
+    await settled(page);
+    const before = await tiles();
+    for (const how of ['disconnected', 'offline']) {
+      await cut(page, how, true);
+      await cut(page, how, false);
+      check(`Now: after ${how}, the same scenes and lights as before`, await until(async () => await tiles() === before), `${before} -> ${await tiles()}`);
+    }
+    await page.close();
+  }
+
+  { // Manage chores: the invisible select over a room stays invisible, and the menu's Import dims with its file field.
     const { page } = await open('?sun=up&view=rooms&chores=people', { width: 1097, height: 617 });
     await panel(page).getByRole('tab', { name: /All chores/ }).click();
     await panel(page).getByRole('button', { name: 'Manage chores' }).click();
@@ -168,7 +181,7 @@ export default async function () {
     const faces = await panel(page).locator('dash-modal .ch-face > select').evaluateAll((els) => els.map((e) => [e.disabled, getComputedStyle(e).opacity]));
     check('Manage chores: cut, the selects over a face are off and still invisible', faces.length > 0 && faces.every(([off, o]) => off && o === '0'), JSON.stringify(faces.slice(0, 3)));
     const imp = await panel(page).locator('dash-modal .ch-file').evaluate((el) => getComputedStyle(el).opacity);
-    check('Manage chores: cut, Import chores is dimmed', imp === '0.6', imp);
+    check('Manage chores: cut, Import is dimmed', imp === '0.6', imp);
     await page.close();
   }
 

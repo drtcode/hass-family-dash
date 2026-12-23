@@ -97,9 +97,9 @@ export default async function (part) {
     const sizes = await panel(admin).locator('dash-modal .personrow .pbtns > *').evaluateAll((els) => els.flatMap((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
     check(`PINs (${at}): every row button is ${at < 760 ? 48 : 56} px square`, sizes.length >= 24 && sizes.every((s) => s === (at < 760 ? 48 : 56)), [...new Set(sizes)].join(','));
     const order = await rows(admin).evaluateAll((els) => els.map((li) => [...li.querySelectorAll('.pbtns > *')].map((e) => (e.matches('hold-button') ? 'remove' : e.classList.contains('pinbtn') ? 'pin' : e.classList.contains('pmore') ? 'more' : e.getAttribute('aria-label').split(' ').pop())).join(' ')));
-    check(`PINs (${at}): up and down are furthest right, after Remove PIN, the PIN button and More`, order.join('|') === 'pin more up down|pin more up down|remove pin more up down|remove pin more up down', order.join('|'));
+    check(`PINs (${at}): More is furthest right, after Remove PIN, the PIN button, up and down`, order.join('|') === 'pin up down more|pin up down more|remove pin up down more|remove pin up down more', order.join('|'));
     const lefts = await rows(admin).evaluateAll((els) => ['.pinbtn', '.pmore', 'button[aria-label$=" up"]', 'button[aria-label$=" down"]'].map((s) => new Set(els.map((li) => Math.round(li.querySelector(s).getBoundingClientRect().left))).size));
-    check(`PINs (${at}): the PIN, More, up and down buttons each line up in a column`, lefts.every((n) => n === 1), lefts.join(','));
+    check(`PINs (${at}): the PIN, up, down and More buttons each line up in a column`, lefts.every((n) => n === 1), lefts.join(','));
     check(`PINs (${at}): nothing overflows sideways`, await panel(admin).locator('.setsheet').evaluate((e) => e.scrollWidth <= e.clientWidth + 1) && await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await setPin(admin, 'Noor');
     const setup = (await stored(admin, 'family-dash-pin-admin'))?.setup;

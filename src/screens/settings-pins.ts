@@ -2,6 +2,7 @@
 // whole tablet and the reset. The phone can't see who has a PIN (HA gives the tablet login's data to that login only), so it makes
 // no claim about it. The tablet carries out what is asked here.
 import type { FamilyDashPanel } from '../panel';
+import { closePopMenu, placeMenu } from './shared';
 import { html, nothing, type TemplateResult } from 'lit';
 import { config } from '../config';
 import { mdiKeyOutline, mdiKeyRemove } from '@mdi/js';
@@ -115,12 +116,16 @@ export function focusRow(host: FamilyDashPanel, row: string, button = '.pmore') 
   host.updateComplete.then(() => [...host.renderRoot.querySelectorAll<HTMLElement>('[data-row]')].find((e) => e.dataset.row === row)?.querySelector<HTMLElement>(button)?.focus());
 }
 
-/** A tap on More: opens that row's line, or closes it. */
-export function toggleMore(host: FamilyDashPanel, row: string) {
+/** The More menu opening: any open line or message goes, and the menu is put under its button. */
+function openMore(host: FamilyDashPanel, e: Event) {
+  if ((e as ToggleEvent).newState !== 'open') return;
   host.pinAsk = '';
   host.setMsg = '';
-  host.peopleUi = { ...host.peopleUi, open: host.peopleUi.open?.row === row ? null : { row, line: 'more', to: '' } };
+  host.peopleUi = { ...host.peopleUi, open: null };
+  placeMenu(e);
 }
+/** The id of a row's More menu (its button names it in popovertarget). */
+export const moreId = (row: string) => `more-${row}`;
 
 /** Hide or show a name-only person for the whole house, at once. */
 async function hidePerson(host: FamilyDashPanel, p: PersonCfg, on: boolean) {
@@ -190,27 +195,33 @@ function linkLine(host: FamilyDashPanel, p: PersonCfg, list: PersonCfg[]): Templ
     </div>`;
 }
 
-/** Under a person's row: the More or Link line, and what happened. `list`: the draft's rows. `remove`: takes this row off the list. */
-export function moreUnder(host: FamilyDashPanel, p: PersonCfg, list: PersonCfg[], remove: () => void): TemplateResult {
+/** A row's More menu. `list`: the draft's rows. `remove`: takes this row off the list. */
+export function moreMenu(host: FamilyDashPanel, p: PersonCfg, list: PersonCfg[], remove: () => void): TemplateResult {
   const h = host.hass!;
   const row = rowId(p), key = rowKey(p);
-  const open = host.peopleUi.open?.row === row ? host.peopleUi.open : null;
   const name = p.name ?? String(h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity);
   const nameOnly = !p.entity;
   const hidden = nameOnly && isPersonKey(key) && isHidden(h, key);
   // Two rows with one key can't be told apart, so neither is linked.
   const shared = isPersonKey(key) && list.filter((x) => rowKey(x) === key).length > 1;
-  // The Link line replaces the tapped button: focus goes to its select, or back to More when there is nobody to link to (D20).
+  // The Link line: focus goes to its select, or back to More when there is nobody to link to (D20).
   const link = () => {
     const targets = linkTargets(h, list.filter((x) => x !== p), p.name ?? '');
     host.peopleUi = { ...host.peopleUi, open: { row, line: 'link', to: linkDefault(targets, p.name ?? '') } };
     focusRow(host, row, targets.length ? '.linkto' : '.pmore');
   };
-  return html`${open?.line === 'more' ? html`<div class="pinchoice moreline" role="group" aria-label=${`More: ${name}`}>
-        ${nameOnly && !shared ? html`<button class="sbtn mlink" aria-label=${`Link to Home Assistant: ${name}`} ?disabled=${cutOff(host)} @click=${link}>Link to Home Assistant</button>` : nothing}
-        ${nameOnly && isPersonKey(key) ? html`<button class="sbtn mhide" aria-label=${`${hidden ? 'Show' : 'Hide'}: ${name}`} ?disabled=${cutOff(host)} @click=${() => hidePerson(host, p, !hidden)}>${hidden ? 'Show' : 'Hide'}</button>` : nothing}
-        <button class="sbtn mremove" aria-label=${`Remove: ${name}`} @click=${remove}>Remove</button>
-      </div>` : open?.line === 'link' ? linkLine(host, p, list) : nothing}
+  return html`<div id=${moreId(row)} class="popmenu morepop moreline" popover role="group" aria-label=${`More: ${name}`} @toggle=${(e: Event) => openMore(host, e)}>
+      ${nameOnly && !shared ? html`<button class="sbtn mlink" aria-label=${`Link to Home Assistant: ${name}`} ?disabled=${cutOff(host)} @click=${(e: Event) => { closePopMenu(e); link(); }}>Link to Home Assistant</button>` : nothing}
+      ${nameOnly && isPersonKey(key) ? html`<button class="sbtn mhide" aria-label=${`${hidden ? 'Show' : 'Hide'}: ${name}`} ?disabled=${cutOff(host)} @click=${(e: Event) => { closePopMenu(e); hidePerson(host, p, !hidden); }}>${hidden ? 'Show' : 'Hide'}</button>` : nothing}
+      <button class="sbtn mremove" aria-label=${`Remove: ${name}`} @click=${(e: Event) => { closePopMenu(e); remove(); }}>Remove</button>
+    </div>`;
+}
+
+/** Under a person's row: the Link line, and what happened. */
+export function moreUnder(host: FamilyDashPanel, p: PersonCfg, list: PersonCfg[]): TemplateResult {
+  const row = rowId(p);
+  const open = host.peopleUi.open?.row === row ? host.peopleUi.open : null;
+  return html`${open?.line === 'link' ? linkLine(host, p, list) : nothing}
     ${host.setMsg && host.setMsgAt === `row:${row}` ? html`<p class="setmsg pinmsg" role="status">${host.setMsg}</p>` : nothing}`;
 }
 

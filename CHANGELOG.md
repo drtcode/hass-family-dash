@@ -10,6 +10,14 @@
 - **Hold to reset** now says that it ends the kid PINs given in Settings.
 - **No need to run `--arr` again.**
 
+## v0.43.1
+- **Changed:** **Manage chores** has one **Import / Export** menu: **Export**, **Export with photos**, **CSV template** and **Import**.
+- **Changed:** in **Manage chores > Categories**, you pick a category’s icon from a grid of icons. Each category fits on one line on a phone.
+- **Changed:** in **Settings → People**, **⋮** is furthest right and opens a menu.
+- **Changed:** a chore that isn’t showing yet reads “Shows Tue, Dec 29; due Tue, Dec 29”.
+- **Fixed:** the new category row lines up, and its button says **+ Add**.
+- **No need to run `--arr` again.**
+
 ## v0.43.0
 - **Changed:** only an admin can change the Sonarr and Radarr addresses now. After the restart, open **Settings → Movies & TV**, check each address and tap **Save**. The TV and Movies tabs are hidden for the family until then.
 - **Hold to restart after this update** (TV & Movies changed). **No need to run `--arr` again.**

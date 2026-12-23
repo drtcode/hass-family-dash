@@ -5,6 +5,7 @@
 // <screen>.css.ts (its CSS). The screens are the only outside callers of the members here, so those members are not
 // `private`. test:ui and the harness also reach some members from the page (loadArr, pingArr, whoList, stripItems,
 // shownEvents, setCal, savePins and others): keep them here.
+import { followMenus } from './screens/shared';
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import {
@@ -431,6 +432,8 @@ export class FamilyDashPanel extends LitElement {
     // A slide the cut catches in mid-air gets no `change` from a range input that just went off: drop it, so the real level shows (I-105).
     const cut = cutOff(this);
     if (cut && !this.wasCut) { this.sliding = {}; this.slideFrom = {}; }
+    // The line takes or gives back room on Now. Fit scenes and lights again from all of them: a column only grown back can settle on other tiles
+    if (cut !== this.wasCut) { this.sceneRows = this.lightRows = null; this.nowTight = false; }
     this.wasCut = cut;
     if (changed.has('hass')) {
       if (!this.started) { this.started = true; this.watchConnection(); this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }
@@ -1052,7 +1055,7 @@ export class FamilyDashPanel extends LitElement {
       case 'whodid': label = 'Who did it?'; body = sheetWhoDid(this, s.occ); break;
       case 'photo': label = photoLabel(this, s.id); body = sheetPhoto(this, s.id); break;
     }
-    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} ?cut=${cutOff(this)} label=${label} @close=${this.closeSheet} @bodyscroll=${() => closePop(this, false)}>${renderCutLine(this, 'top')}${body}${renderChoreToast(this, true)}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} ?cut=${cutOff(this)} label=${label} @close=${this.closeSheet} @bodyscroll=${() => { closePop(this, false); followMenus(this.renderRoot); }}>${renderCutLine(this, 'top')}${body}${renderChoreToast(this, true)}</dash-modal>`;
   }
 
   @state() arrUrlDraft: Partial<Record<ArrApp, string>> = {};

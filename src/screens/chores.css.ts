@@ -113,8 +113,13 @@ export const choresStyles = css`
   .ch-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ch-cn { display: inline-flex; align-items: center; gap: 6px; }
   .ch-catrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-  .ch-catrow input { flex: 1; }
-  .ch-catrow select { width: auto; min-width: 140px; }
+  .ch-catrow input { flex: 1; min-width: 0; }
+  .ch-catrow .ch-save { min-width: 80px; } /* Save and + Add the same width, so the columns line up */
+  .ch-catrow .ch-pick { display: flex; align-items: center; justify-content: center; gap: 2px; padding: 0 8px; flex: none; }
+  .popmenu.ch-icons { width: auto; }
+  .ch-icons:popover-open { display: grid; grid-template-columns: repeat(5, 56px); gap: 8px; }
+  .ch-icons .ch-btn { display: grid; place-items: center; padding: 0; }
+  .ch-icons .ch-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
 
   /* The Add form's tick boxes (several places), Manage chores' fields in the table, export and import */
   .ch-places { border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 4px 12px; margin: 0; min-width: 0; }
@@ -126,6 +131,12 @@ export const choresStyles = css`
   /* Five buttons and the count share a row on the wall tablet */
   .ch-hb .ch-btn, .ch-hb .addbtn { padding-inline: var(--s3); white-space: nowrap; }
   .ch-manage > .ch-gh > p { white-space: nowrap; }
+  .popmenu { position: fixed; inset: auto; margin: 0; width: 240px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 12px; border: 0; border-radius: 20px;
+    background: var(--card); color: var(--ink); box-shadow: 0 16px 48px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--line); }
+  .popmenu::backdrop { background: transparent; }
+  .ch-io [role="group"] { display: flex; flex-direction: column; gap: 8px; }
+  .ch-io [role="group"] + [role="group"] { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .ch-io p { margin: 0; font-size: 13px; font-weight: 600; }
   .ch-file { cursor: pointer; position: relative; }
   .ch-file:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
   .ch-table.wide:has(.ch-ri) { min-width: 0; }
@@ -216,8 +227,6 @@ export const choresStyles = css`
     .ch-rowsave div { position: sticky; left: 8px; width: max-content; }
     .ch-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
-    .ch-catrow { flex-wrap: wrap; }
-    .ch-catrow input { flex-basis: calc(100% - 40px); } /* the name takes the row (beside its icon), so it isn't cut; the icon list and the button go under it */
     /* Manage chores (I-111): the chore's name stays at the left while the table scrolls, and a focused field isn't left under it (D20) */
     .ch-table.wide:has(.ch-ri) thead th:first-child, .ch-table.wide:has(.ch-ri) tbody th { position: sticky; left: 0; z-index: 1; background: var(--card); box-shadow: 1px 0 0 var(--line); }
     .ch-scroll:has(.ch-ri) { scroll-padding-left: 176px; }
