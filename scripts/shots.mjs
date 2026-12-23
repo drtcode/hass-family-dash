@@ -302,6 +302,18 @@ const shots = [
       [`${vp}-v39-add-pop${grade}`, w, h, `${q}&arr=1&view=media`, 'tvAddPop'],
     ];
   })),
+  // v0.40: Manage chores as a narrow table (and a changed row with a long name), All chores filtered to one person, and an import with photos;
+  // tablet and phone, day and evening. One more on the tablet with no room icons from Home Assistant.
+  ...[['tablet', 1097, 617], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden&view=rooms&chores=people&kids=1&areaicons=1`;
+    return [
+      [`${vp}-v40-manage${grade}`, w, h, q, 'manageTable'],
+      [`${vp}-v40-manage-row${grade}`, w, h, q, 'manageRow'],
+      [`${vp}-v40-by-person${grade}`, w, h, q, 'byPerson'],
+      [`${vp}-v40-import${grade}`, w, h, q, 'importPhotos'],
+    ];
+  })),
+  ['tablet-v40-manage-no-icons', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden&view=rooms&chores=people&kids=1`, 'manageTable'],
 ];
 
 // Open a detail sheet before the shot.
@@ -347,6 +359,26 @@ const sheets = {
     await sheets.allChores(p, page); await p.getByRole('button', { name: 'Manage chores' }).click(); await page.waitForTimeout(400);
     const csv = 'Chore,Category,Where,Who,Every (days)\nWater the fern,Cleaning,Whole house,Kai,7\nSweep the porch,Outside,,Nobody Known,14\nBroken row,,,,3\n';
     await p.locator('dash-modal input[aria-label="Import chores"]').setInputFiles({ name: 'chores.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.waitForTimeout(500);
+  },
+  manage: async (p, page) => { await p.getByRole('tab', { name: /All chores/ }).click(); await p.getByRole('button', { name: 'Manage chores' }).click(); await page.waitForTimeout(400); },
+  manageTable: async (p, page) => { await sheets.manage(p, page); await p.locator('dash-modal thead').evaluate((el) => el.scrollIntoView({ block: 'start' })); },
+  manageRow: async (p, page) => {
+    await sheets.manage(p, page);
+    await p.locator('dash-modal [aria-label="Name of Toilet"]').fill('Toilet, floor, base and hinges, then the mirror and the sink');
+    await p.locator('dash-modal tr.ch-rowsave').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  },
+  byPerson: async (p, page) => {
+    await sheets.allChores(p, page);
+    await p.locator('label.ch-sel', { hasText: /^\s*Who/ }).locator('select').selectOption({ label: 'Kai' }); await page.waitForTimeout(300);
+  },
+  // An export with a photo (drawn here), one that can't be read, and a name already there.
+  importPhotos: async (p, page) => {
+    await sheets.manage(p, page);
+    const photo = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; return c.toDataURL('image/jpeg', 0.8).split(',')[1]; });
+    const row = (name, extra = {}) => ({ name, description: '', category: 'Cleaning', where_kind: 'house', where_name: 'Whole house', where_id: null, reset_days: 7, show_before_days: 0, snooze_days: 0, fixed_schedule: false, next_due: null, ...extra });
+    const file = { format: 'house-chores', version: 1, categories: [], chores: [row('Water the fern', { photo }), row('Sweep the porch', { photo }), row('Sample brush', { photo: 'not a photo' })] };
+    await p.locator('dash-modal input[aria-label="Import chores"]').setInputFiles({ name: 'chores.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
     await page.waitForTimeout(500);
   },
   reportStreaks: async (p, page) => {

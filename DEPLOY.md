@@ -296,6 +296,8 @@ that list current).
 3. **Daily summary (optional).** Switch it on in the dashboard (Manage chores). Then, on the integration's page,
    choose **Configure** and pick **Send to** (one or more `notify` services, such as a phone's) and **Send at** (the
    time). It sends one message a day with what is overdue and due today, and stays quiet when there is nothing to say.
+   A chore that belongs to someone has their first name after it ("Toilet (Robin)"), so it shows on the lock screen of
+   each phone picked.
 4. **Updating.** **Hold to update** brings the new version and **Hold to restart** loads it. Your chores are not touched,
    and the database upgrades itself.
 

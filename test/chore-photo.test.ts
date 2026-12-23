@@ -1,7 +1,7 @@
 // Photos on chores (src/chore-photo.ts, v0.36.0): the size steps, the answer check, the form's choice, and the dev mock's limits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHOTO_LIMIT, PHOTO_STEPS, PHOTO_TARGET, base64Bytes, fitSize, isPhotoData, keepNewest, photoToSend, removedPhoto, shrink } from '../src/chore-photo.ts';
+import { EXPORT_PHOTOS_MAX, PHOTO_LIMIT, PHOTO_STEPS, PHOTO_TARGET, base64Bytes, collectPhotos, fitSize, isPhotoData, keepNewest, photoToSend, removedPhoto, shrink } from '../src/chore-photo.ts';
 import { getPhoto, savePhoto } from '../src/chores-api.ts';
 import { SAMPLE_PHOTO, choresMock } from '../src/dev/chores-mock.ts';
 import type { Hass } from '../src/types.ts';
@@ -77,4 +77,45 @@ test('mock and calls: save, read, replace, remove; the limits and words; archive
   await assert.rejects(getPhoto(h, id), /no longer in the list/);
   const old = choresMock('v35', new Date('2026-01-05T12:00:00Z'), 'Etc/GMT', {}, {}, () => undefined);
   await assert.rejects(old.callWS({ type: 'house_chores/photo', chore_id: id }), /Unknown command/);
+});
+
+// ---------- v0.40.0: the photos of an export ----------
+
+/** A collectPhotos run over `ids`, with `answers` by id (an Error is thrown) and a note of what was asked. */
+async function collect(ids: string[], answers: Record<string, unknown>, o: { max?: number; staleAfter?: number } = {}) {
+  const asked: string[] = [], steps: string[] = [];
+  const r = await collectPhotos(ids, {
+    get: async (id) => { asked.push(id); const a = answers[id]; if (a instanceof Error) throw a; return a; },
+    stale: () => asked.length >= (o.staleAfter ?? Infinity), max: o.max ?? EXPORT_PHOTOS_MAX, step: (n, total) => steps.push(`${n}/${total}`),
+  });
+  return { ...r, asked, steps };
+}
+const PIC = jpeg(300);
+
+test('collectPhotos: every photo read, one at a time, counting up', async () => {
+  const r = await collect(['a', 'b', 'c'], { a: PIC, b: PIC, c: PIC });
+  assert.deepEqual([[...r.photos.keys()], r.missing, r.asked, r.steps], [['a', 'b', 'c'], 0, ['a', 'b', 'c'], ['1/3', '2/3', '3/3']]);
+  assert.equal(r.photos.get('a'), PIC);
+  assert.equal(EXPORT_PHOTOS_MAX, 38 * 1024 * 1024);
+});
+
+test('collectPhotos: one that fails and one that is not a picture are counted, and the rest are kept', async () => {
+  const r = await collect(['a', 'b', 'c', 'd'], { a: PIC, b: new Error('Connection lost'), c: 'not a picture', d: PIC });
+  assert.deepEqual([[...r.photos.keys()], r.missing], [['a', 'd'], 2]);
+});
+
+test('collectPhotos: once stale, nothing more is asked and the rest are missing', async () => {
+  const r = await collect(['a', 'b', 'c', 'd'], { a: PIC, b: PIC, c: PIC, d: PIC }, { staleAfter: 2 });
+  assert.deepEqual([[...r.photos.keys()], r.missing, r.asked, r.steps], [['a', 'b'], 2, ['a', 'b'], ['1/4', '2/4']]);
+});
+
+test('collectPhotos: a photo that would take the text over the limit is left out; a smaller one after it still fits', async () => {
+  const small = jpeg(90);
+  const r = await collect(['a', 'b', 'c'], { a: PIC, b: PIC, c: small }, { max: PIC.length + small.length });
+  assert.deepEqual([[...r.photos.keys()], r.missing], [['a', 'c'], 1]);
+});
+
+test('collectPhotos: no ids makes no call', async () => {
+  const r = await collect([], {});
+  assert.deepEqual([r.photos.size, r.missing, r.asked, r.steps], [0, 0, [], []]);
 });

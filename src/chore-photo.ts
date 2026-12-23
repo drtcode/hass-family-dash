@@ -1,4 +1,4 @@
-// Photos on chores (v0.36.0): the rules for the picture the dash sends and shows. No Lit, no DOM (E2); screens/chores-photo.ts draws.
+// Photos on chores (v0.36.0): the rules for the picture the dash sends, shows and (v0.40.0) exports. No Lit, no DOM (E2); screens/chores-photo.ts draws.
 // Why: the integration stores one JPEG per chore and takes 400 KB at most, so the dash shrinks a picture before it sends it, and checks
 // what comes back before it puts it into an <img>.
 
@@ -44,6 +44,30 @@ export type PhotoDraft = { kind: 'keep' } | { kind: 'remove' } | { kind: 'new'; 
 export const removedPhoto = (stored: boolean): PhotoDraft => ({ kind: stored ? 'remove' : 'keep' });
 /** What `photo/save` takes: the new picture, null to remove, undefined for no call at all (so a preview can never delete a photo). */
 export const photoToSend = (d: PhotoDraft): string | null | undefined => (d.kind === 'new' ? d.data : d.kind === 'remove' ? null : undefined);
+
+/** The most photo text one export carries, so that the file stays under the import's 40 MB (chores.ts IMPORT_MAX_JSON). */
+export const EXPORT_PHOTOS_MAX = 38 * 1024 * 1024;
+/**
+ * The photos of an export, asked for one at a time. One that fails, isn't a picture or would take the text over `max` is counted as
+ * missing and the rest go on. Once `stale()` is true nothing more is asked, and every photo not yet read is missing.
+ */
+export async function collectPhotos(ids: readonly string[], o: {
+  get: (id: string) => Promise<unknown>; stale: () => boolean; max: number; step: (n: number, total: number) => void;
+}): Promise<{ photos: Map<string, string>; missing: number }> {
+  const photos = new Map<string, string>();
+  let size = 0, missing = 0;
+  for (let i = 0; i < ids.length; i++) {
+    if (o.stale()) { missing += ids.length - i; break; }
+    o.step(i + 1, ids.length);
+    try {
+      const data = await o.get(ids[i]);
+      if (!isPhotoData(data) || size + data.length > o.max) { missing++; continue; }
+      photos.set(ids[i], data);
+      size += data.length;
+    } catch { missing++; /* the export goes on without this one, and says how many it lacks */ }
+  }
+  return { photos, missing };
+}
 
 /** The pictures kept in memory: the newest `max`. */
 export function keepNewest<V>(m: Map<string, V>, key: string, v: V, max = 10): void {

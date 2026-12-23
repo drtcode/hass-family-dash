@@ -198,12 +198,15 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   **Snooze** (hide it for a few days), **Skip** (this time only) and **Edit**. Done shows a toast with **Undo** for 8 seconds.
   **Undo** goes away once you may no longer do what it takes back, such as after **Lock**.
 - **All chores** and **Chore report** sit on their own bar under the floor tabs. All chores groups by Overdue, Due today and
-  Coming up, with filters. The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
+  Coming up, with filters for category, room and person (**Who**: Everyone, one person's own chores, or **For anyone**; anyone
+  who sees All chores has it, the view-only wall tablet too). The report shows done, on time, overdue and skipped over 30 days, 90 days or 12 months, a
   room by category grid, who did what, and the history (**Download CSV**).
 - **Manage chores** (grown-ups): add, edit and archive chores, categories, where whole-house chores show, and the daily summary.
   A chore for the whole house or a whole floor gets a card of its own when no room takes it. Name, category, place, every, show
-  early and **Next due** (a date picker) edit in the table itself: change a cell, then **Save** (or **Cancel**) at the end of that
-  row. Moving Next due changes the open due day and clears its snooze; the history shows it as "Restarted (not counted)". The
+  early and **Next due** (a date picker) edit in the table itself: change a cell, then **Save** (or **Cancel**) under that row.
+  To keep the table narrow, the room shows as its icon (the one set for the area or floor in Home Assistant) and two letters,
+  the category as its icon, and **Who** as a person and two letters (the person alone for Anyone). A tap opens the list with the
+  full names. A long name takes more lines. The pencil opens the **Edit** form. Moving Next due changes the open due day and clears its snooze; the history shows it as "Restarted (not counted)". The
   snooze default is in the **Edit** form.
 - **Adding a chore:** **First due on** is optional. Leave it empty and the chore is first due today plus its "every"; pick a day
   (a past one starts overdue, and ticking it done starts the cycle from today) up to 10 years either side. Tick **several places**
@@ -211,7 +214,9 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
 - **Who** (grown-ups): a chore can belong to one person. Pick **Who** in the add or edit form, or in the **Who** column of
   Manage chores; "Anyone" is the default. The list is the people on Now (not the wall tablet's own login) and the grown-ups who
   aren't on Now; hidden people are left out. A row starts with the name, and the room card shows it after the badge. Someone
-  who is hidden or gone later shows as "Someone not on the dashboard" until you pick again.
+  who is hidden or gone later shows as "Someone not on the dashboard" until you pick again. The daily summary to phones puts
+  the first name after the chore ("Toilet (Robin)"); a chore for anyone has none. For someone listed by name only, the summary
+  has just the letters a–z of the first name, so give them a person in Home Assistant if that loses one.
 - **Who did it?** A chore for anyone, or your own, is marked done at once and counts for you (the signed-in kid, the grown-up
   who entered a PIN, or the person linked to your Home Assistant user). A tick on someone else's chore asks who did it, each
   time. **Someone else** (a guest, someone not listed) marks it done and counts for nobody. A login that isn't linked to a
@@ -225,11 +230,14 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   again at none, also when they were helping with someone else's overdue chore. Skip, Snooze, Restart and open chores change
   nothing; **Undo** takes the Done back. Chores done before v0.36 had only a name typed or taken from the login, so everyone
   starts at none.
-- **Export and import** (Manage chores): **Export chores** downloads `house-chores-<date>.json` (chores, categories and who
-  each is for; no history, photos or streaks); **Import chores** reads such a file or a CSV, shows "12 chores: 9 new, 3 already
-  there" first, then adds the new ones (same name in the same place counts as already there; a place is matched by id, then by
-  name; a person by key, then by name). It is for moving or seeding a list, not a backup: the database
-  `/config/house_chores.db` is in HA's own backups. Limits: 200 KB and 500 chores.
+- **Export and import** (Manage chores): **Export chores** downloads `house-chores-<date>.json` (chores, categories, who
+  each is for and their photos; no history or streaks). It gets the photos one at a time, and says how many are missing when
+  one can't be got. **Import chores** reads such a file or a CSV, shows "12 chores: 9 new, 3 already there. 4 come with a
+  photo" first, then adds the new ones (same name in the same place counts as already there, and it isn't touched, nor is its
+  photo; a place is matched by id, then by name; a person by key, then by name). Each photo is drawn again before it is sent,
+  so hidden details in a file someone else made never reach the database. It is for moving or seeding a list, not a backup:
+  the database `/config/house_chores.db` is in HA's own backups. Limits: 500 chores, and 40 MB for a JSON file or 200 KB for a
+  CSV. A file with more than 200 KB of photos can't be imported by v0.39 or older.
 - **CSV import:** **CSV template** downloads a file with the header line only; fill in one chore per row and save it as CSV.
   The separator can be a comma, a semicolon or a tab; columns are found by name, in any order.
 
@@ -338,7 +346,7 @@ Updates and restarts (I-063): `?update_ok=1` (Hold to update succeeds; without i
 connection drops, nothing restarts and the call returns as if it had worked),
 `&undo=fail` (the updater can't undo). `window.dash.socket(false|true)` drops the connection; `window.dash.haRestart()` restarts Home Assistant from elsewhere.
 
-House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=people` (some chores belong to the first two people with logins, and to Kai with `&kids=1`; streaks of 5, 0 and 12; one chore has a made-up photo), `?chores=v35` (House chores from before v0.36: no people, photos or streaks), `?chores=0` (no integration installed). Without the flag the harness has no integration.
+House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=people` (some chores belong to the first two people with logins, and to Kai with `&kids=1`; streaks of 5, 0 and 12; one chore has a made-up photo), `?chores=v35` (House chores from before v0.36: no people, photos or streaks), `?chores=0` (no integration installed). Without the flag the harness has no integration. `&areaicons=1` gives most made-up rooms an icon (one has none) and adds a stand-in for Home Assistant's `ha-icon`, so Manage chores shows room icons.
 `?me=1|2` makes the signed-in user the first or second person with a login (without it the user is linked to nobody).
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;

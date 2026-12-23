@@ -88,7 +88,13 @@ export default async function (part) {
       await p(page).locator('.ch-link').first().evaluate((el) => { el.textContent = 'Den'; });
     }, '.ch-link'],
     ['the Chore report', '?sun=up&view=rooms&chores=1', (page) => tab(page, /Chore report/), '.ch-tile'],
-    ['Manage chores', '?sun=up&view=rooms&chores=1', async (page) => { await allChores(page); await click(page, p(page).getByRole('button', { name: 'Manage chores' })); }, 'dash-modal .ch-ri'],
+    // One row is changed, so its Save and Cancel are measured too.
+    ['Manage chores', '?sun=up&view=rooms&chores=1', async (page) => {
+      await allChores(page);
+      await click(page, p(page).getByRole('button', { name: 'Manage chores' }));
+      await sheet(page).locator('textarea.ch-ri').first().fill('Sample name');
+      await settled(page);
+    }, 'dash-modal .ch-rowsave button'],
     ['a chore’s form', '?sun=up&view=rooms&chores=1', async (page) => { await allChores(page); await click(page, p(page).locator('[aria-label^="Edit "]')); }, 'dash-modal .ch-form'],
     ['the Done toast', '?sun=up&view=rooms&chores=1', async (page) => { await allChores(page); await click(page, p(page).locator('.ch-tick')); await p(page).locator('.ch-toast').waitFor(); }, '.ch-toast .ch-un'],
     ['a chore’s Snooze sheet', '?sun=up&view=rooms&chores=1', async (page) => { await allChores(page); await click(page, p(page).locator('[aria-label^="Snooze "]')); }, 'dash-modal .ch-snooze'],

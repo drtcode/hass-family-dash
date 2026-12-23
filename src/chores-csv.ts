@@ -2,7 +2,7 @@
 // Why: a family writes its chore list in a spreadsheet. parseChoresCsv gives the same ParsedImport as chores.ts parseImport, so
 // planImport stays the one place that decides what is new and who a chore is for, and every row passes the same rowError.
 
-import { IMPORT_MAX_BYTES, IMPORT_MAX_CHORES, NOT_FILE, TOO_BIG_FILE, isDay, parseImport, rowError, type ExportChore, type ParsedImport } from './chores.ts';
+import { IMPORT_MAX_BYTES, IMPORT_MAX_CHORES, IMPORT_MAX_JSON, NOT_FILE, TOO_BIG_FILE, TOO_BIG_JSON, isDay, parseImport, rowError, type ExportChore, type ParsedImport } from './chores.ts';
 
 export const CSV_TEMPLATE_NAME = 'house-chores-template.csv';
 const HEADER = ['Chore', 'Description', 'Category', 'Where', 'Who', 'Every (days)', 'Show early (days)', 'Snooze (days)', 'Fixed schedule (yes or no)', 'First due (YYYY-MM-DD)'];
@@ -125,9 +125,20 @@ export function parseChoresCsv(text: string, today: string, places: CsvPlace[]):
   return { file: { categories: [], rows, bad } };
 }
 
-/** An import file's bytes, JSON or CSV: the text decides, not the name. */
+/**
+ * JSON, told from the first 64 bytes: a `{` after the BOM and spaces. Not decodeText: a character cut at byte 64 would make it read them
+ * as Windows-1252, BOM and all.
+ */
+function looksJson(bytes: Uint8Array): boolean {
+  const head = bytes.subarray(0, 64);
+  const enc = head[0] === 0xff && head[1] === 0xfe ? 'utf-16le' : head[0] === 0xfe && head[1] === 0xff ? 'utf-16be' : 'utf-8';
+  return new TextDecoder(enc).decode(head).replace(/^\uFEFF/, '').trimStart().startsWith('{');
+}
+
+/** An import file's bytes, JSON or CSV: the text decides, not the name. Each kind has its own size limit (JSON may carry photos). */
 export function readChoresFile(bytes: Uint8Array, today: string, places: CsvPlace[]): { error: string } | { file: ParsedImport } {
-  if (bytes.length > IMPORT_MAX_BYTES) return { error: TOO_BIG_FILE };
+  const json = looksJson(bytes);
+  if (bytes.length > (json ? IMPORT_MAX_JSON : IMPORT_MAX_BYTES)) return { error: json ? TOO_BIG_JSON : TOO_BIG_FILE };
   const text = decodeText(bytes).replace(/^\uFEFF/, ''), trimmed = text.trim();
   return trimmed.startsWith('{') ? parseImport(trimmed, today) : parseChoresCsv(text, today, places);
 }
