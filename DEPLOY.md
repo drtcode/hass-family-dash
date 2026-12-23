@@ -47,11 +47,14 @@ The three arguments:
 **What it does.** One run covers every part.
 1. Stops, and changes nothing, when the line's commit is older than what is installed ("Copy the line again from
    Settings → Updates.").
-2. Finds the newest signed release. On a house without `dash.js`, a newest release that isn't signed yet stops the run.
-   With `dash.js` installed, only step 6 is skipped, and it says so.
+2. Finds the latest signed release: the highest one with both signatures among the last 30, drafts and pre-releases
+   left out. A newer release that still waits for its signature is passed over, and the run says so. When no release is
+   signed, a house without `dash.js` stops here. A house with `dash.js` only skips step 6, and says so. It also skips
+   step 6 when the latest signed release is older than the line, so it never goes backwards.
 3. Downloads and checks every file. It backs up each file it will write.
 4. Puts `update.py` (with the public key), `family_dash_updater.yaml` and `loader.js` in place, plus TV & Movies and
-   House chores when they are installed. Add either for the first time with `--arr` or `--chores` (§3b, §3c); the flags
+   House chores when they are installed. Add either for the first time from Settings, or with `--arr` or `--chores`
+   (§3b, §3c); the flags
    go before the repo, in any order. It adds `family_dash.yaml` with no house settings (pure discovery), unless you
    already have one. It never overwrites yours.
 5. Runs `ha core check` once (a problem puts every file back), then `ha core restart` once.
@@ -65,7 +68,7 @@ The three arguments:
    The response should say `Installed v0.2.0`. **Home** then appears in the sidebar, at `/family`. If the response says
    `restart`, open Home as an admin and hold **Hold to restart**.
 
-   When the release is newer than the line and brings newer packages or House chores, the installer checks the
+   When the release isn't the line's version and brings other packages or House chores, the installer checks the
    configuration again and restarts once more. If that check fails, it takes the release back and stops with 6.
 
 Running it again is safe: it never downgrades and never touches your house settings.
@@ -151,21 +154,37 @@ helpers (`input_text.family_dash_sonarr_url`, `…_radarr_url`) that you set fro
 plain `http(s)://host[:port][/path]` before using it. The API keys stay in HA's `secrets.yaml`: the dashboard has no
 key field, and the browser never sees them.
 
-1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--arr` first. Settings → Movies & TV
-   shows this exact line with your repo, key and the release's commit filled in, with **Copy**:
+1. **Install, once.** Signed in as an admin: Settings → **Movies & TV** → **Hold to install**. The updater puts in the
+   package from the signed release that is installed, and nothing else. It needs signed updates (§1) and an updater
+   from v0.42.0 (after an update, **Hold to restart** once). The section then shows what is left:
+   1. **Keys.** In Sonarr (and Radarr): Settings → General → **API Key**. Add both lines to `/config/secrets.yaml`
+      yourself, never in a chat or the repo. With only one app, leave the other line as it is:
+      ```yaml
+      sonarr_api_key: "paste-the-sonarr-key"
+      radarr_api_key: "paste-the-radarr-key"
+      ```
+   2. **Line.** In `configuration.yaml`, add this under the `family_dash_updater` line, with the same spaces in front:
+      ```yaml
+          family_dash_arr: !include packages/family_dash_arr.yaml
+      ```
+   3. **Hold to restart.** It restarts only when the line and keys are there and the configuration check passes.
+
+   With `packages: !include_dir_named packages` there is no line to add, and **Hold to install** asks for the keys
+   first: Home Assistant loads the file at its next start, and a missing key stops it from starting. With any other
+   layout it asks for the keys first too, and you load `packages/family_dash_arr.yaml` the way your other packages load.
+
+   **The other way: the installer.** In the Terminal & SSH add-on, run it with `--arr`:
    ```bash
    curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/COMMIT/install.sh | bash -s -- --arr OWNER/REPO PUBKEY COMMIT
    ```
    It backs up `configuration.yaml` and `secrets.yaml`, adds the package and its line under `packages:`, adds
-   placeholder keys, runs `ha core check` (and puts everything back if that fails), then restarts HA. Later releases
-   update the package with **Hold to update**.
-2. **Keys.** In Sonarr (and Radarr): Settings → General → **API Key**. Paste them into `/config/secrets.yaml`
-   yourself, over the placeholders, never in a chat or the repo:
-   ```yaml
-   sonarr_api_key: "paste-the-sonarr-key"
-   radarr_api_key: "paste-the-radarr-key"
-   ```
-   Then restart HA (`ha core restart`). Secrets are read at startup.
+   placeholder keys, runs `ha core check` (and puts everything back if that fails), then restarts HA. Settings →
+   Movies & TV shows this exact line, with your repo, key and the release's commit filled in, when it can't install
+   the package itself.
+2. **Keys**, after the installer. Paste them into `/config/secrets.yaml` over the placeholders, then restart HA
+   (`ha core restart`). Secrets are read at startup.
+
+   Later releases update the package with **Hold to update**, whichever way it came.
 3. **Addresses.** Signed in as an admin: Settings → **Movies & TV**. Enter the address HA uses to reach each app,
    e.g. `http://192.0.2.10:8989` (include a URL base like `/sonarr` if it has one), tap **Save**, then **Test**:
    **Connected ✓ (v4.0)**, **Key wrong (401)** or **Can't reach**.
@@ -266,7 +285,7 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
 
 Replace removes one download from the download client; nothing in the library is deleted.
 
-With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. Only an admin can restart.
+With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. They can also add TV & Movies or House chores from the signed release that is installed. It does nothing until Home Assistant restarts, and only an admin can restart from the dashboard.
 
 ## 3c. House chores. Optional
 
@@ -278,11 +297,15 @@ integration Rooms looks as it did, and nothing else in the dashboard changes.
 done in one SQLite file, `/config/house_chores.db`. Home Assistant's backups include `/config`, so the chores, their
 history and their photos are in them (a photo is 300 KB at most from the dashboard). The dashboard talks to the integration through Home Assistant's own connection, so only people
 signed in to HA can read or change chores. Nothing leaves the house, and the integration needs no extra Python
-packages. From v0.34.0 it is part of the signed release, so **Hold to update** keeps it current. The first install is the
-installer line, which pins one commit and checks every file against the list in `deploy/chores.files` (`npm test` keeps
-that list current).
+packages. From v0.34.0 it is part of the signed release, so **Hold to update** keeps it current. The first install is **Hold to
+install** in Settings, from that release, or the installer line, which pins one commit and checks every file against the
+list in `deploy/chores.files` (`npm test` keeps that list current).
 
-1. **Install, once.** In the Terminal & SSH add-on, run the installer with `--chores` first, with your repo, public key
+1. **Install, once.** Signed in as an admin: Settings → **House chores** → **Hold to install**, then **Hold to
+   restart**. The updater puts in the integration from the signed release that is installed (signed updates, §1, and an
+   updater from v0.42.0). It needs no line and no keys.
+
+   **The other way: the installer.** In the Terminal & SSH add-on, run it with `--chores`, with your repo, public key
    and the full commit id of the release (a tag can be moved, a commit can't; the same values as the line in Settings →
    Updates → **Installer line**):
    ```bash
@@ -291,8 +314,8 @@ that list current).
    It downloads the integration's files, checks each one's SHA-256 against the list, swaps the folder in as one step
    (the old folder comes back if anything fails), runs `ha core check` and restarts HA. It never edits
    `configuration.yaml`.
-2. **Add it.** In Home Assistant: Settings → Devices & services → **Add integration** → **House chores**. One entry
-   is all a house needs. Reload the dashboard: Rooms now shows chores.
+2. **Add it.** After the restart, in Home Assistant: Settings → Devices & services → **Add integration** → **House
+   chores**. One entry is all a house needs. Reload the dashboard: Rooms now shows chores.
 3. **Daily summary (optional).** Switch it on in the dashboard (Manage chores). Then, on the integration's page,
    choose **Configure** and pick **Send to** (one or more `notify` services, such as a phone's) and **Send at** (the
    time). It sends one message a day with what is overdue and due today, and stays quiet when there is nothing to say.
@@ -318,7 +341,7 @@ can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN al
 ones for anyone, and changing that PIN), but the PIN keeps small hands out; it is not a boundary. Who may tick whose chore is a
 rule of the dashboard alone: Home Assistant doesn't check it. Photos can be read by any signed-in user, like the chores.
 Every change is logged with the HA user who made it.
-With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. Only an admin can restart.
+With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. They can also add TV & Movies or House chores from the signed release that is installed. It does nothing until Home Assistant restarts, and only an admin can restart from the dashboard.
 
 **Removing it.** Settings → Devices & services → House chores → ⋮ → **Delete**, then delete
 `/config/custom_components/house_chores/` and restart HA. To forget the chores too, delete `/config/house_chores.db`;
@@ -342,7 +365,7 @@ keep it if you may add the integration again. The `--chores` flag adds nothing e
    again: commit the code first, then put that commit's full id in both lines in a later docs commit. Release pull
    requests are merged, not squashed, so the commit reaches main.
 7. `npm run build` (600 KB at most), `npm test`, the PR check passes (job **test, build, test:ui** on the pull request: it covers
-   `npm test`, the build and `npm run test:ui` on `fixtures.sample/`), `npm run shots` (look at them).
+   `npm test`, the build, `node scripts/audit.mjs` and `npm run test:ui` on `fixtures.sample/`), `npm run shots` (look at them).
 8. Then `npm run release -- vX.Y.Z`.
 
 `npm test` fails on `build/vX.Y.Z` until `package.json` and `CHANGELOG.md` say vX.Y.Z.
@@ -372,7 +395,8 @@ It:
 5. Waits for GitHub Actions to build the release (about 2 minutes). It stops early if the build fails.
 6. Builds the HA files (`ha-files.json`) and `dash.js` again from the tag, on your computer (`npm ci --ignore-scripts` and a build in a
    temporary folder, about a minute), and stops when GitHub's differ. Nothing is signed then.
-7. Lists the HA files that changed since the newest **signed** release. Read the list: it is your check before signing.
+7. Lists the HA files that changed since the newest **signed** release. Read the list: it is your check before signing. If the
+   `git diff` it prints shows no change to a listed file, the tag was moved: don't sign.
    A release counts as signed only when its signatures check out with your public key; one that has a `dash.js.sig`
    that doesn't is named in a warning and passed over.
 8. Asks for the passphrase once (hidden), signs both files, and uploads `ha-files.json.sig` first and `dash.js.sig` last,
@@ -404,6 +428,10 @@ which refuses anything unmerged). `--dry-run` only lists; `--yes` skips the ques
 
 Sign after the release is built, because the signatures cover the exact files GitHub built.
 
+**The advisory check.** The PR check runs `node scripts/audit.mjs`. An advisory in shipped code (`dependencies` in
+`package.json`) fails it. One in a build tool only warns. No answer from npm warns and passes. The release workflow
+doesn't run it.
+
 **What `update.py` checks before installing**
 - The version format is `vX.Y.Z`, and the release is newer than what's installed (no downgrades).
 - Both signatures (`dash.js`, `ha-files.json`) cover this exact version and file, and were made with the passphrase
@@ -414,13 +442,22 @@ Sign after the release is built, because the signatures cover the exact files Gi
   release can't change by accident which key is trusted.
 - TV & Movies and House chores are updated only when they are installed.
 
+**Adding a part.** `add-arr` and `add-chores` put TV & Movies or House chores in place for the first time, from the
+release that is installed, with the same signature and content checks. They write that one file or folder and nothing
+else. `add-arr` outside the named layout of §1 first wants both key names in `secrets.yaml`. `status` says which parts
+are there and whether the line and the key names are. It reads configuration.yaml and secrets.yaml to see whether the
+line and the key names are there. It never writes them and never prints a value.
+
 It downloads within 40 seconds, runs one install at a time, and puts the old files back when a swap fails half way. It
 never restarts Home Assistant. `undo` puts back the files Home Assistant still runs, only until its restart. If any check
 fails, nothing changes and the dashboard shows why. Exit codes: 2 usage, 3 not newer, 4 download, 5 too large,
-6 signature, 7 bad content, 8 install failed, 9 another run, 10 nothing to take back.
+6 signature, 7 bad content, 8 install failed, 9 another run, 10 nothing to take back, 11 an update waits for its
+restart, 12 the keys first, 13 no signed release is installed. 11 to 13 come from `add-arr` and `add-chores`.
 
-Any HA user could trigger the action through the API, but all it can ever do is install a newer release the maintainer
-signed, or take back one that waits for its restart. Only an admin can restart.
+**Know the limit.** Any HA user could trigger the action through the API, but all it can ever do is install a newer
+release the maintainer signed, take back one that waits for its restart, or add TV & Movies or House chores from the
+signed release that is installed. An added part does nothing until Home Assistant restarts, and only an admin can
+restart from the dashboard.
 
 **Keys**
 - **Show the public key:** `npm run sign -- --pubkey`. The same passphrase always prints the same key.

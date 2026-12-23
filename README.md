@@ -93,7 +93,7 @@ Also built in:
   names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
   self-signed switch, the Quality table, Folders with the kids' limits, Tags on Add); **People** (order and colours, adding,
   linking, hiding and removing people, who has which kind of PIN, Set PIN, kid PINs, setup and reset. PIN changes, Link and
-  Hide save at once; order, colours, new and removed people wait for **Save**); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is
+  Hide save at once; order, colours, new and removed people wait for **Save**); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). While TV & Movies or House chores isn't set up, its section has **Hold to install** (**Movies & TV**, and **House chores** under it). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
   **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
@@ -158,8 +158,9 @@ If a screen looks stale, tap the version number (bottom right). It fetches the d
 
 Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach Sonarr and/or Radarr through a small
 package of fixed calls (no show, movie or file in the library is ever deleted; **Replace** drops one download from the download client; the API keys stay in HA's `secrets.yaml`).
-- **Set up** in 3 steps (DEPLOY §3b): run the installer line with `--arr`, paste the keys into `secrets.yaml`,
-  then enter each address in Settings → Movies & TV and tap **Test**.
+- **Set up** (DEPLOY §3b): signed in as an admin, Settings → Movies & TV → **Hold to install**. Add the line to
+  `configuration.yaml` and the keys to `secrets.yaml` (both shown there, with **Copy**), **Hold to restart**, then enter
+  each address and tap **Test**. The installer line with `--arr` is the other way.
 - **The library:** posters say what's missing, not out yet or not watching, and what a download is doing (**Downloading**, **Adding…**, **Paused**, **Stuck** and the other words the Downloading card uses); episodes and a movie's page say the same word. With several downloads, a title shows the most active one. An unwatched show's poster counts the aired episodes it has no file for (**6 missing**; specials don't count); with a package from before v0.34, or more than 2000 such episodes, it says **Not watching**. **Find all missing**; ↻ **Refresh**.
   **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Watching** and
   **Missing only** sit beside them. **Watching** starts on and shows only the titles Sonarr or Radarr watches (monitors);
@@ -202,8 +203,9 @@ package of fixed calls (no show, movie or file in the library is ever deleted; *
 
 Optional: Rooms gets a chore list when the **House chores** integration is installed (a small Home Assistant add-on of
 our own; it keeps the chores in `/config/house_chores.db`, which HA's backups include). Without it, Rooms looks as it did.
-- **Set up** in 2 steps (DEPLOY §3c): run the installer line with `--chores`, then add **House chores** in Settings →
-  Devices & services. Later releases update it with **Hold to update**.
+- **Set up** (DEPLOY §3c): signed in as an admin, Settings → House chores → **Hold to install**, then **Hold to
+  restart**, then add **House chores** in Home Assistant's Settings → Devices & services. The installer line with
+  `--chores` is the other way. Later releases update it with **Hold to update**.
 - **Room cards:** each shows its most urgent chore with a round tick to mark it done, a badge (overdue, today, soon)
   and **+N more**. Tap the name to open the room's sheet. A room with nothing due says when the next chore is.
 - **A room's sheet** has a **Controls · Chores** switch. Chores lists everything for that room, by category: **Done**,
@@ -296,6 +298,7 @@ npm run fonts      # re-subset fonts/*.woff2 into src/assets/fonts (Latin ranges
 npm run package    # deploy/family_dash.yaml from house.config.json, plus the updater files in dist/
 npm run release -- v0.3.0  # check, tag, wait for the build, sign (DEPLOY.md → Publishing a release)
 npm run sign -- v0.3.0   # sign a release with your passphrase (DEPLOY.md → Publishing a release)
+node scripts/audit.mjs   # security advisories: one in shipped code fails, one in a build tool warns (the PR check runs it)
 ```
 
 The harness reads a snapshot of your own HA from `fixtures/` (`states.json`, `registry.json`, calendars and
@@ -331,7 +334,8 @@ Options: `-- --only 44` (one block by number), `-- --only 41,52` (several, side 
 `-- --list` (print the block titles, no browser), `-- --verbose` (print the PASS lines too),
 `-- --workers N` (blocks at a time; `--workers 1` runs them one by one), `-- --house` or `-- --sample` (which fixtures).
 
-Every pull request into `main` runs the PR check (`.github/workflows/checks.yml`): `npm test`, `npm run build`, and `npm run test:ui`
+Every pull request into `main` runs the PR check (`.github/workflows/checks.yml`): `npm test`, `npm run build`,
+`node scripts/audit.mjs` and `npm run test:ui`
 on `fixtures.sample/`, spread over three machines. The job **test, build, test:ui** gives the one result for all of them; the FAIL lines are
 in the jobs **test:ui 1** to **test:ui 3**. Read it on the pull request instead of running test:ui by hand. A push to `main` runs the same,
 unless it merges a pull request that passed with the very same files: then those results stand and the jobs are skipped.
@@ -340,7 +344,7 @@ Before each release, follow the [release checklist](DEPLOY.md#release-checklist)
 and DEPLOY.md for every user-visible change. `npm test` checks the version, the restart note in the CHANGELOG, the restart
 files' marker and the commit the installer lines pin.
 
-Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?house=sample`
+Harness URL options: `?user=kiosk` (`?user=kioskadmin`: the kid-safe login, and an admin), `?now=<ISO>`, `?tz=<zone>` (default GMT), `?sun=up|down`, `?house=sample`
 (made-up house settings, no `house.config.json`), `?sample=1` (two made-up calendars, Family and Chores, with sample events),
 `?calfeat=7` (the made-up Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media on the first TV and the first speaker), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered; `none`: no update sensor), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality in the first area that has a light), `?busy=1` (that room with more
@@ -359,6 +363,8 @@ Updates and restarts (I-063): `?update_ok=1` (Hold to update succeeds; without i
 `&restartha=refuse|same|lost|never|drop` (Home Assistant refuses the restart; restarts with the same files; drops the connection before it answers; goes down and stays down; the
 connection drops, nothing restarts and the call returns as if it had worked),
 `&undo=fail` (the updater can't undo). `window.dash.socket(false|true)` drops the connection; `window.dash.haRestart()` restarts Home Assistant from elsewhere.
+
+First install from Settings (I-078): `?addparts=1` (a house with neither TV & Movies nor House chores, in the named-package layout of Getting started; `?addparts=folder` and `?addparts=other` are the other layouts; without the flag the updater answers as v0.41.0's does), `&partsyaml=1` (the line and keys are there; `window.dash.partsYaml(line, keys)` sets them later), `&partsfail=<exit code>|lost|refuse` (the add fails with that code, the connection drops, or Home Assistant refuses the call), `&partsstatus=fail` (`status` fails; `window.dash.partsStatus(true)` brings it back). What was added is kept like Home Assistant's files, and `&checkcfg=`, `&restartha=` and `window.dash.socket()` work with it.
 
 House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=people` (some chores belong to the first two people with logins, and to Kai with `&kids=1`; streaks of 5, 0 and 12; one chore has a made-up photo), `?chores=v40` (like `people`, House chores from before v0.41: no Link), `?chores=v35` (House chores from before v0.36: no people, photos or streaks), `?chores=0` (no integration installed). Without the flag the harness has no integration. `&areaicons=1` gives most made-up rooms an icon (one has none) and adds a stand-in for Home Assistant's `ha-icon`, so Manage chores shows room icons.
 `?me=1|2` makes the signed-in user the first or second person with a login (without it the user is linked to nobody).
@@ -383,6 +389,8 @@ Watching, Missing only and the order are kept per tab in localStorage under `fam
   (files under `/local/` are public).
 - `src/arr.ts`: TV & Movies (Sonarr and Radarr through fixed rest_commands): the calls, the library, search and A–Z,
   adding. `scripts/arr-package.mjs` writes `deploy/family_dash_arr.yaml`.
+- `src/parts.ts`: what Settings shows while TV & Movies or House chores isn't set up, and what each answer of an add says (pure);
+  `src/screens/settings-parts.ts` renders it and makes the calls.
 - `src/fit.ts`: how many rows of scenes and lights Now keeps on the wall tablet (pure: panel.ts measures and calls it).
 - `src/preview.ts`, `src/show-preview.ts`: a movie's Preview (the trailer's URL, the button's state, the PIN rule, the player's messages; and the window).
 - `src/settings.ts`: the settings saved from the ⚙ sheet (house and tablet layers), checked field by field.

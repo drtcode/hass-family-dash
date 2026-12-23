@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.42.0
+- **Install TV & Movies or House chores from Settings:** in a house without them, an admin holds **Hold to install**. For TV & Movies, Settings then shows the line and the two keys to add by hand, each with **Copy**. Then **Hold to restart**. It needs a signed release installed.
+- **Changed:** installing for the first time, or running the installer line, no longer waits for the newest release’s signature. It takes the latest signed one and says so.
+- **No need to run `--arr` again.**
+- For the maintainer: the signing change list warns when a tag was moved, and every pull request now checks for security advisories in what the dashboard ships.
+
 ## v0.41.0
 - **Link someone to their Home Assistant person:** in **Settings → People**, tap **⋮** on someone listed by name only, then **Link to Home Assistant**. Their kid PIN, limit, folders, chores and streak move with them.
 - **Hide someone listed by name only**, under the same **⋮**.
