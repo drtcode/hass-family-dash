@@ -93,6 +93,23 @@ test('Hold to restart: check, then restart; a refusal stays; a lost connection c
   assert.deepEqual(step('restart', 'restart', HA_ERROR), { end: 'stay', msg: 'Home Assistant can’t restart right now. Try again in a few minutes.' });
 });
 
+test('after an add: a passed check restarts; a failed one stays, with no undo', () => {
+  assert.deepEqual(step('added', 'check'), { call: 'restart' });
+  assert.deepEqual(step('added', 'check', HA_ERROR), { end: 'stay', msg: 'Home Assistant can’t restart: its configuration has a problem.' });
+});
+
+test('after an add: a connection lost during the check stays and reloads nothing', () => {
+  const stay = { end: 'stay', msg: 'Lost the connection. Home Assistant wasn’t restarted.' };
+  assert.deepEqual(step('added', 'check', new Error('lost')), stay);
+  assert.deepEqual(step('added', 'check', HA_ERROR, false), stay);
+});
+
+test('after an add: the restart acts as Hold to restart does', () => {
+  for (const [error, up] of [[undefined, true], [new Error('lost'), true], [HA_ERROR, false], [HA_ERROR, true]] as const) {
+    assert.deepEqual(step('added', 'restart', error, up), step('restart', 'restart', error, up));
+  }
+});
+
 test('the installer line says why, and a waiting restart never asks for a run', () => {
   const line = (files: InstallFacts['files']) => installLine({ repo: 'owner/repo', pubkey: 'k', commit: '', version: 'v9.9.9', loader: 2, arr: 'ok', chores: 'ok', updateReady: false, files }).why;
   assert.match(line('old'), /one more time/);

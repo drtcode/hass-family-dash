@@ -156,7 +156,9 @@ export function changeList(version, since, now, git = gitRun, signedFiles = null
   });
   if (!lines.length) return [`No file in Home Assistant changed since ${since}, the newest signed release.`];
   return [`Files in Home Assistant that changed since ${since}, the newest signed release:`, ...lines,
-    `To read the changes: git diff ${since} ${version} -- deploy ${CHORES_DIR.replace(/\/$/, '')}`];
+    `To read the changes: git diff ${since} ${version} -- deploy ${CHORES_DIR.replace(/\/$/, '')}`,
+    // The list is made from the signed files, the diff from the tags: an empty diff under a listed file means a tag changed.
+    'If this shows no change to a file listed above, the tag was moved: don\'t sign.'];
 }
 
 async function download(repo, version, name) {

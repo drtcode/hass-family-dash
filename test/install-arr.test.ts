@@ -6,7 +6,7 @@ import { ARGS, CY, house, install } from './ha-helpers.ts';
 
 async function run(configuration: string, secrets: string | null, checkOk = true) {
   const cfg = house(configuration, { 'www/family-dash/dash.js': 'dash\n', ...(secrets === null ? {} : { 'secrets.yaml': secrets }) });
-  return install(resolve('.'), ['--arr', ...ARGS], { cfg, latest: null, checks: checkOk ? [] : [1] });
+  return install(resolve('.'), ['--arr', ...ARGS], { cfg, releases: null, checks: checkOk ? [] : [1] });
 }
 
 test('--arr: adds the package, its configuration line, placeholder keys; checks and restarts', async () => {

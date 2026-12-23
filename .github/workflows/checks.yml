@@ -68,6 +68,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # Last, so the tests and the build report even when an advisory fails the job. Not in release.yml: an advisory published
+      # after a merge must not stop a release.
+      - name: npm audit
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: node scripts/audit.mjs
 
   ui:
     name: test:ui ${{ matrix.shard }}

@@ -26,7 +26,7 @@ function repo(files = SAMPLE, list?: string) {
 async function run(raw: string, o: { args?: string[]; old?: boolean; checkOk?: boolean } = {}) {
   const cy = 'homeassistant:\n  packages: !include_dir_named packages\n';
   const cfg = house(cy, { 'www/family-dash/dash.js': 'dash\n', ...(o.old ? { [`${PRE}old.py`]: 'old\n' } : {}) });
-  const r = await install(raw, ['--chores', ...(o.args ?? ARGS)], { cfg, latest: null, checks: o.checkOk === false ? [1] : [] });
+  const r = await install(raw, ['--chores', ...(o.args ?? ARGS)], { cfg, releases: null, checks: o.checkOk === false ? [1] : [] });
   return { ...r, cfg, cy };
 }
 /** Nothing is left beside the integration folder (no staging or old copy). */

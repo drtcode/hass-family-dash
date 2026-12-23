@@ -36,6 +36,16 @@ export const settingsStyles = css`
   .instwhy { margin: 0; font-size: 16px; }
   .copyrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
   .copyrow .sbtn { min-height: var(--tap); }
+  /* TV & Movies and House chores, added from here (I-078): text, the hold or what it is doing, and the numbered steps */
+  .partsec, .partfirst { display: flex; flex-direction: column; gap: var(--s2); }
+  .partsec p { margin: 0; }
+  .partsteps { display: flex; flex-direction: column; gap: var(--s4); margin: 0; padding-left: var(--s5); }
+  .partsteps li { min-width: 0; } /* stays a list item: a flex one would lose its number */
+  .partsec .partsteps li > * + * { margin-top: var(--s2); }
+  .partsec code { overflow-wrap: anywhere; }
+  .partrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+  .partrow .sbtn, .partrow hold-button, .partrow .setmsg { min-height: var(--tap); }
+  .partrow .setmsg { flex: 1 1 auto; display: flex; align-items: center; box-sizing: border-box; }
   .setrow input[type='text'] { flex: 1; min-width: 0; }
   .setrow input[type='color'] { width: var(--tap); height: var(--tap); border: 0; border-radius: 12px; padding: 0; background: none; flex: none; }
   .setrow .pname { flex: 1; font-weight: 600; }

@@ -2,7 +2,7 @@
 // read-only snapshot of the house (fixtures/, kept out of git, or fixtures.sample/ when it is absent).
 // URL options:
 //   ?tz=Etc/GMT        the house time zone (default GMT)
-//   ?user=kiosk        kid-safe profile (default: an adult)
+//   ?user=kiosk        kid-safe profile (default: an adult); ?user=kioskadmin: the kid-safe login, and an admin
 //   ?now=ISO           freeze the clock (screenshots)
 //   ?sun=up|down       override sun.sun
 //   ?house=sample      use src/dev/house.sample.json (made-up, no people or names: they come from the fixture) instead of
@@ -36,6 +36,13 @@
 //                     before it answers; goes down and stays down; or the connection drops, nothing restarts and the call returns as if it
 //                     had worked, as Home Assistant's frontend does. &undo=fail: the updater can't undo.
 //                     window.dash.socket(false|true) drops the connection; window.dash.haRestart() restarts from elsewhere.
+//   ?addparts=1        a house with neither TV & Movies nor House chores, in the README's named-package layout (I-078); ?addparts=folder or
+//                     =other: the other layouts of configuration.yaml. Without it, `status` answers as v0.41.0's updater does (no `parts`
+//                     line). What was added is kept like Home Assistant's files; after a restart TV & Movies loads (as ?arr=nourl) when the line
+//                     and keys are there, and `manifest/get` finds House chores. &partsyaml=1: the line and keys are there;
+//                     window.dash.partsYaml(line, keys) sets them later. &partsfail=<exit code>|lost|refuse: the add fails with that code,
+//                     the connection drops (the updater goes on), or Home Assistant refuses the call. &partsstatus=fail: `status` fails;
+//                     window.dash.partsStatus(true|false) changes that later.
 //   ?config=0          no house settings at all: everything discovered
 //   ?rooms=0           no registries on hass (older Home Assistant): no Rooms view
 //   ?playing=1         sample media playing on two players: the first TV and the first speaker that is not a group
@@ -97,7 +104,9 @@ const sysSubs = new Set<() => void>();
 const HA_FILES = 'mock-ha-files';
 /** A marker from an earlier release. */
 const OLD_MARKER = '0000000000aa';
-interface HaFiles { loaded: string; disk: string; undone?: boolean; /** The release the updater put in place: it is no longer offered. */ installed?: string }
+interface HaFiles { loaded: string; disk: string; undone?: boolean; /** The release the updater put in place: it is no longer offered. */ installed?: string; parts?: Parts }
+/** ?addparts: which parts' files an add put in place, which the last restart loaded, and whether configuration.yaml and secrets.yaml are ready. */
+interface Parts { added: { arr: boolean; chores: boolean }; started: { arr: boolean; chores: boolean }; line: boolean; keys: boolean }
 const haFiles = (): HaFiles => {
   const saved = localStorage.getItem(HA_FILES);
   if (saved) return JSON.parse(saved) as HaFiles;
@@ -108,6 +117,15 @@ const saveHa = (h: HaFiles) => localStorage.setItem(HA_FILES, JSON.stringify(h))
 const userSubs = new Set<() => void>();
 window.addEventListener('storage', (e) => { if (e.key === SYS_DATA) sysSubs.forEach((f) => f()); });
 const q = new URLSearchParams(location.search);
+const partsNow = (): Parts => haFiles().parts
+  ?? { added: { arr: false, chores: false }, started: { arr: false, chores: false }, line: q.get('partsyaml') === '1', keys: q.get('partsyaml') === '1' };
+const saveParts = (patch: Partial<Parts>) => saveHa({ ...haFiles(), parts: { ...partsNow(), ...patch } });
+/** The folder layout loads any file in the folder, so it needs no line. */
+const lineThere = () => q.get('addparts') === 'folder' || partsNow().line;
+const partsLine = () => {
+  const p = partsNow(), yes = (b: boolean) => (b ? 'yes' : 'no');
+  return `parts arr ${yes(p.added.arr)} chores ${yes(p.added.chores)} line ${q.get('addparts') === 'other' ? 'other' : yes(lineThere())} keys ${yes(p.keys)}\n`;
+};
 // ?house=sample: the made-up house, so the checks run on any snapshot. Otherwise your own settings if present
 // (house.config.json is never committed; the dev server gives it only with the house snapshot, see vite.config.ts), else the example.
 const settings = import.meta.glob(['../../house.example.json', './house.sample.json'], { eager: true, import: 'default' });
@@ -300,6 +318,7 @@ async function boot() {
   const states: Record<string, HassEntity> = Object.fromEntries(list.map((e) => [e.entity_id, e]));
   if (q.get('update') === 'none') delete states['sensor.family_dash_latest']; // a house without the signed-update sensor, whatever the snapshot has
   else if (q.get('update')) states['sensor.family_dash_latest'] = { entity_id: 'sensor.family_dash_latest', state: q.get('update')!, attributes: {}, last_changed: '', last_updated: '' };
+  else if (q.get('addparts')) states['sensor.family_dash_latest'] ??= { entity_id: 'sensor.family_dash_latest', state: 'v0.0.1', attributes: {}, last_changed: '', last_updated: '' }; // adding needs the signed updater
   delete states[FILES_SENSOR]; // a snapshot of a house that has it must not decide what this build is compared with
   if (states['sensor.family_dash_latest'] && q.get('hafiles') !== 'old') states[FILES_SENSOR] = { entity_id: FILES_SENSOR, state: haFiles().loaded, attributes: {}, last_changed: '', last_updated: '' };
   // What an install put in place runs now: the pretend build can't change, so that release is no longer offered.
@@ -490,7 +509,8 @@ async function boot() {
     for (const [id, [icon]] of Object.entries(AREA_ICONS)) if (reg.areas?.[id]) reg.areas[id] = { ...reg.areas[id], icon };
   }
 
-  const arr = q.get('arr') ? arrMock(q.get('arr')!, NOW) : null;
+  const arrMode = q.get('arr') ?? (q.get('addparts') && partsNow().started.arr ? 'nourl' : null);
+  const arr = arrMode ? arrMock(arrMode, NOW) : null;
   const chores = q.get('chores') && q.get('chores') !== '0' ? choresMock(q.get('chores')!, NOW, TZ, reg.areas ?? {}, reg.floors ?? {}, () => hass.user) : null;
   if (arr) for (const [id, state] of Object.entries({ 'input_text.family_dash_sonarr_url': '', 'input_text.family_dash_radarr_url': '', ...arr.urls })) states[id] = { entity_id: id, state, attributes: { max: 255 }, last_changed: '', last_updated: '' };
   // &arrtwins=0 is a package from before the _insecure twins: a snapshot of a house that has them must not show their switches
@@ -517,15 +537,34 @@ async function boot() {
     window.setTimeout(() => {
       const f = haFiles();
       if (q.get('restartha') !== 'same') saveHa({ ...f, loaded: f.disk, undone: false });
+      const p = partsNow();
+      if (q.get('addparts') && q.get('restartha') !== 'same') saveParts({ started: { arr: p.added.arr && lineThere() && p.keys, chores: p.added.chores } });
       if (states[FILES_SENSOR]) set({ [FILES_SENSOR]: { state: haFiles().loaded } });
       socket(true);
     }, 1500);
   };
   const ok = (stdout: string) => ({ returncode: 0, stdout, stderr: '' });
   const no = (returncode: number, stdout: string) => ({ returncode, stdout, stderr: '' });
+  let statusDown = q.get('partsstatus') === 'fail';
+  const partsStatus = (up: boolean) => { statusDown = !up; };
+  const partsYaml = (line: boolean, keys: boolean) => saveParts({ line, keys });
+  /** `add-arr`, `add-chores` (deploy/update.py), with &partsfail=<exit code>. */
+  const addPart = (part: 'arr' | 'chores') => {
+    const code = Number(q.get('partsfail'));
+    if (code) return no(code, code === 8 ? 'Install failed: No space left on device. Nothing changed.' : 'Signature check FAILED for v0.0.1. Nothing installed.');
+    const p = partsNow();
+    if (p.added[part]) return no(3, 'Already installed.');
+    if (part === 'arr' && q.get('addparts') !== '1' && !p.keys) return no(12, 'Add sonarr_api_key and radarr_api_key to secrets.yaml first.');
+    saveParts({ added: { ...p.added, [part]: true } });
+    return ok('Added.\n');
+  };
   const updater = (word: string) => {
     const f = haFiles();
-    if (word === 'status') return ok(`installed v0.0.1 disk ${f.disk} undo ${f.loaded !== f.disk ? 'yes' : 'no'}\n`);
+    if (word === 'status') {
+      if (statusDown) return no(1, 'No answer.');
+      return ok(`installed v0.0.1 disk ${f.disk} undo ${f.loaded !== f.disk ? 'yes' : 'no'}\n${q.get('addparts') ? partsLine() : ''}`);
+    }
+    if (q.get('addparts') && (word === 'add-arr' || word === 'add-chores')) return addPart(word === 'add-arr' ? 'arr' : 'chores');
     if (word === 'undo') {
       if (q.get('undo') === 'fail' || f.loaded === f.disk) return no(10, 'Nothing to take back.');
       saveHa({ loaded: __DASH_HA_FILES__, disk: __DASH_HA_FILES__, undone: true }); // the old dash.js is back, and it expects what is loaded
@@ -546,6 +585,7 @@ async function boot() {
     user: q.get('user') === 'kiosk' ? { id: 'k', name: 'Kiosk', is_admin: false }
       // a user whose name isn't on the list, linked to the kid-safe person (whose name is)
       : q.get('user') === 'tablet' ? { id: String(states[personNamed(KID_NAME) ?? '']?.attributes.user_id ?? 'k'), name: 'Wall tablet', is_admin: false }
+      : q.get('user') === 'kioskadmin' ? { id: 'k', name: 'Kiosk', is_admin: true }
       : mine ? { id: String(mine.attributes.user_id), name: String(mine.attributes.friendly_name ?? 'Admin'), is_admin: true }
       : { id: 'd', name: 'Admin', is_admin: true },
     connected: true,
@@ -575,6 +615,9 @@ async function boot() {
       if (domain === 'shell_command') {
         // Home Assistant's frontend rejects a lost call with the whole result message, not with `{ code, message }`.
         if (q.get('update_ok') === 'lost' && data.version !== 'status') { drop(1500); throw { type: 'result', success: false, error: { code: 3, message: 'Connection lost' } }; }
+        const adding = String(data.version).startsWith('add-');
+        if (adding && q.get('partsfail') === 'refuse') throw { code: 'home_assistant_error', message: 'Service not found' };
+        if (adding && q.get('partsfail') === 'lost') { updater(String(data.version)); drop(1500); throw new Error('Connection lost'); } // the updater goes on
         return { response: updater(String(data.version)) };
       }
       if (domain === 'homeassistant' && service === 'check_config') {
@@ -611,6 +654,11 @@ async function boot() {
     },
     async callWS<T>(msg: Record<string, unknown>): Promise<T> {
       if (chores && String(msg.type).startsWith('house_chores/')) return chores.callWS(msg) as Promise<T>;
+      if (msg.type === 'manifest/get') { // Home Assistant lists custom integrations once, at start
+        console.info('[mock] callWS', JSON.stringify(msg));
+        if (msg.integration === 'house_chores' && q.get('addparts') && partsNow().started.chores) return { domain: 'house_chores' } as T;
+        throw { code: 'not_found', message: 'Integration not found' };
+      }
       if (msg.type === 'frontend/get_user_data' && q.get('pinsfail') === '1') throw new Error('unknown command');
       if (msg.type === 'frontend/get_user_data') return { value: userData()[String(msg.key)] ?? null } as T;
       if (msg.type === 'frontend/set_user_data') {
@@ -758,7 +806,7 @@ async function boot() {
   if (q.get('kid')) window.setTimeout(kidNow, 0);
   /** System data as if an admin wrote it from their phone (tests). */
   const sysSet = (key: string, value: unknown) => { localStorage.setItem(SYS_DATA, JSON.stringify({ ...sysData(), [key]: value })); sysSubs.forEach((f) => f()); };
-  (window as any).dash = { el, set, states, adult, kid, sysSet, socket, haRestart };
+  (window as any).dash = { el, set, states, adult, kid, sysSet, socket, haRestart, partsYaml, partsStatus };
 }
 
 boot();
