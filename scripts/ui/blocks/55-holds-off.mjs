@@ -133,6 +133,7 @@ export default async function () {
   }
   { // Restart: the chip on Now and the row in Settings (block 53 has what a restart does)
     const { page, sent } = await watch('?sun=up&hafiles=restart');
+    await lockDoor(page); // an unlocked door would push the restart notice behind "+N more" on a busier house
     const chip = panel(page).locator('.strip:not(.col) .chip hold-button[label="Hold to restart"]');
     await chip.waitFor();
     await cycle(page, sent, [['Now, Hold to restart', chip]]);
