@@ -138,21 +138,42 @@ def classify(snapshot: dict) -> list[dict]:
             today, parse_date(occ["due"]), chore["show_before_days"],
             parse_date(occ["snoozed_until"]) if occ["snoozed_until"] else None,
         )
-        out.append({"id": chore["id"], "name": chore["name"], "due": occ["due"], "bucket": b})
+        out.append({"id": chore["id"], "name": chore["name"], "due": occ["due"], "bucket": b,
+                    "person": chore.get("person")})
     out.sort(key=lambda x: (BUCKET_ORDER.index(x["bucket"]), x["due"], x["name"].lower()))
     return out
 
 
-def summary_message(items: list[dict]) -> str | None:
-    """'3 overdue, 2 due today: Toilet, Oven and 1 more.' None when nothing is overdue or due today."""
+def first_name(key: str | None, friendly_name: str | None) -> str | None:
+    """The name the summary writes after a chore. None when there is none: never an id.
+
+    A `person.` key takes the first word of that person's name. A `name:` key has no person in Home
+    Assistant, so the key is all there is: its part after `name:`, up to the first `-`.
+    """
+    if not key:
+        return None
+    if key.startswith("name:"):
+        return key[len("name:"):].split("-")[0].capitalize() or None
+    words = (friendly_name or "").split()
+    return words[0] if words else None
+
+
+def summary_message(items: list[dict], names: dict[str, str | None] | None = None) -> str | None:
+    """'3 overdue, 2 due today: Toilet (Robin), Oven and 1 more.' None when nothing is overdue or due today.
+
+    `names` maps a person key to a first name (`first_name`). A chore without one stands alone.
+    """
     urgent = [i for i in items if i["bucket"] in ("overdue", "today")]
     if not urgent:
         return None
     late = sum(1 for i in urgent if i["bucket"] == "overdue")
     now = len(urgent) - late
     counts = ", ".join(p for p in (f"{late} overdue" if late else "", f"{now} due today" if now else "") if p)
-    names = [i["name"] for i in urgent[:5]]
-    text = ", ".join(names)
+    def label(item: dict) -> str:
+        who = (names or {}).get(item.get("person"))
+        return f"{item['name']} ({who})" if who else item["name"]
+
+    text = ", ".join(label(i) for i in urgent[:5])
     if len(urgent) > 5:
         text += f" and {len(urgent) - 5} more"
     return f"{counts}: {text}."

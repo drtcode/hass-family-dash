@@ -24,6 +24,7 @@
 //   ?chores=1         House chores: a made-up integration with about 20 chores (empty: none; many: 80; offline: the socket drops after the first
 //                     snapshot; 0 or no flag: the integration is missing; people: chores with an assigned person; v35: the integration
 //                     from before people); more at the top of src/dev/chores-mock.ts
+//   ?areaicons=1      most made-up rooms have an icon (one has none), and a stand-in for Home Assistant's <ha-icon> draws it
 //   ?me=1|2           the signed-in user is the first or second person with a login (without it, linked to nobody)
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
 //   ?update_ok=1       Hold to update succeeds (else the signature check fails); &update_ha=1: and Home Assistant's files then wait for a restart
@@ -73,6 +74,7 @@ import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
 import { arrMock } from './arr-mock';
 import { choresMock } from './chores-mock';
+import { mdiBed, mdiDesk, mdiDoor, mdiShower, mdiSofa, mdiStove } from '@mdi/js';
 
 /** The harness's test PINs (the adult's, a kid's). Only here and in scripts/ui/ and scripts/shots.mjs; never logged. */
 const TEST_PIN = '2580';
@@ -229,6 +231,23 @@ interface RegFixture {
 // The template API can't read entity categories, so the harness guesses: a "_disable_" switch or a "_led" light is a
 // config entity the frontend would mark (and the panel would skip). A generic rule, so it names no device of the house.
 const CATEGORY = /_disable_|_led$/;
+
+// ?areaicons=1: the made-up house's rooms get the icons a family would pick in Home Assistant ("attic" keeps none).
+const AREA_ICONS: Record<string, [string, string]> = {
+  lounge: ['mdi:sofa', mdiSofa], kitchen: ['mdi:stove', mdiStove], hallway: ['mdi:door', mdiDoor],
+  study: ['mdi:desk', mdiDesk], bedroom: ['mdi:bed', mdiBed], bathroom: ['mdi:shower', mdiShower],
+};
+/** A stand-in for Home Assistant's <ha-icon>, which the harness doesn't have: it draws the icons AREA_ICONS names. */
+function fakeHaIcon() {
+  customElements.define('ha-icon', class extends HTMLElement {
+    static observedAttributes = ['icon'];
+    attributeChangedCallback() {
+      const path = Object.values(AREA_ICONS).find(([name]) => name === this.getAttribute('icon'))?.[1] ?? '';
+      this.style.display = 'inline-block';
+      this.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" style="display:block;fill:currentColor;width:var(--mdc-icon-size);height:var(--mdc-icon-size)"><path d="${path}"></path></svg>`;
+    }
+  });
+}
 
 /** The registries the frontend keeps on `hass`, shaped as it does. */
 function registries(r: RegFixture | null): Partial<Hass> {
@@ -461,6 +480,11 @@ async function boot() {
     }
     el.hass = { ...hass, states: { ...states } };
   };
+
+  if (q.get('areaicons') === '1') {
+    fakeHaIcon();
+    for (const [id, [icon]] of Object.entries(AREA_ICONS)) if (reg.areas?.[id]) reg.areas[id] = { ...reg.areas[id], icon };
+  }
 
   const arr = q.get('arr') ? arrMock(q.get('arr')!, NOW) : null;
   const chores = q.get('chores') && q.get('chores') !== '0' ? choresMock(q.get('chores')!, NOW, TZ, reg.areas ?? {}, reg.floors ?? {}, () => hass.user) : null;

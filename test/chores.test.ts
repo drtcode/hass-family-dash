@@ -6,7 +6,7 @@ import {
   isVisible, makePlaceOf, nextDue, pctText, pickCategory, placeKey, placeName, resolveHouseArea, roomCategories, showFrom, snoozeError,
   snoozeUntil, sortVMs, stripText, whereFromValue, whereOptions, whereValue,
   SOMEONE_ELSE, askPeople, asksWho, doneCredit, hasPeople, mayTick, personName, streakLines,
-  buildExport, exportFileName, firstDueError, firstDueText, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
+  buildExport, exportFileName, exportText, firstDueError, firstDueText, IMPORT_MAX_JSON, importedText, stoppedText, twoLetters, whoFilter, leftOutText, parseImport, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
 } from '../src/chores.ts';
 import type { ChorePerson, ChoreVM } from '../src/chores.ts';
 import type { Chore, ChoreCategory, ChoresSnapshot, HistoryItem, Occurrence } from '../src/chores-types.ts';
@@ -338,6 +338,38 @@ test('allChoresGroups: filters and group order', () => {
   assert.deepEqual(allChoresGroups(list, { ...f, place: 'area:lounge' }).map((g) => g.rows[0].chore.id), ['today']);
   assert.deepEqual(allChoresGroups(list, { ...f, place: 'floor:up' }).map((g) => g.rows[0].chore.id), ['soon']);
   assert.deepEqual(allChoresGroups(list, { ...f, cat: 'y' }), []);
+});
+
+test('allChoresGroups: by person, their own and not the ones for anyone; for anyone; together with a category', () => {
+  const list = vms([
+    [chore('a', { person: 'name:kai', category_id: 'c' }), TODAY], [chore('b', { person: 'name:kai', category_id: 'm' }), TODAY],
+    [chore('c', { person: 'name:noor', category_id: 'c' }), TODAY], [chore('d', { person: null, category_id: 'c' }), TODAY], [chore('e', { category_id: 'm' }), TODAY],
+  ]);
+  const ids = (who?: string, cat = 'all') => allChoresGroups(list, { cat, place: 'any', snoozed: false, next30: false, who }).flatMap((g) => g.rows.map((r) => r.chore.id));
+  assert.deepEqual(ids(), ['a', 'b', 'c', 'd', 'e'], 'left out');
+  assert.deepEqual(ids('all'), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(ids('name:kai'), ['a', 'b']);
+  assert.deepEqual(ids('none'), ['d', 'e']);
+  assert.deepEqual(ids('name:kai', 'c'), ['a']);
+  assert.deepEqual(ids('name:gone'), []);
+});
+
+test('whoFilter: starts on me when known, else everyone; a pick holds; someone no longer listed is everyone', () => {
+  const people = ['person.robin', 'name:kai'];
+  assert.equal(whoFilter(null, 'name:kai', people), 'name:kai', 'signed in: my own');
+  assert.equal(whoFilter(null, null, people), 'all', 'the wall tablet with nobody in');
+  assert.equal(whoFilter(null, 'person.gone', people), 'all', 'me, but not on the list');
+  assert.equal(whoFilter('all', 'name:kai', people), 'all', 'Everyone picked while signed in');
+  assert.equal(whoFilter('none', 'name:kai', people), 'none');
+  assert.equal(whoFilter('person.robin', 'name:kai', people), 'person.robin');
+  assert.equal(whoFilter('person.gone', 'name:kai', people), 'all');
+});
+
+test('twoLetters: the first letters of two words, else the first two letters of one, in capitals', () => {
+  for (const [name, letters] of [
+    ['Sun Room', 'SR'], ['Studio', 'ST'], ['Upper back deck', 'UB'], ['Kid\u2019s nook', 'KN'], ['Kid\'s', 'KI'], ['Wash-up area', 'WU'], ['Étage', 'ÉT'],
+    ['E\u0301tage', 'ÉT'], ['Q', 'Q'], ['Room 2', 'R2'], ['Łukasz', 'ŁU'], ['  Sun   Room  ', 'SR'], ['', ''], [' - ', ''], ['𝒜bc', '𝒜B'],
+  ]) assert.equal(twoLetters(name), letters, name);
 });
 
 // ---------- form, band, report words ----------
@@ -723,8 +755,10 @@ test('parseImport: refuses what is not ours, without throwing', () => {
   const err = (t: string) => { const r = parseImport(t, TODAY); return 'error' in r ? r.error : ''; };
   for (const t of ['', 'not json', '[]', 'null', '"x"', '{}', '{"format":"other","version":1,"chores":[]}', '{"format":"house-chores","version":2,"chores":[]}', '{"format":"house-chores","version":1}', '{"format":"house-chores","version":1,"chores":{}}'])
     assert.match(err(t), /not a chores file/, t);
-  assert.match(err(' '.repeat(200 * 1024 + 1)), /too big/);
-  assert.match(err(file(Array.from({ length: 501 }, () => row()))), /too big/);
+  assert.equal(IMPORT_MAX_JSON, 40 * 1024 * 1024);
+  assert.equal(err(' '.repeat(200 * 1024 + 1) + file([row()])), '', 'over 200 KB of JSON is read: it may carry photos');
+  assert.match(err(' '.repeat(IMPORT_MAX_JSON + 1)), /too big: 40 MB and 500 chores/);
+  assert.match(err(file(Array.from({ length: 501 }, () => row()))), /too big: 40 MB and 500 chores/);
   assert.equal(err(file(Array.from({ length: 500 }, () => row()))), '');
 });
 
@@ -803,6 +837,61 @@ test('a Manage row: Next due is a date cell; only a moved day is sent, and a bad
   assert.match(rowDueError({ ...d, due: '2026-02-30' }, TODAY, '2026-01-20')!, /Pick the day/);
   assert.match(rowDueError({ ...d, due: '2037-01-01' }, TODAY, '2026-01-20')!, /within 10 years/);
   assert.equal(rowDueError({ ...d, due: '' }, TODAY, ''), null); // a chore with no open day has no cell to check
+});
+
+// ---------- v0.40.0: photos in the export and the import ----------
+
+const PHOTO = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]).toString('base64');
+
+test('buildExport: a chore carries the photo collected for it, and no other chore does', () => {
+  assert.ok(buildExport(EXP, nameOf).chores.every((c) => !('photo' in c)));
+  const e = buildExport(EXP, nameOf, [], new Map([['a', PHOTO], ['gone', PHOTO]]));
+  assert.deepEqual(e.chores.map((c) => c.photo), [PHOTO, undefined, undefined]);
+  assert.equal(e.version, 1);
+});
+
+test('export then import keeps the photo; a bad one keeps the row and is counted; a file from v0.39 still reads', () => {
+  const blank = { ...EXP, chores: [], open: [], streaks: {} };
+  const e = buildExport(EXP, nameOf, [], new Map([['a', PHOTO]]));
+  const p = planImport(parsed(JSON.stringify(e)), blank, PLACES);
+  assert.deepEqual(p.add.map((a) => a.photo), [PHOTO, undefined, undefined]);
+  assert.deepEqual([p.photos, p.badPhoto, p.photoLater], [1, 0, false]);
+
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]).toString('base64');
+  const long = `/9j/${'A'.repeat(600_000)}`;
+  const f = parsed(file([row({ name: 'A', photo: png }), row({ name: 'B', photo: long }), row({ name: 'C', photo: 7 }), row({ name: 'D', photo: null }), row({ name: 'E', photo: PHOTO })]));
+  assert.equal(f.rows.length, 5);
+  assert.deepEqual(f.rows.map((r) => [r.photo === PHOTO, !!r.badPhoto]), [[false, true], [false, true], [false, true], [false, false], [true, false]]);
+  const q = planImport(f, blank, PLACES);
+  assert.deepEqual([q.photos, q.badPhoto, q.add.length], [1, 3, 5]);
+  assert.equal(previewText(q), '5 chores: 5 new, 0 already there. 1 comes with a photo. 3 photos can’t be read');
+
+  const old = parsed(file([row()])); // no photo key at all
+  assert.equal(previewText(planImport(old, blank, PLACES)), '1 chore: 1 new, 0 already there');
+});
+
+test('planImport: photos only for chores it adds, and none for an integration from before v0.36', () => {
+  const f = parsed(file([row({ name: 'Toilet', photo: PHOTO }), row({ name: 'New', photo: PHOTO }), row({ name: 'Other', photo: PHOTO })]));
+  const now = planImport(f, { ...EXP, streaks: {} }, PLACES);
+  assert.equal(now.photos, 2, 'Toilet is already there: its photo is not touched');
+  assert.equal(previewText(now), '3 chores: 2 new, 1 already there. 2 come with a photo');
+  const old = planImport(f, EXP, PLACES);
+  assert.ok(old.add.every((a) => !a.photo));
+  assert.equal(previewText(old), '3 chores: 2 new, 1 already there. Photos are left out until Home Assistant restarts.');
+  const who = planImport(parsed(file([row({ name: 'New', who: 'Robin', photo: PHOTO })])), EXP, PLACES);
+  assert.equal(previewText(who), '1 chore: 1 new, 0 already there. Who and photos are left out until Home Assistant restarts.');
+});
+
+test('the words after an export and an import', () => {
+  assert.equal(exportText(12, 0), '');
+  assert.equal(exportText(12, 1), 'Exported 12 chores. 1 photo is missing.');
+  assert.equal(exportText(1, 2), 'Exported 1 chore. 2 photos are missing.');
+  const p = planImport(parsed(file(Array.from({ length: 9 }, (_, i) => row({ name: `N${i}` })))), EXP, PLACES);
+  assert.equal(importedText(0, 0, p), 'Added 9 chores.');
+  assert.equal(importedText(4, 1, p), 'Added 9 chores, 4 with a photo. 1 photo is missing: use Edit to add it.');
+  assert.equal(importedText(0, 2, { ...p, same: 3 }), 'Added 9 chores. 2 photos are missing: use Edit to add them. Left out: 3 already there.');
+  assert.equal(stoppedText('Toilet', 3, 9, true, 'The PIN time ended.'), 'Stopped at Toilet (3 of 9 done, its photo is missing): The PIN time ended.');
+  assert.equal(stoppedText('Toilet', 2, 9, false, 'No.'), 'Stopped at Toilet (2 of 9 done): No.');
 });
 
 // ---------- v0.36.0: people ----------

@@ -8,13 +8,13 @@ import type { FamilyDashPanel } from '../panel';
 import { chorePeople, meKey, pinKids } from '../kids';
 import { html, nothing, type TemplateResult } from 'lit';
 import {
-  mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver, mdiFormatListChecks, mdiImageOutline,
-  mdiMinus, mdiMinusCircleOutline, mdiPencilOutline, mdiPlus,
+  mdiAccountGroup, mdiAccountOutline, mdiAlarmSnooze, mdiAlertCircleOutline, mdiChartBar, mdiCheck, mdiCheckCircleOutline, mdiClose, mdiDebugStepOver,
+  mdiFormatListChecks, mdiHomeOutline, mdiImageOutline, mdiMinus, mdiMinusCircleOutline, mdiPencilOutline, mdiPlus, mdiTextureBox,
 } from '@mdi/js';
 import { config } from '../config';
 import { addDays } from '../time';
 import { house, sentence, type Floor } from '../discover';
-import { categoryIcon } from '../icons';
+import { categoryIcon, floorIcon } from '../icons';
 import { adults, choresAlert, type AlertVM } from '../model';
 import { mergeSection, SETTINGS_KEY } from '../settings';
 import type { Chore, ChoreInput, ChoreReport, ChoresSnapshot, HistoryItem, WhereKind } from '../chores-types';
@@ -22,18 +22,18 @@ import {
   allChoresGroups, avgLateText, band, cardLine, catchAllMap, choreVMs, completion, dayText, defaultSnoozeDays, extraCards, extraFloorTabs,
   formError, hiddenUntilText, historyCsv, historyOutcome, ICON_KEYS, isVisible, makePlaceOf, OTHER_PLACE, pctText, pickCategory, placeName, plural,
   resolveHouseArea, roomCategories, snoozeError, snoozeUntil, stripText, whereFromValue, whereOptions, whereValue, STALE_MS, POLL_MS,
-  buildExport, exportFileName, firstDueError, firstDueText, IMPORT_MAX_BYTES, leftOutText, TOO_BIG_FILE, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue,
-  askPeople, asksWho, doneCredit, hasPeople, mayTick, NOT_LISTED, personName, streakLines,
+  buildExport, exportFileName, exportText, firstDueError, firstDueText, IMPORT_MAX_JSON, importedText, stoppedText, TOO_BIG_JSON, isOlderAnswer, planImport, pollKind, previewText, rowChanged, rowDraft, rowDueError, rowInput, rowNextDue, twoLetters,
+  askPeople, asksWho, doneCredit, hasPeople, mayTick, NOT_LISTED, personName, streakLines, whoFilter,
   type ChorePerson, type ChoreVM, type ImportPlan, type PlaceCard, type RowDraft,
 } from '../chores';
 import {
   act, archiveChore, choresAvailable, choresStale, history, listChores, report as loadReportData, saveCategory, saveChore, socketUp, staleLine, subscribeChores,
-  savePhoto, undo, updateSettings, type ChoreAction,
+  getPhoto, savePhoto, undo, updateSettings, type ChoreAction,
 } from '../chores-api';
-import { photoToSend, removedPhoto, type PhotoDraft } from '../chore-photo';
+import { collectPhotos, EXPORT_PHOTOS_MAX, photoToSend, removedPhoto, type PhotoDraft } from '../chore-photo';
 import { openPhoto, photoField, readPhoto } from './chores-photo';
 import { csvTemplate, CSV_TEMPLATE_NAME, readChoresFile } from '../chores-csv';
-import { icon, kidUser, type Sheet } from './shared';
+import { haIcon, icon, kidUser, type Sheet } from './shared';
 
 // ---------- state ----------
 
@@ -48,12 +48,14 @@ export interface FormDraft {
 export interface ReportState { days: 30 | 90 | 365; data: ChoreReport | null; all: HistoryItem[] | null; busy: boolean; err: string }
 /** What the chores screens keep on the panel (one object, replaced as a whole, so Lit sees every change). */
 export interface ChoresUi {
-  cat: string; roomCat: string; place: string; snoozed: boolean; next30: boolean; days: 30 | 90 | 365;
+  cat: string; roomCat: string; place: string; who: string | null; snoozed: boolean; next30: boolean; days: 30 | 90 | 365;
   report: ReportState | null; toast: Toast | null; leaving: string[]; snoozeN: string; form: FormDraft | null; busy: boolean;
   /** Manage chores: rows edited in place (only changed rows), and an import in preview, running or done. */
   rows: Record<string, RowDraft>; imp: { plan: ImportPlan | null; text: string; busy: boolean } | null;
+  /** An export that is getting the photos: which one, of how many. */
+  exp: { n: number; total: number } | null;
 }
-export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false, rows: {}, imp: null });
+export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', who: null, snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false, rows: {}, imp: null, exp: null });
 const ui = (host: FamilyDashPanel, p: Partial<ChoresUi>) => { host.choresUi = { ...host.choresUi, ...p }; };
 
 /** True when the House chores integration is loaded. Everything below is absent when it is not. */
@@ -397,7 +399,10 @@ export function renderAllChores(host: FamilyDashPanel): TemplateResult {
   const u = host.choresUi;
   const present = c.snap.categories.filter((k) => c.vms.some((v) => v.chore.category_id === k.id)).sort((a, b) => a.sort - b.sort);
   const cat = present.some((k) => k.id === u.cat) ? u.cat : 'all';
-  const groups = allChoresGroups(c.vms, { cat, place: u.place, snoozed: u.snoozed, next30: u.next30 });
+  const people = hasPeople(c.snap) ? listed(host) : null;
+  // Until a pick, it starts on whoever is at this screen; the panel drops the pick when that changes.
+  const who = people ? whoFilter(u.who, me(host), people.map((p) => p.key)) : 'all';
+  const groups = allChoresGroups(c.vms, { cat, place: u.place, who, snoozed: u.snoozed, next30: u.next30 });
   const streaks = streakLines(c.snap, listed(host));
   const tog = (label: string, on: boolean, fn: () => void) => html`<button aria-pressed=${on ? 'true' : 'false'} @click=${fn}>${label}</button>`;
   return html`${staleBanner(host)}${viewOnly(host)}
@@ -407,13 +412,18 @@ export function renderAllChores(host: FamilyDashPanel): TemplateResult {
           <option value="any" ?selected=${u.place === 'any'}>Any room</option>
           ${c.where.map((o) => (o.divider ? html`<option disabled>──────────</option>` : html`<option value=${o.value} ?selected=${u.place === o.value}>${o.indent ? '\u00a0\u00a0\u00a0\u00a0' : ''}${o.label}</option>`))}
         </select></label>
+        ${people ? html`<label class="ch-sel">Who<select @change=${(e: Event) => ui(host, { who: (e.target as HTMLSelectElement).value })}>
+          <option value="all" ?selected=${who === 'all'}>Everyone</option>
+          ${people.map((p) => html`<option value=${p.key} ?selected=${who === p.key}>${p.name}</option>`)}
+          <option value="none" ?selected=${who === 'none'}>For anyone</option>
+        </select></label>` : nothing}
         <div class="seg">${tog('Include snoozed', u.snoozed, () => ui(host, { snoozed: !u.snoozed }))}${tog('Next 30 days', u.next30, () => ui(host, { next30: !u.next30 }))}</div>
         ${host.canWrite ? html`<button class="ch-btn ch-manage" ?disabled=${off(host)} @click=${(e: Event) => host.openSheet({ kind: 'chores' }, e)}>Manage chores</button>` : nothing}
       </div>
       ${streaks.length ? html`<ul class="ch-streaks" aria-label="On time in a row">${streaks.map((x) => html`<li class="num">${x.name} · ${x.words}</li>`)}</ul>` : nothing}
       ${groups.map((g) => html`<section class="card" aria-label=${g.title}>
         <div class="ch-gh"><h2>${g.title}</h2><span class="num muted">${g.rows.length}</span></div>${g.rows.map((v) => row(host, c, v, true))}</section>`)}
-      ${groups.length ? nothing : html`<section class="card"><p class="muted">${c.vms.length ? 'Nothing due here. Try another room or turn on Next 30 days.' : 'No chores yet.'}</p></section>`}`;
+      ${groups.length ? nothing : html`<section class="card"><p class="muted">${c.vms.length ? 'Nothing due here. Try another filter or turn on Next 30 days.' : 'No chores yet.'}</p></section>`}`;
 }
 
 // ---------- Chore report ----------
@@ -768,28 +778,70 @@ async function saveRow(host: FamilyDashPanel, ch: Chore) {
   } catch (e) { if (host.choresUi.rows[ch.id]) putRow(host, ch.id, { ...d, busy: false, error: why(e) }); }
 }
 
-/** One table row of Manage chores. (The sheet only opens for a grown-up, so every cell is a field.) */
+/** A narrow cell's face: a picture and, for a room, two letters, drawn over its select (which stays what a tap opens). */
+const face = (full: string, pic: unknown, letters: string, select: TemplateResult) =>
+  html`<span class="ch-face" title=${full}>${pic}${letters ? html`<span class="ch-ab">${letters}</span>` : nothing}${select}</span>`;
+/** The room's or floor's icon from Home Assistant, else one of ours. A place that is gone gets the plain room icon. */
+function placeIcon(host: FamilyDashPanel, where: string): TemplateResult {
+  const h = host.hass!, id = where.slice(where.indexOf(':') + 1);
+  if (where === 'house') return icon(mdiHomeOutline);
+  if (where.startsWith('area:')) return haIcon(h.areas?.[id]?.icon, mdiTextureBox);
+  const f = h.floors?.[id];
+  return f ? haIcon(f.icon, floorIcon(f)) : icon(mdiTextureBox);
+}
+
+/** One table row of Manage chores, and under a changed one its Save and Cancel. (The sheet only opens for a grown-up, so every cell is a field.) */
 function manageRow(host: FamilyDashPanel, c: Ctx, ch: Chore): TemplateResult {
   const d = host.choresUi.rows[ch.id], o = c.snap.open.find((x) => x.chore_id === ch.id), cur = d ?? rowDraft(ch, o?.due), dis = stale(host);
   const set = (p: Partial<RowDraft>) => { const n = { ...cur, ...p, error: '' }; putRow(host, ch.id, rowChanged(ch, n, o?.due) ? n : null); };
   const val = (e: Event) => (e.target as HTMLInputElement).value;
   const num = (key: 'reset' | 'show', label: string, min: number) => html`<td><input class="ch-in ch-ri" type="number" min=${min} inputmode="numeric" aria-label=${`${label}, ${ch.name}`}
     .value=${cur[key]} ?disabled=${dis} @input=${(e: Event) => set({ [key]: val(e) })}></td>`;
-  return html`<tr><th scope="row"><input class="ch-in ch-ri" type="text" maxlength="100" aria-label=${`Name of ${ch.name}`} .value=${cur.name} ?disabled=${dis} @input=${(e: Event) => set({ name: val(e) })}></th>
-      <td><select class="ch-in ch-ri" aria-label=${`Room of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ where: val(e) })}>${whereOpts(c, cur.where)}</select></td>
-      <td><select class="ch-in ch-ri" aria-label=${`Category of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ category_id: val(e) })}>${c.snap.categories.map((k) => html`<option value=${k.id} ?selected=${k.id === cur.category_id}>${k.name}</option>`)}</select></td>
-      ${hasPeople(c.snap) ? html`<td><select class="ch-in ch-ri ch-n48" aria-label=${`Who does ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ person: val(e) })}>${whoOpts(host, cur.person)}</select></td>` : nothing}
+  // A name is one line of text: Enter adds none, and a pasted line break becomes a space.
+  const typed = (e: Event) => {
+    const t = e.target as HTMLTextAreaElement, one = t.value.replace(/[\r\n]/g, ' ');
+    if (one !== t.value) { const at = t.selectionStart; t.value = one; t.setSelectionRange(at, at); }
+    set({ name: one });
+  };
+  const noBreak = (e: InputEvent) => { if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') e.preventDefault(); };
+  const room = c.name(cur.where), cat = c.snap.categories.find((k) => k.id === cur.category_id), cols = hasPeople(c.snap) ? 8 : 7;
+  const person = hasPeople(c.snap) ? listed(host).find((p) => p.key === cur.person) : undefined;
+  return html`<tr><th scope="row"><span class="ch-grow" data-v=${cur.name}><textarea class="ch-in ch-ri" rows="1" maxlength="100" aria-label=${`Name of ${ch.name}`} .value=${cur.name} ?disabled=${dis}
+        @beforeinput=${noBreak} @input=${typed}></textarea></span></th>
+      <td>${face(room, placeIcon(host, cur.where), twoLetters(room), html`<select class="ch-in ch-ri" aria-label=${`Room of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ where: val(e) })}>${whereOpts(c, cur.where)}</select>`)}</td>
+      <td>${face(cat?.name ?? '', icon(categoryIcon(cat?.icon)), '', html`<select class="ch-in ch-ri" aria-label=${`Category of ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ category_id: val(e) })}>${c.snap.categories.map((k) => html`<option value=${k.id} ?selected=${k.id === cur.category_id}>${k.name}</option>`)}</select>`)}</td>
+      ${hasPeople(c.snap) ? html`<td>${face(person?.name ?? (cur.person ? NOT_LISTED : 'Anyone'), person ? html`<span class="av" style="background:${person.color}" aria-hidden="true">${person.initial}</span>`
+    : icon(cur.person ? mdiAccountOutline : mdiAccountGroup), !person && cur.person ? '?' : '',
+    html`<select class="ch-in ch-ri" aria-label=${`Who does ${ch.name}`} ?disabled=${dis} @change=${(e: Event) => set({ person: val(e) })}>${whoOpts(host, cur.person)}</select>`)}</td>` : nothing}
       ${num('reset', 'Every (days)', 1)}${num('show', 'Show early (days)', 0)}<td class="num">${o ? html`<input class="ch-in ch-ri ch-di" type="date" aria-label=${`Next due, ${ch.name}`} .value=${cur.due} ?disabled=${dis} @input=${(e: Event) => set({ due: val(e) })}>` : '—'}</td>
-      <td><div class="ch-end"><button class="ch-btn" aria-label=${`Edit ${ch.name}`} ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, { id: ch.id })}>Edit</button>${d ? html`
+      <td><button class="ch-ibtn" aria-label=${`Edit ${ch.name}`} title="Edit" ?disabled=${off(host)} @click=${(e: Event) => openForm(host, e, { id: ch.id })}>${icon(mdiPencilOutline)}</button></td></tr>
+    ${d ? html`<tr class="ch-rowsave"><td colspan=${cols}><div>
         <button class="ch-btn ch-go" aria-label=${`Save ${ch.name}`} ?disabled=${off(host)} @click=${() => saveRow(host, ch)}>Save</button>
-        <button class="ch-btn" aria-label=${`Cancel changes to ${ch.name}`} ?disabled=${d.busy} @click=${() => putRow(host, ch.id, null)}>Cancel</button>` : nothing}</div></td></tr>
-    ${d?.error ? html`<tr class="ch-rowerr"><td colspan=${hasPeople(c.snap) ? 8 : 7}><p class="ch-err" role="alert">${d.error}</p></td></tr>` : nothing}`;
+        <button class="ch-btn" aria-label=${`Cancel changes to ${ch.name}`} ?disabled=${d.busy} @click=${() => putRow(host, ch.id, null)}>Cancel</button></div></td></tr>` : nothing}
+    ${d?.error ? html`<tr class="ch-rowerr"><td colspan=${cols}><p class="ch-err" role="alert">${d.error}</p></td></tr>` : nothing}`;
 }
 
 // Export and import: client side only, no new server command. The file is untrusted (parseImport), names are only ever drawn as text.
+const saveExport = (c: Ctx, people: ChorePerson[], photos?: Map<string, string>) =>
+  saveFile(JSON.stringify(buildExport(c.snap, c.name, people, photos), null, 2), 'application/json', exportFileName(c.snap.today));
 function exportChores(host: FamilyDashPanel) {
   const c = ctx(host);
-  if (c) saveFile(JSON.stringify(buildExport(c.snap, c.name, listed(host)), null, 2), 'application/json', exportFileName(c.snap.today));
+  if (c) saveExport(c, listed(host));
+}
+/** The same file with the chores' photos. It only reads, so it finishes also when the PIN time ends or the sheet closes. */
+async function exportWithPhotos(host: FamilyDashPanel) {
+  const c = ctx(host);
+  if (!c || host.choresUi.exp) return;
+  const h = host.hass!, ids = c.snap.chores.filter((x) => x.photo).map((x) => x.id), people = listed(host);
+  if (!ids.length) { saveExport(c, people); return; }
+  ui(host, { exp: { n: 1, total: ids.length } });
+  const { photos, missing } = await collectPhotos(ids, {
+    get: async (id) => (await getPhoto(host.hass ?? h, id)).data, stale: () => stale(host), max: EXPORT_PHOTOS_MAX, step: (n, total) => ui(host, { exp: { n, total } }),
+  });
+  ui(host, { exp: null });
+  saveExport(c, people, photos);
+  const text = exportText(c.snap.chores.length, missing);
+  if (text) toast(host, { text });
 }
 const impUi = (host: FamilyDashPanel, imp: ChoresUi['imp']) => ui(host, { imp });
 
@@ -798,36 +850,52 @@ async function readImport(host: FamilyDashPanel, f: File | undefined) {
   if (!f || !c) return;
   // Over the limit is refused before the file is read at all. A CSV names places as the Where list does.
   const where = c.where.filter((o) => !o.divider).map((o) => ({ value: o.value, name: o.label }));
-  const r = f.size > IMPORT_MAX_BYTES ? { error: TOO_BIG_FILE }
+  const r = f.size > IMPORT_MAX_JSON ? { error: TOO_BIG_JSON }
     : readChoresFile(new Uint8Array(await f.arrayBuffer().catch(() => new ArrayBuffer(0))), c.snap.today, where);
   const places = [{ value: 'house', name: 'Whole house' }, ...c.fl.map((x) => ({ value: `floor:${x.id}`, name: x.name })), ...c.all.map((x) => ({ value: `area:${x.id}`, name: x.name }))];
   const plan = 'file' in r ? planImport(r.file, c.snap, places, listed(host)) : null;
   impUi(host, { plan, text: plan ? previewText(plan) : 'error' in r ? r.error : '', busy: false });
 }
 
-/** Writes the plan with chore/save and category/save, one by one, with progress; the first failure stops it and says where. */
+/** An exported photo, drawn again as a picked file is, so hidden details in a file someone else made never reach the database. */
+function redraw(data: string): Promise<{ data: string } | { error: string }> {
+  return readPhoto(new File([Uint8Array.from(atob(data), (x) => x.charCodeAt(0))], 'photo.jpg', { type: 'image/jpeg' }));
+}
+
+/** Writes the plan with chore/save, category/save and photo/save, one by one, with progress; the first save that fails stops it and says where. */
 async function runImport(host: FamilyDashPanel) {
   const imp = host.choresUi.imp, plan = imp?.plan;
   if (!plan || imp.busy || !host.canWrite || stale(host)) return;
   const h = host.hass!, ids = new Map((host.chores?.categories ?? []).map((k) => [k.name.trim().toLowerCase(), k.id]));
   const say = (text: string, end = false) => impUi(host, { plan: end ? null : plan, text, busy: !end });
-  let n = 0, last = '';
+  const total = plan.make.length + plan.add.length;
+  // `noPhoto`: the chore being worked on is saved and its photo isn't yet. A photo that fails is counted and the rest go on.
+  let n = 0, last = '', noPhoto = false, pics = 0, missing = 0;
   try {
     const live = () => { if (!host.canWrite || stale(host)) throw new Error(host.canWrite ? 'Home Assistant stopped answering.' : 'The PIN time ended.'); };
-    for (const k of plan.make) { live(); say(`Adding ${++n} of ${plan.make.length + plan.add.length}…`); last = k.name; const r = await saveCategory(h, k); applySnap(host, r.snapshot); ids.set(k.name.trim().toLowerCase(), r.id); }
+    for (const k of plan.make) { live(); say(`Adding ${++n} of ${total}…`); last = k.name; const r = await saveCategory(h, k); applySnap(host, r.snapshot); ids.set(k.name.trim().toLowerCase(), r.id); }
     for (const a of plan.add) {
       live();
-      say(`Adding ${++n} of ${plan.make.length + plan.add.length}…`); last = a.label;
-      applySnap(host, (await saveChore(h, { ...a.input, category_id: ids.get(a.category.trim().toLowerCase()) ?? '' }, { by: byName(host), first_due: a.first_due })).snapshot);
+      say(`Adding ${++n} of ${total}…`); last = a.label;
+      const r = await saveChore(h, { ...a.input, category_id: ids.get(a.category.trim().toLowerCase()) ?? '' }, { by: byName(host), first_due: a.first_due });
+      applySnap(host, r.snapshot);
+      if (!a.photo) continue;
+      noPhoto = true;
+      const drawn = await redraw(a.photo);
+      if ('data' in drawn) {
+        live(); // the redraw took a moment: no photo once the PIN time has ended or the list is stale
+        try { applySnap(host, (await savePhoto(h, r.id, drawn.data, byName(host))).snapshot); pics++; } catch { missing++; /* the last line says how many */ }
+      } else missing++;
+      noPhoto = false;
     }
-  } catch (e) { say(`Stopped at ${last} (${n - 1} of ${plan.make.length + plan.add.length} done): ${why(e)}`, true); return; }
-  say(`Added ${plural(plan.add.length, 'chore')}.${leftOutText(plan) ? ` Left out: ${leftOutText(plan)}.` : ''}`, true);
+  } catch (e) { say(stoppedText(last, noPhoto ? n : n - 1, total, noPhoto, why(e)), true); return; }
+  say(importedText(pics, missing, plan), true);
 }
 
 export function sheetManage(host: FamilyDashPanel): TemplateResult {
   const c = ctx(host);
   if (!c) return html`<p class="muted">${host.choresErr || 'Loading chores…'}</p>`;
-  const h = host.hass!;
+  const h = host.hass!, exp = host.choresUi.exp;
   const floorRank = (ch: Chore) => {
     if (ch.where_kind === 'house') return -1;
     const fid = ch.where_kind === 'floor' ? ch.where_id : c.areaFloor[ch.where_id ?? ''];
@@ -845,6 +913,7 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
         <div class="ch-hb"><button class="ch-btn" @click=${() => exportChores(host)}>Export chores</button>
+          ${hasPeople(c.snap) ? html`<button class="ch-btn" ?disabled=${!!exp} @click=${() => exportWithPhotos(host)}>${exp ? `Getting photo ${exp.n} of ${exp.total}…` : 'Export with photos'}</button>` : nothing}
           <button class="ch-btn ch-n48" @click=${() => saveFile(csvTemplate(), 'text/csv', CSV_TEMPLATE_NAME)}>CSV template</button>
           <label class="ch-btn ch-file">Import chores<input class="ch-vh" type="file" accept=".json,.csv,application/json,text/csv" aria-label="Import chores" ?disabled=${off(host)}
             @change=${(e: Event) => { const i = e.target as HTMLInputElement; void readImport(host, i.files?.[0]); i.value = ''; }}></label>
@@ -854,7 +923,7 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
         ${imp.plan?.bad.length ? html`<ul class="muted">${imp.plan.bad.slice(0, 5).map((m) => html`<li>${m}</li>`)}${imp.plan.bad.length > 5 ? html`<li>and ${imp.plan.bad.length - 5} more</li>` : nothing}</ul>` : nothing}
         <div class="ch-foot">${imp.plan?.add.length ? html`<button class="ch-btn ch-go" ?disabled=${off(host)} @click=${() => runImport(host)}>Import ${plural(imp.plan.add.length, 'chore')}</button>` : nothing}
           <button class="ch-btn" ?disabled=${imp.busy} @click=${() => impUi(host, null)}>${imp.plan ? 'Cancel' : 'Close'}</button></div></div>` : nothing}
-      <div class="ch-scroll"><table class="ch-table wide"><thead><tr><th scope="col">Chore</th><th scope="col">Room</th><th scope="col">Category</th>${hasPeople(c.snap) ? html`<th scope="col">Who</th>` : nothing}<th scope="col">Every (days)</th><th scope="col">Show early (days)</th><th scope="col">Next due</th><th scope="col"><span class="ch-vh">Edit, Save, Cancel</span></th></tr></thead>
+      <div class="ch-scroll"><table class="ch-table wide"><thead><tr><th scope="col" class="ch-cn-h">Chore</th><th scope="col">Room</th><th scope="col" class="ch-cat-h">Category</th>${hasPeople(c.snap) ? html`<th scope="col">Who</th>` : nothing}<th scope="col">Every (days)</th><th scope="col">Show early (days)</th><th scope="col">Next due</th><th scope="col"><span class="ch-vh">Edit</span></th></tr></thead>
         <tbody>${chores.map((ch) => manageRow(host, c, ch))}</tbody></table></div>
       <h3 class="sh">Categories</h3>
       ${c.snap.categories.map((k) => catRow(k.id, k.name, k.icon))}${catRow(undefined, '', 'broom')}

@@ -121,6 +121,23 @@ test('the text decides: JSON after a BOM and spaces, else CSV', () => {
   assert.match('error' in e ? e.error : '', /not a chores file/);
 });
 
+test('each kind has its own size limit: a CSV 200 KB, a JSON file (it may carry photos) more', () => {
+  const read = (bytes: Uint8Array) => { const r = readChoresFile(bytes, TODAY, PLACES); return 'error' in r ? r.error : ''; };
+  const enc = (s: string) => new TextEncoder().encode(s);
+  assert.match(read(enc(`Chore,Category,Every\n${'x'.repeat(201 * 1024)}`)), /too big: 200 KB/);
+  assert.match(read(enc(' '.repeat(201 * 1024))), /too big: 200 KB/);
+  const json = (pad: string) => `{"format":"house-chores","version":1,"chores":[],"pad":"${pad}${'x'.repeat(201 * 1024)}"}`;
+  assert.equal(read(enc(json(''))), '');
+  assert.equal(read(enc(`\uFEFF\n  ${json('')}`)), '', 'with a BOM');
+  // a two-byte character cut at byte 64 (BOM included): the sniff still sees JSON
+  const head = json('').indexOf('"pad":"') + '"pad":"'.length;
+  const cut = enc(`\uFEFF${json(`${'a'.repeat(64 - 3 - head - 1)}é`)}`);
+  assert.equal(cut[63], 0xc3, 'the character straddles the 64th byte');
+  assert.equal(read(cut), '');
+  const le = json('');
+  assert.equal(read(new Uint8Array([0xff, 0xfe, ...[...le].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])])), '', 'UTF-16');
+});
+
 test('what is not a chores CSV: missing columns, no known column, a spreadsheet, too big, too many rows', () => {
   assert.equal(error('Chore,Category\nA,B'), 'The CSV needs these columns: Chore, Category, Every.');
   for (const t of ['', 'not json at all', 'a,b,c\n1,2,3']) assert.match(error(t), /not a chores file/, t);

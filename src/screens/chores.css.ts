@@ -122,19 +122,39 @@ export const choresStyles = css`
   .ch-places legend { font-size: 13px; font-weight: 600; color: var(--muted); padding: 0 6px; }
   .ch-places .fld.chk.in { padding-left: 28px; }
   .ch-places hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-  .ch-hb { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .ch-hb { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; justify-content: flex-end; }
+  /* Five buttons and the count share a row on the wall tablet */
+  .ch-hb .ch-btn, .ch-hb .addbtn { padding-inline: var(--s3); white-space: nowrap; }
+  .ch-manage > .ch-gh > p { white-space: nowrap; }
   .ch-file { cursor: pointer; position: relative; }
   .ch-file:focus-within { outline: 2px solid var(--lamp); outline-offset: 2px; }
-  .ch-table.wide:has(.ch-ri) { min-width: 720px; }
-  /* Narrow enough that Edit, Save and Cancel stay in view on the wall tablet, the Who column included (block 49 checks it) */
+  .ch-table.wide:has(.ch-ri) { min-width: 0; }
+  .ch-table.wide:has(.ch-ri) .ch-cn-h { width: 100%; }
+  .ch-table.wide:has(.ch-ri) .ch-cat-h { min-width: 64px; }
+  /* Manage chores: narrow cells, so the name has the room and nothing scrolls sideways on the wall tablet (block 49 checks it) */
   .ch-table.wide:has(.ch-ri) th, .ch-table.wide:has(.ch-ri) td { padding: 8px 2px; }
   .ch-ri { width: 100%; min-width: 0; padding: 0 8px; }
   .ch-ri[type='number'] { width: 58px; padding: 0 6px; }
   .ch-ri.ch-di { min-width: 150px; padding: 0 8px; }
-  th > .ch-ri { min-width: 128px; }
-  select.ch-ri { min-width: 104px; }
-  .ch-end { display: flex; flex-direction: column; gap: 6px; }
-  .ch-end .ch-btn { min-width: 56px; padding: 0 10px; }
+  /* A face over its select: the select is invisible but takes the tap, the keys and the label */
+  .ch-face { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--s1); min-width: 56px; min-height: 56px; padding: 0 6px;
+    border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--well); }
+  .ch-face ha-icon { flex: none; }
+  .ch-face .av { width: 32px; height: 32px; font-size: 16px; }
+  .ch-ab { font-size: 16px; font-weight: 600; white-space: nowrap; }
+  .ch-face > select.ch-ri { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); padding: 0; opacity: 0; cursor: pointer; }
+  .ch-face:has(select:focus-visible) { outline: 2px solid var(--lamp); outline-offset: 2px; }
+  .ch-face:has(select:disabled) { opacity: .45; }
+  .ch-face > select.ch-ri:disabled { cursor: default; }
+  /* The name grows with its text: the ::after prints the same words in the same cell, and the field takes its height */
+  .ch-grow { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 160px; }
+  .ch-grow > textarea, .ch-grow::after { grid-area: 1 / 1; }
+  .ch-grow textarea.ch-in { min-height: 56px; height: 100%; padding: 16.5px 8px; line-height: 1.3; resize: none; overflow: hidden; overflow-wrap: anywhere; }
+  .ch-grow::after { content: attr(data-v) ' '; visibility: hidden; font-size: 16px; font-weight: 500; line-height: 1.3; padding: 16.5px 8px; border: 1px solid transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* Save and Cancel: their own row under the changed one */
+  .ch-table tbody tr:has(+ .ch-rowsave) > * { border-bottom: 0; }
+  .ch-rowsave td { padding-top: 0; }
+  .ch-rowsave div { display: flex; justify-content: flex-end; gap: 8px; }
   .ch-rowerr td { padding-top: 0; }
   .ch-rowerr .ch-err { position: sticky; left: 8px; width: max-content; max-width: 520px; }
   .ch-imp { background: var(--well); border-radius: var(--r-ctl); padding: 12px 16px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
@@ -190,9 +210,14 @@ export const choresStyles = css`
     .ch-two { grid-template-columns: minmax(0, 1fr); }
     .ch-manage { margin-left: 0; }
     .ch-sel select { max-width: 100%; }
+    .ch-face { min-width: var(--tap); min-height: var(--tap); }
+    .ch-grow textarea.ch-in { min-height: var(--tap); padding-block: 12.5px; }
+    .ch-grow::after { padding-block: 12.5px; }
+    .ch-rowsave div { position: sticky; left: 8px; width: max-content; }
     .ch-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .ch-catrow { flex-wrap: wrap; }
+    .ch-catrow input { flex-basis: calc(100% - 40px); } /* the name takes the row (beside its icon), so it isn't cut; the icon list and the button go under it */
   }
   @media (prefers-reduced-motion: reduce) { .ch-row { transition: none; } }
 `;

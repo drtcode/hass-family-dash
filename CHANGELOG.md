@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.40.0
+- **Changed:** **Manage chores** is a narrower table. The room shows as its icon and two letters, the category as its icon, and **Who** as the person’s initial in their colour (a group for anyone). **Edit** is a pencil. **Save** and **Cancel** sit under the changed row. Long names wrap, so none is cut off.
+- **Changed:** **All chores** has a **Who** filter: everyone’s chores, one person’s, or the ones for anyone. It starts on your own when the dashboard knows who you are (your login, or your PIN). The wall tablet with nobody signed in shows everyone’s.
+- **Photos move with the chores:** **Export with photos** includes them, and **Import chores** brings them back.
+- **Fixed:** on a phone, category names in **Manage chores** are no longer cut off.
+- **The daily summary says who:** “Toilet (Robin)”.
+- **Hold to restart after this update** (House chores changed). The name in the summary shows after that restart.
+- **No need to run `--arr` again.**
+
 ## v0.39.0
 - **Changed:** while this screen is offline or Home Assistant is disconnected, every hold is off, such as **Hold to unlock** or **Hold to delete**, and so are the **Delete** and **Replace** buttons that open one. **Exit** stays on.
 - **An old TV or movie list says so:** with the screen offline or Home Assistant disconnected, it says why and from what time.

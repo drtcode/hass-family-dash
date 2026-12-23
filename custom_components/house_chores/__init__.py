@@ -47,7 +47,7 @@ from .logic import (
     validate_snooze_days,
     validate_time,
 )
-from .report import build_report, classify, period_start, summary_message
+from .report import build_report, classify, first_name, period_start, summary_message
 from .store import ChoreStore, StoreError
 
 _LOGGER = logging.getLogger(__name__)
@@ -322,7 +322,12 @@ class ChoresRuntime:
         settings = self.data["settings"]
         if not settings["summary_enabled"] or not settings["summary_targets"]:
             return
-        message = summary_message(classify(self.data))
+        items = classify(self.data)
+        names = {}
+        for key in {i["person"] for i in items if i["person"]}:
+            state = self.hass.states.get(key) if key.startswith("person.") else None
+            names[key] = first_name(key, state.attributes.get("friendly_name") if state else None)
+        message = summary_message(items, names)
         if message is None:
             return
         for target in settings["summary_targets"]:

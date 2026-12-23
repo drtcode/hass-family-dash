@@ -77,6 +77,14 @@ export const isKid = (h: Hass) => {
 
 export const icon = (d: string, cls = 'i') => html`<svg class=${cls} viewBox="0 0 24 24" aria-hidden="true"><path d=${d}></path></svg>`;
 
+const MDI_NAME = /^[a-z0-9-]+:[a-z0-9-]+$/;
+/**
+ * An icon Home Assistant names ("mdi:sofa"), drawn by its own element: that one knows them all, so dash.js carries none of them.
+ * Without the element (or a name like that) it draws `fallback`, one of ours.
+ */
+export const haIcon = (name: string | null | undefined, fallback: string): TemplateResult =>
+  (name && MDI_NAME.test(name) && customElements.get('ha-icon') ? html`<ha-icon icon=${name} style="--mdc-icon-size:24px"></ha-icon>` : icon(fallback));
+
 export function posterImg(vm: { mono: string; poster: string }): TemplateResult {
   return html`<span class="pmono" aria-hidden="true">${vm.mono}</span>${vm.poster ? html`<img alt="" src=${vm.poster} loading="lazy" referrerpolicy="no-referrer"
       @error=${(e: Event) => { (e.target as HTMLElement).style.display = 'none'; }}>` : nothing}`;

@@ -414,6 +414,8 @@ export class FamilyDashPanel extends LitElement {
 
   protected willUpdate(changed: PropertyValues) {
     if (changed.has('panel')) this.applyEffective();
+    // All chores' Who filter starts on whoever is at the screen, so another person (or nobody) drops the last pick.
+    if (changed.has('adultBy') || changed.has('kidBy')) this.choresUi = { ...this.choresUi, who: null };
     if (!this.hass) return;
     if (changed.has('hass')) {
       if (!this.started) { this.started = true; this.watchConnection(); this.subscribe(); this.subscribeSettings(); this.subscribeChores(); loadEvents(this); loadPins(this); }

@@ -26,7 +26,8 @@
 //     extraCards(...)              chore-only cards for a floor tab    extraFloorTabs(...)   floors that need a tab only for chores
 //   Lists
 //     roomCategories(vms, place) / pickCategory(present, selected)   cardLine(vms, place)   stripText(vms)
-//     allChoresGroups(vms, filter) the All chores groups, with titles
+//     allChoresGroups(vms, filter) the All chores groups, with titles   whoFilter(pick, me, keys)   what its Who filter shows
+//     twoLetters(name)             the letters a narrow cell of Manage chores draws for a room or a person (v0.40.0)
 //   Forms, report
 //     formError(input)             plain-words check of the 4.5 limits    ICON_KEYS   the category icon keys
 //     firstDueError(value, today)  the "First due on" date check (v0.31.1)  firstDueText(value, today)  the words under the date
@@ -35,7 +36,9 @@
 //   Fresh, export, import (v0.31.1)
 //     pollKind(held, got)          what a polled answer does: 'apply' | 'touch'     isOlderAnswer(held, got)  a late answer of the same run     POLL_MS   the 30 s poll
 //     buildExport(snap, nameOf)    the export file       exportFileName(today)    parseImport(text, today)   untrusted JSON -> rows
+//     exportText(chores, missing)  the words after an export that lacks photos (v0.40.0)
 //     planImport(file, snap, places, people)  what an import would write      previewText(plan)   "12 chores: 9 new, 3 already there"
+//     importedText(added, pics, missing, plan) / stoppedText(...)  the words when an import ends or stops
 //     rowError(row, today)         one row's limits, shared by the JSON and the CSV (chores-csv.ts)
 //   People (v0.36.0)
 //     hasPeople(snap)              the integration knows people, so the dash shows and sends them
@@ -47,6 +50,7 @@
 //     historyOutcome(item)         text and tone for a history row       historyCsv(items, names)   the Download CSV text
 
 import type { Chore, ChoreCategory, ChoreInput, ChoreReport, ChoresSnapshot, HistoryItem, Occurrence, WhereKind } from './chores-types.ts';
+import { isPhotoData } from './chore-photo.ts';
 import { addDays, shortDay } from './time.ts';
 
 export type Bucket = 'overdue' | 'today' | 'soon' | 'snoozed' | 'later';
@@ -346,6 +350,16 @@ export function extraFloorTabs(floorIds: string[], tabIds: string[], keys: strin
   return floorIds.filter((f) => withChores.has(f) && !tabIds.includes(f));
 }
 
+/**
+ * The two letters of a name, for a narrow cell of Manage chores: the first letter of its first two words, else the first two letters
+ * of its one word, in capitals. Words end at anything but a letter, a digit or an apostrophe. It counts whole characters.
+ */
+export function twoLetters(name: string): string {
+  const words = name.normalize('NFC').split(/[^\p{L}\p{M}\p{N}'’]+/u).filter(Boolean).map((w) => Array.from(w));
+  if (!words.length) return '';
+  return (words.length > 1 ? [words[0][0], words[1][0]] : words[0].slice(0, 2)).join('').toUpperCase();
+}
+
 // ---------- lists and lines ----------
 
 const here = (vms: ChoreVM[], place: string) => vms.filter((v) => v.place === place);
@@ -379,12 +393,24 @@ export function stripText(vms: ChoreVM[]): string | null {
 }
 
 /**
+ * The All chores Who filter: the pick (a person key, 'none' or 'all'), or before one the person at this screen (`me`), so it starts on
+ * your own chores. Nobody known, or a person who is no longer listed: 'all' (v0.40.0).
+ */
+export function whoFilter(pick: string | null, me: string | null, people: readonly string[]): string {
+  const want = pick ?? me;
+  return want === 'none' || (!!want && people.includes(want)) ? want : 'all';
+}
+
+/**
  * The All chores groups. `cat` is a category id or 'all'; `place` a place key, a Where value ('floor:<id>') or 'any'.
+ * `who` is a person key (their own chores, not the ones for anyone), 'none' (the ones for anyone) or 'all' (the same as left out).
  * Snoozed ones show only with `snoozed`; later ones only with `next30` and when due within 30 days.
  */
-export function allChoresGroups(vms: ChoreVM[], f: { cat: string; place: string; snoozed: boolean; next30: boolean }): Array<{ bucket: Bucket; title: string; rows: ChoreVM[] }> {
+export function allChoresGroups(vms: ChoreVM[], f: { cat: string; place: string; snoozed: boolean; next30: boolean; who?: string }): Array<{ bucket: Bucket; title: string; rows: ChoreVM[] }> {
+  const who = f.who ?? 'all';
   const rows = vms.filter((v) => (f.cat === 'all' || v.chore.category_id === f.cat)
     && (f.place === 'any' || v.place === f.place || whereValue(v.chore) === f.place)
+    && (who === 'all' || (who === 'none' ? !v.chore.person : v.chore.person === who))
     && (v.bucket !== 'snoozed' || f.snoozed)
     && (v.bucket !== 'later' || (f.next30 && v.within30)));
   return BUCKETS.map((bucket) => ({ bucket, title: TITLES[bucket], rows: rows.filter((v) => v.bucket === bucket).sort(sortVMs) }))
@@ -498,18 +524,26 @@ export const rowInput = (c: Chore, d: RowDraft): Partial<ChoreInput> => ({
 export const IMPORT_MAX_BYTES = 200 * 1024;
 export const IMPORT_MAX_CHORES = 500;
 export const TOO_BIG_FILE = 'That file is too big: 200 KB and 500 chores at most.';
+/** A JSON file may carry photos (v0.40.0), so its limit is higher. A CSV keeps IMPORT_MAX_BYTES. */
+export const IMPORT_MAX_JSON = 40 * 1024 * 1024;
+export const TOO_BIG_JSON = 'That file is too big: 40 MB and 500 chores at most.';
 export interface ExportChore {
   name: string; description: string; category: string; where_kind: WhereKind; where_name: string; where_id: string | null;
   reset_days: number; show_before_days: number; snooze_days: number; fixed_schedule: boolean; next_due: string | null;
   /** v0.36: who it is for, by name and by key. Both optional, so `version` stays 1 and older files and dashes keep working. */
   who?: string; who_id?: string;
+  /** v0.40: how it should look, a JPEG as base64. Optional for the same reason. */
+  photo?: string;
 }
 export interface ExportFile { format: 'house-chores'; version: 1; categories: Array<{ name: string; icon: string }>; chores: ExportChore[] }
 /** The download's name: house-chores-2026-12-11.json. */
 export const exportFileName = (today: string): string => `house-chores-${today}.json`;
 
-/** The export: categories and active chores, places by id and by name (the dash's room or floor name), the open due date and who. No history, photos or streaks. */
-export function buildExport(s: ChoresSnapshot, nameOf: (where: string) => string, people: ChorePerson[] = []): ExportFile {
+/**
+ * The export: categories and active chores, places by id and by name (the dash's room or floor name), the open due date, who, and the
+ * photos the caller collected (chore id -> base64). No history or streaks.
+ */
+export function buildExport(s: ChoresSnapshot, nameOf: (where: string) => string, people: ChorePerson[] = [], photos: ReadonlyMap<string, string> = new Map()): ExportFile {
   const cats = [...s.categories].sort((a, b) => a.sort - b.sort);
   return {
     format: 'house-chores', version: 1, categories: cats.map((c) => ({ name: c.name, icon: c.icon })),
@@ -518,11 +552,17 @@ export function buildExport(s: ChoresSnapshot, nameOf: (where: string) => string
       where_id: c.where_id, reset_days: c.reset_days, show_before_days: c.show_before_days, snooze_days: c.snooze_days, fixed_schedule: c.fixed_schedule,
       next_due: s.open.find((o) => o.chore_id === c.id)?.due ?? null,
       ...(c.person ? { who_id: c.person, ...((p) => (p ? { who: p.full } : {}))(people.find((x) => x.key === c.person)) } : {}),
+      ...((photo) => (photo ? { photo } : {}))(photos.get(c.id)),
     })),
   };
 }
+/** After an export: nothing when every photo is in, else how many chores went out and how many photos didn't. */
+export const exportText = (chores: number, missing: number): string =>
+  (missing ? `Exported ${plural(chores, 'chore')}. ${missing} ${missing === 1 ? 'photo is' : 'photos are'} missing.` : '');
 
-export interface ParsedImport { categories: Array<{ name: string; icon: string }>; rows: ExportChore[]; bad: string[] }
+/** `badPhoto`: the file had a photo for this row that the dash can't use, so the row comes in without it. */
+export type ImportRow = ExportChore & { badPhoto?: true };
+export interface ParsedImport { categories: Array<{ name: string; icon: string }>; rows: ImportRow[]; bad: string[] }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const NOT_FILE = 'That is not a chores file this dash can read.';
 
@@ -538,14 +578,14 @@ export function rowError(x: ExportChore, today: string): string | null {
  * A row that fails goes to `bad` (with its number); the rest still import.
  */
 export function parseImport(text: string, today: string): { error: string } | { file: ParsedImport } {
-  if (text.length > IMPORT_MAX_BYTES) return { error: TOO_BIG_FILE };
+  if (text.length > IMPORT_MAX_JSON) return { error: TOO_BIG_JSON };
   let j: unknown;
   try { j = JSON.parse(text); } catch { return { error: NOT_FILE }; }
   if (!isObj(j) || j.format !== 'house-chores' || j.version !== 1 || !Array.isArray(j.chores)) return { error: NOT_FILE };
-  if (j.chores.length > IMPORT_MAX_CHORES) return { error: TOO_BIG_FILE };
+  if (j.chores.length > IMPORT_MAX_CHORES) return { error: TOO_BIG_JSON };
   const categories = (Array.isArray(j.categories) ? j.categories : []).slice(0, 20).filter((c): c is Record<string, unknown> => isObj(c) && typeof c.name === 'string')
     .map((c) => ({ name: (c.name as string).trim(), icon: (ICON_KEYS as readonly unknown[]).includes(c.icon) ? (c.icon as string) : 'other' }));
-  const rows: ExportChore[] = [], bad: string[] = [];
+  const rows: ImportRow[] = [], bad: string[] = [];
   const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
   j.chores.forEach((r, i) => {
     const e = isObj(r) ? r : {};
@@ -557,14 +597,18 @@ export function parseImport(text: string, today: string): { error: string } | { 
     const err = fine ? rowError(x, today) : 'is not a chore the dash can read.';
     if (err) bad.push(`Row ${i + 1}: ${err}`);
     else rows.push({ ...x, name: x.name.trim(), category: x.category.trim(), where_name: x.where_name.trim(),
-      ...(str(e.who, 100) && e.who.trim() ? { who: e.who.trim() } : {}), ...(str(e.who_id, 100) && e.who_id ? { who_id: e.who_id } : {}) });
+      ...(str(e.who, 100) && e.who.trim() ? { who: e.who.trim() } : {}), ...(str(e.who_id, 100) && e.who_id ? { who_id: e.who_id } : {}),
+      ...(isPhotoData(e.photo) ? { photo: e.photo } : e.photo === undefined || e.photo === null ? {} : { badPhoto: true as const }) });
   });
   return { file: { categories, rows, bad } };
 }
 
-export interface ImportAdd { label: string; category: string; input: Omit<ChoreInput, 'category_id'>; first_due?: string }
-/** `noWho`: chores that come in for anyone because Who isn't listed. `whoLater`: an older integration, so Who is left out. */
-export interface ImportPlan { make: Array<{ name: string; icon: string }>; add: ImportAdd[]; same: number; noPlace: string[]; noCat: string[]; bad: string[]; total: number; noWho: number; whoLater: boolean }
+export interface ImportAdd { label: string; category: string; input: Omit<ChoreInput, 'category_id'>; first_due?: string; photo?: string }
+/**
+ * `noWho`: chores that come in for anyone because Who isn't listed. `whoLater` and `photoLater`: an older integration, so Who or the
+ * photos are left out. `photos` and `badPhoto`: chores to add that come with a photo, and that had one the dash can't use.
+ */
+export interface ImportPlan { make: Array<{ name: string; icon: string }>; add: ImportAdd[]; same: number; noPlace: string[]; noCat: string[]; bad: string[]; total: number; noWho: number; whoLater: boolean; photos: number; badPhoto: number; photoLater: boolean }
 const norm = (s: string) => s.trim().toLowerCase();
 
 /**
@@ -574,7 +618,7 @@ const norm = (s: string) => s.trim().toLowerCase();
  */
 export function planImport(f: ParsedImport, s: ChoresSnapshot, places: Array<{ value: string; name: string }>, people: ChorePerson[] = []): ImportPlan {
   const have = new Set(s.chores.map((c) => `${norm(c.name)}|${whereValue(c)}`)), cats = new Set(s.categories.map((c) => norm(c.name)));
-  const out: ImportPlan = { make: [], add: [], same: 0, noPlace: [], noCat: [], bad: f.bad, total: f.rows.length + f.bad.length, noWho: 0, whoLater: false };
+  const out: ImportPlan = { make: [], add: [], same: 0, noPlace: [], noCat: [], bad: f.bad, total: f.rows.length + f.bad.length, noWho: 0, whoLater: false, photos: 0, badPhoto: 0, photoLater: false };
   for (const r of f.rows) {
     const named = places.filter((p) => p.value.startsWith(`${r.where_kind}:`) && !!r.where_name && norm(p.name) === norm(r.where_name));
     const where = r.where_kind === 'house' ? 'house' : places.find((p) => p.value === `${r.where_kind}:${r.where_id}`)?.value ?? (named.length === 1 ? named[0].value : '');
@@ -596,8 +640,13 @@ export function planImport(f: ParsedImport, s: ChoresSnapshot, places: Array<{ v
         if (!person) out.noWho++;
       }
     }
+    // An integration from before v0.36 has no photos either.
+    const photo = hasPeople(s) ? r.photo : undefined;
+    if (!hasPeople(s) && r.photo) out.photoLater = true;
+    if (photo) out.photos++;
+    else if (r.badPhoto && hasPeople(s)) out.badPhoto++;
     out.add.push({ label: r.name, category: r.category, input: { name: r.name, description: r.description, ...whereFromValue(where), reset_days: r.reset_days,
-      show_before_days: r.show_before_days, snooze_days: r.snooze_days, fixed_schedule: r.fixed_schedule, ...(person ? { person } : {}) }, ...(r.next_due ? { first_due: r.next_due } : {}) });
+      show_before_days: r.show_before_days, snooze_days: r.snooze_days, fixed_schedule: r.fixed_schedule, ...(person ? { person } : {}) }, ...(r.next_due ? { first_due: r.next_due } : {}), ...(photo ? { photo } : {}) });
   }
   return out;
 }
@@ -605,6 +654,25 @@ export function planImport(f: ParsedImport, s: ChoresSnapshot, places: Array<{ v
 /** What an import leaves out, as words: "3 already there, 2 need a place". */
 export const leftOutText = (p: ImportPlan): string => ([[p.same, 'already there'], [p.noPlace.length, 'need a place'], [p.noCat.length, 'need a category (20 is the most)'], [p.bad.length, "can't be read"]] as const)
   .filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(', ');
-/** The preview line: "12 chores: 9 new, 3 already there", then what else can't come in, and what becomes of Who. */
-export const previewText = (p: ImportPlan): string => `${plural(p.total, 'chore')}: ${p.add.length} new, ${p.same} already there${p.noPlace.length + p.noCat.length + p.bad.length ? `, ${leftOutText({ ...p, same: 0 })}` : ''}${
-  p.noWho ? `. ${p.noWho} ${p.noWho === 1 ? 'comes' : 'come'} in for anyone (Who isn’t on the dashboard)` : ''}${p.whoLater ? '. Who is left out until Home Assistant restarts.' : ''}`;
+/** The preview line: "12 chores: 9 new, 3 already there", then what else can't come in, the photos, and what becomes of Who. */
+export function previewText(p: ImportPlan): string {
+  const left = p.noPlace.length + p.noCat.length + p.bad.length ? `, ${leftOutText({ ...p, same: 0 })}` : '';
+  const more = [
+    p.photos ? `${p.photos} ${p.photos === 1 ? 'comes' : 'come'} with a photo` : '',
+    p.badPhoto ? `${plural(p.badPhoto, 'photo')} can’t be read` : '',
+    p.noWho ? `${p.noWho} ${p.noWho === 1 ? 'comes' : 'come'} in for anyone (Who isn’t on the dashboard)` : '',
+  ].filter(Boolean).map((t) => `. ${t}`).join('');
+  const later = p.whoLater || p.photoLater
+    ? `. ${p.whoLater && p.photoLater ? 'Who and photos are' : p.whoLater ? 'Who is' : 'Photos are'} left out until Home Assistant restarts.` : '';
+  return `${plural(p.total, 'chore')}: ${p.add.length} new, ${p.same} already there${left}${more}${later}`;
+}
+
+/** The last line of an import. `pics`: photos stored; `missing`: photos that couldn't be drawn or weren't taken. */
+export function importedText(pics: number, missing: number, p: ImportPlan): string {
+  const photos = missing ? ` ${missing} ${missing === 1 ? 'photo is' : 'photos are'} missing: use Edit to add ${missing === 1 ? 'it' : 'them'}.` : '';
+  const left = leftOutText(p);
+  return `Added ${plural(p.add.length, 'chore')}${pics ? `, ${pics} with a photo` : ''}.${photos}${left ? ` Left out: ${left}.` : ''}`;
+}
+/** When a save stops the import. `noPhoto`: the chore named was saved and only its photo wasn't, so it counts as done. */
+export const stoppedText = (name: string, done: number, total: number, noPhoto: boolean, why: string): string =>
+  `Stopped at ${name} (${done} of ${total} done${noPhoto ? ', its photo is missing' : ''}): ${why}`;
