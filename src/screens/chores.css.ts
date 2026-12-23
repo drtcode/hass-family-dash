@@ -114,6 +114,8 @@ export const choresStyles = css`
   .ch-cn { display: inline-flex; align-items: center; gap: 6px; }
   .ch-catrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
   .ch-catrow input { flex: 1; }
+  .ch-catrow span.ch-ci { width: 24px; flex: none; } /* the new row has no icon: hold its place so the names line up */
+  .ch-catrow button { min-width: 80px; } /* Save and + Add the same width, so the columns line up */
   .ch-catrow select { width: auto; min-width: 140px; }
 
   /* The Add form's tick boxes (several places), Manage chores' fields in the table, export and import */

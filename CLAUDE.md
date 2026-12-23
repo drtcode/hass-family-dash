@@ -39,6 +39,7 @@ hass-dash-ops repo, never here.
 - Fewest words that keep it accurate. Lead with the point.
 - Bullets, grouped under short category labels.
 - Any question for the PM goes in a card: AskUserQuestion with options, never prose.
+- After each fix, show the PM a screenshot of the finished result (made-up house, never --house).
 - Chat only. .md files take whatever detail clarity needs.
 
 ## Standards

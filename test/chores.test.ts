@@ -124,13 +124,13 @@ test('buckets and badges on the boundary days', () => {
   assert.deepEqual([tomorrow.bucket, tomorrow.badge, tomorrow.tone], ['soon', 'Due tomorrow', 'soon']);
   assert.equal(at('2026-01-06').bucket, 'later'); // show early 0: hidden until its day
   // show_before 0: a chore due in 2 days is hidden until its day
-  assert.deepEqual([at('2026-01-07').bucket, at('2026-01-07').badge, at('2026-01-07').tone], ['later', 'Shows Wed, Jan 7, due Wed, Jan 7', 'muted']);
+  assert.deepEqual([at('2026-01-07').bucket, at('2026-01-07').badge, at('2026-01-07').tone], ['later', 'Shows Wed, Jan 7; due Wed, Jan 7', 'muted']);
   // show_before 2: it shows the day it is 2 days away
   const early = chore('e', { show_before_days: 2 });
   assert.equal(vm1(early, '2026-01-07').bucket, 'soon');
   assert.equal(vm1(early, '2026-01-07').badge, 'Due in 2 days');
   assert.equal(vm1(early, '2026-01-08').bucket, 'later');
-  assert.equal(vm1(early, '2026-01-08').badge, 'Shows Tue, Jan 6, due Thu, Jan 8');
+  assert.equal(vm1(early, '2026-01-08').badge, 'Shows Tue, Jan 6; due Thu, Jan 8');
   // snoozed: hidden until the snooze day, visible on it
   const sn = at('2026-01-02', '2026-01-06');
   assert.deepEqual([sn.bucket, sn.badge, sn.tone], ['snoozed', 'Snoozed until Tue, Jan 6', 'muted']);

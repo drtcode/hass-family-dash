@@ -906,10 +906,10 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
   const edit = host.settingsMode === 'house';
   const admin = !!h.user?.is_admin;
   const sum = c.snap.settings.summary_enabled, imp = host.choresUi.imp;
-  const catRow = (id: string | undefined, name: string, ic: string) => html`<div class="ch-catrow">${id ? icon(categoryIcon(ic), 'i ch-ci') : nothing}
+  const catRow = (id: string | undefined, name: string, ic: string) => html`<div class="ch-catrow">${id ? icon(categoryIcon(ic), 'i ch-ci') : html`<span class="i ch-ci" aria-hidden="true"></span>`}
     <input class="ch-in" type="text" maxlength="40" .value=${name} aria-label=${id ? `Name of ${name}` : 'New category name'} placeholder=${id ? '' : 'New category'}>
     <select class="ch-in" aria-label="Icon">${ICON_KEYS.map((k) => html`<option value=${k} ?selected=${k === ic}>${ICON_WORD[k]}</option>`)}</select>
-    <button class="ch-btn" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, id)}>${id ? 'Save' : 'Add category'}</button></div>`;
+    <button class="ch-btn" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, id)}>${id ? 'Save' : '+ Add'}</button></div>`;
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
         <div class="ch-hb"><button class="ch-btn" @click=${() => exportChores(host)}>Export chores</button>
