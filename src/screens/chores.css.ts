@@ -218,6 +218,10 @@ export const choresStyles = css`
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .ch-catrow { flex-wrap: wrap; }
     .ch-catrow input { flex-basis: calc(100% - 40px); } /* the name takes the row (beside its icon), so it isn't cut; the icon list and the button go under it */
+    /* Manage chores (I-111): the chore's name stays at the left while the table scrolls, and a focused field isn't left under it (D20) */
+    .ch-table.wide:has(.ch-ri) thead th:first-child, .ch-table.wide:has(.ch-ri) tbody th { position: sticky; left: 0; z-index: 1; background: var(--card); box-shadow: 1px 0 0 var(--line); }
+    .ch-scroll:has(.ch-ri) { scroll-padding-left: 176px; }
+    .ch-manage > .ch-gh { flex-wrap: wrap; } /* the count gets its own line, not under Export chores */
   }
   @media (prefers-reduced-motion: reduce) { .ch-row { transition: none; } }
 `;

@@ -42,11 +42,17 @@ export class DashModal extends LitElement {
     :host([bare]) dialog { width: min(720px, 94vw); height: calc(100vh - 48px); max-height: calc(100vh - 48px); }
     :host([bare]) header { display: none; }
     :host([bare]) .body { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 20px 20px 20px 24px; overflow: hidden; }
+    ::slotted([slot='top']) { margin: 0 24px 8px !important; }
+    :host([wide]) ::slotted([slot='top']) { position: absolute; z-index: 2; top: 76px; left: 20px; right: 20px; margin: 0 !important; }
+    :host([bare]) ::slotted([slot='top']) { margin: 20px 24px 0 !important; }
     @keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.98); } }
     @media (max-width: 760px) {
       dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
       .body { padding: 8px 16px calc(24px + env(safe-area-inset-bottom)); flex: 1; }
       header { padding: calc(10px + env(safe-area-inset-top)) 10px 6px 16px; }
+      ::slotted([slot='top']) { margin: 0 16px 8px !important; }
+      :host([wide]) ::slotted([slot='top']) { top: calc(76px + env(safe-area-inset-top)); margin: 0 !important; }
+      :host([bare]) ::slotted([slot='top']) { margin: calc(10px + env(safe-area-inset-top)) 16px 0 !important; }
     }
     @media (max-width: 760px) {
       :host([wide]) dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; }
@@ -54,6 +60,7 @@ export class DashModal extends LitElement {
       :host([wide]) .body { padding: 0; }
       :host([bare]) dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
       :host([bare]) .body { padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+      :host([bare][cut]) .body { padding-top: 8px; } /* the line above already clears the notch */
     }
     @media (prefers-reduced-motion: reduce) { dialog[open] { animation: none; } }
   `;
@@ -63,6 +70,7 @@ export class DashModal extends LitElement {
       <header><h2>${this.label}</h2>
         <button class="x" aria-label="Close" @click=${this.done}><svg viewBox="0 0 24 24" aria-hidden="true"><path d=${mdiClose}></path></svg></button>
       </header>
+      <slot name="top"></slot>
       <div class="body" @scroll=${this.onScroll}><slot></slot></div>
     </dialog>`;
   }
