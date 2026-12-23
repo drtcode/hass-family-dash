@@ -332,10 +332,38 @@ const shots = [
       [`tablet-v41-own-hide${grade}`, 1097, 617, q, 'ownHide'],
     ];
   }),
+  // v0.42: Settings in a house with neither TV & Movies nor House chores: before each install, the steps after it, and House chores
+  // once Home Assistant has restarted; desktop and phone, day and evening
+  ...[['tablet', 1280, 800], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden&addparts=1`;
+    return [
+      [`${vp}-v42-arr-add${grade}`, w, h, q, 'partArr'],
+      [`${vp}-v42-arr-steps${grade}`, w, h, q, 'partArrSteps'],
+      [`${vp}-v42-arr-steps-end${grade}`, w, h, q, 'partArrStepsEnd'],
+      [`${vp}-v42-chores-add${grade}`, w, h, q, 'partChores'],
+      [`${vp}-v42-chores-entry${grade}`, w, h, q, 'partChoresEntry'],
+    ];
+  })),
 ];
+
+/** ?addparts: writes what an add (and a restart) left in the pretend house, opens Settings and scrolls to that part's section. */
+const partSheet = (part, added = [], started = []) => async (p, page) => {
+  await page.evaluate(([a, s]) => {
+    const marker = window.dash.states['sensor.family_dash_files'].state;
+    const which = (list) => ({ arr: list.includes('arr'), chores: list.includes('chores') });
+    localStorage.setItem('mock-ha-files', JSON.stringify({ loaded: marker, disk: marker, parts: { added: which(a), started: which(s), line: false, keys: false } }));
+  }, [added, started]);
+  await sheets.settings(p); await page.waitForTimeout(900);
+  await p.locator(`dash-modal .partsec[data-part=${part}]`).evaluate((el) => el.previousElementSibling.scrollIntoView());
+};
 
 // Open a detail sheet before the shot.
 const sheets = {
+  partArr: partSheet('arr'),
+  partArrSteps: partSheet('arr', ['arr']),
+  partArrStepsEnd: async (p, page) => { await sheets.partArrSteps(p, page); await p.locator('dash-modal .partsec[data-part=arr] hold-button').evaluate((el) => el.scrollIntoView({ block: 'center' })); },
+  partChores: partSheet('chores'),
+  partChoresEntry: partSheet('chores', ['chores'], ['chores']),
   batteries: (p) => p.locator('button.chip', { hasText: 'batteries' }).click(),
   forecast: (p) => p.locator('section.card.fc').click(),
   event: (p) => p.locator('button.ev', { hasText: 'Swim lessons' }).click(),

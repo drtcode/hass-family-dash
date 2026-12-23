@@ -23,6 +23,7 @@ import {
 import { choresAvailable } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
+import { askParts, newPartsUi, partSection, partViewOf, partsChores } from './settings-parts';
 import { coded, focusRow, moreUnder, pinButtons, pinState, pinUnder, settingsPins, toggleMore } from './settings-pins';
 import { closePersonSetup } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
@@ -39,7 +40,9 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   host.setFind = '';
   host.pinAsk = '';
   host.copied = null;
+  host.partsUi = newPartsUi();
   host.openSheet({ kind: 'settings' }, e);
+  void askParts(host);
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
 }
 
@@ -220,8 +223,8 @@ function installFacts(host: FamilyDashPanel): InstallFacts {
   };
 }
 
-/** A command and its Copy button. `at` names the box, so only the one that was tapped says "Copied.". */
-export function cmdBox(host: FamilyDashPanel, cmd: string, at: string): TemplateResult {
+/** A command or lines to type, and a Copy button. `at` names the box, so only the one that was tapped says "Copied.". */
+export function cmdBox(host: FamilyDashPanel, cmd: string, at: string, label = 'Installer command'): TemplateResult {
   const copy = async (e: Event) => {
     const btn = e.currentTarget as HTMLElement;
     const box = btn.closest('.cmdwrap')!.querySelector<HTMLElement>('.cmdbox')!;
@@ -231,7 +234,7 @@ export function cmdBox(host: FamilyDashPanel, cmd: string, at: string): Template
   };
   const said = host.copied?.at === at && host.copied.cmd === cmd ? host.copied.msg : '';
   return html`<div class="cmdwrap">
-      <pre class="cmdbox" tabindex="0" aria-label="Installer command">${cmd}</pre>
+      <pre class="cmdbox" tabindex="0" aria-label=${label}>${cmd}</pre>
       <div class="copyrow"><button class="sbtn copybtn" @click=${copy}>Copy</button><span class="copymsg" role="status">${said}</span></div>
     </div>`;
 }
@@ -251,6 +254,8 @@ export function settingsArr(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
   const setup = arrSetup(h);
   if (setup.sonarr === 'missing' && setup.radarr === 'missing') {
+    // I-078: where this screen can add it, the section does; else the installer line.
+    if (partViewOf(host, 'arr') !== 'installer') return html`<h3 class="sh">Movies &amp; TV</h3>${partSection(host, 'arr')}`;
     return html`<h3 class="sh">Movies &amp; TV</h3>
         <p class="muted small arrnone">Not set up yet: run the installer once with <b>--arr</b> in the Terminal &amp; SSH add-on (see DEPLOY).</p>
         ${cmdBox(host, installCmd(installFacts(host), '--arr'), 'arr-new')}`;
@@ -600,6 +605,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
 
       ${h.user?.is_admin ? settingsArr(host) : nothing}
       ${settingsMedia(host, d, upd, ro, mode, save)}
+      ${mode === 'house' ? partsChores(host) : nothing}
 
       <h3 class="sh">People</h3>
       ${ownList('people', 'This tablet has its own People list. Changes made for the house don’t show here.', 'Use the house’s People list')}
