@@ -286,7 +286,7 @@ things on the tablet, are a choice the dashboard makes, not something HA enforce
 
 Replace removes one download from the download client; nothing in the library is deleted.
 
-With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. They can also add TV & Movies or House chores from the signed release that is installed. It does nothing until Home Assistant restarts, and only an admin can restart from the dashboard.
+With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. They can also add TV & Movies or House chores from the signed release that is installed. It does nothing until Home Assistant restarts, and only an admin can restart from the dashboard. With a packages folder and both keys already in `secrets.yaml`, the next restart, whoever starts it, loads the TV & Movies calls, and then every signed-in user can use them (§3b).
 
 ## 3c. House chores. Optional
 
@@ -342,7 +342,7 @@ can switch a light. The wall tablet is view only until a PIN (a PIN kid's PIN al
 ones for anyone, and changing that PIN), but the PIN keeps small hands out; it is not a boundary. Who may tick whose chore is a
 rule of the dashboard alone: Home Assistant doesn't check it. Photos can be read by any signed-in user, like the chores.
 Every change is logged with the HA user who made it.
-With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. They can also add TV & Movies or House chores from the signed release that is installed. It does nothing until Home Assistant restarts, and only an admin can restart from the dashboard.
+With signed updates, any signed-in HA user can also start an install of a newer signed release, which includes code that runs inside Home Assistant, and can take one back before its restart. They can also add TV & Movies or House chores from the signed release that is installed. It does nothing until Home Assistant restarts, and only an admin can restart from the dashboard. With a packages folder and both keys already in `secrets.yaml`, the next restart, whoever starts it, loads the TV & Movies calls, and then every signed-in user can use them (§3b).
 
 **Removing it.** Settings → Devices & services → House chores → ⋮ → **Delete**, then delete
 `/config/custom_components/house_chores/` and restart HA. To forget the chores too, delete `/config/house_chores.db`;
@@ -458,7 +458,8 @@ restart, 12 the keys first, 13 no signed release is installed. 11 to 13 come fro
 **Know the limit.** Any HA user could trigger the action through the API, but all it can ever do is install a newer
 release the maintainer signed, take back one that waits for its restart, or add TV & Movies or House chores from the
 signed release that is installed. An added part does nothing until Home Assistant restarts, and only an admin can
-restart from the dashboard.
+restart from the dashboard. With a packages folder and both keys already in `secrets.yaml`, the next restart, whoever
+starts it, loads the TV & Movies calls, and then every signed-in user can use them (§3b).
 
 **Keys**
 - **Show the public key:** `npm run sign -- --pubkey`. The same passphrase always prints the same key.
