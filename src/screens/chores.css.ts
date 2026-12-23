@@ -113,10 +113,13 @@ export const choresStyles = css`
   .ch-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ch-cn { display: inline-flex; align-items: center; gap: 6px; }
   .ch-catrow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-  .ch-catrow input { flex: 1; }
-  .ch-catrow span.ch-ci { width: 24px; flex: none; } /* the new row has no icon: hold its place so the names line up */
-  .ch-catrow button { min-width: 80px; } /* Save and + Add the same width, so the columns line up */
-  .ch-catrow select { width: auto; min-width: 140px; }
+  .ch-catrow input { flex: 1; min-width: 0; }
+  .ch-catrow .ch-save { min-width: 80px; } /* Save and + Add the same width, so the columns line up */
+  .ch-catrow .ch-pick { display: flex; align-items: center; justify-content: center; gap: 2px; padding: 0 8px; flex: none; }
+  .ch-io.ch-icons { width: auto; }
+  .ch-icons:popover-open { display: grid; grid-template-columns: repeat(5, 56px); gap: 8px; }
+  .ch-icons .ch-btn { display: grid; place-items: center; padding: 0; }
+  .ch-icons .ch-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
 
   /* The Add form's tick boxes (several places), Manage chores' fields in the table, export and import */
   .ch-places { border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 4px 12px; margin: 0; min-width: 0; }
@@ -224,8 +227,6 @@ export const choresStyles = css`
     .ch-rowsave div { position: sticky; left: 8px; width: max-content; }
     .ch-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
-    .ch-catrow { flex-wrap: wrap; }
-    .ch-catrow input { flex-basis: calc(100% - 40px); } /* the name takes the row (beside its icon), so it isn't cut; the icon list and the button go under it */
   }
   @media (prefers-reduced-motion: reduce) { .ch-row { transition: none; } }
 `;

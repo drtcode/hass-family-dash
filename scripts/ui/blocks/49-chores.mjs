@@ -942,7 +942,8 @@ export default async function (part) {
     const u = await narrow.evaluate((el) => ({ w: [el.scrollWidth, el.clientWidth], h: [el.scrollHeight, el.clientHeight] }));
     check('Name (390): a 60-character name is not cut', u.w[0] <= u.w[1] && u.h[0] <= u.h[1], JSON.stringify(u));
     check('Phone (390): a face is 48 px', (await size(n.locator('.ch-face')))[1] === 48);
-    check('Phone (390): no category name is cut', await n.locator('.ch-catrow input').evaluateAll((els) => els.length === 4 && els.every((e) => e.scrollWidth <= e.clientWidth && e.clientWidth >= 200)));
+    check('Phone (390): no category name is cut', await n.locator('.ch-catrow input').evaluateAll((els) => els.length === 4 && els.every((e) => e.scrollWidth <= e.clientWidth && e.clientWidth >= 150)));
+    check('Phone (390): a category is one row, name, icon and button', await n.locator('.ch-catrow').evaluateAll((els) => els.every((e) => new Set([...e.querySelectorAll(":scope > input, :scope > button")].map((x) => Math.round(x.getBoundingClientRect().top + x.getBoundingClientRect().height / 2))).size === 1)));
     const seen = () => n.locator('.ch-scroll').first().evaluate((el) => {
       const box = el.getBoundingClientRect(), b = el.querySelector('.ch-rowsave button').getBoundingClientRect();
       return b.left >= box.left - 0.5 && b.right <= box.right + 0.5;

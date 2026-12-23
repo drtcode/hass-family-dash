@@ -55,8 +55,10 @@ export interface ChoresUi {
   rows: Record<string, RowDraft>; imp: { plan: ImportPlan | null; text: string; busy: boolean } | null;
   /** An export that is getting the photos: which one, of how many. */
   exp: { n: number; total: number } | null;
+  /** Manage chores > Categories: icons picked and not saved yet, by category id ('new' for the new row). */
+  catIcons: Record<string, string>;
 }
-export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', who: null, snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false, rows: {}, imp: null, exp: null });
+export const newChoresUi = (): ChoresUi => ({ cat: 'all', roomCat: 'all', place: 'any', who: null, snoozed: false, next30: false, days: 90, report: null, toast: null, leaving: [], snoozeN: '1', form: null, busy: false, rows: {}, imp: null, exp: null, catIcons: {} });
 const ui = (host: FamilyDashPanel, p: Partial<ChoresUi>) => { host.choresUi = { ...host.choresUi, ...p }; };
 
 /** True when the House chores integration is loaded. Everything below is absent when it is not. */
@@ -741,15 +743,16 @@ async function toggleSummary(host: FamilyDashPanel, on: boolean) {
   try { applySnap(host, (await updateSettings(host.hass!, { summary_enabled: on })).snapshot); } catch (e) { failed(host, e); }
 }
 
-async function saveCat(host: FamilyDashPanel, e: Event, id?: string) {
+async function saveCat(host: FamilyDashPanel, e: Event, icn: string, id?: string) {
   const box = (e.currentTarget as HTMLElement).closest('.ch-catrow')!;
   const name = box.querySelector<HTMLInputElement>('input')!.value.trim();
-  const icn = box.querySelector<HTMLSelectElement>('select')!.value;
   if (!name) { toast(host, { text: 'Give the category a name.', err: true }); return; }
   try {
     applySnap(host, (await saveCategory(host.hass!, { id, name, icon: icn })).snapshot);
     toast(host, { text: id ? `${name} saved.` : `Added the ${name} category.` });
     if (!id) { box.querySelector<HTMLInputElement>('input')!.value = ''; }
+    const { [id ?? 'new']: _, ...catIcons } = host.choresUi.catIcons;
+    ui(host, { catIcons });
   } catch (x) { failed(host, x); }
 }
 
@@ -919,10 +922,15 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
   const edit = host.settingsMode === 'house';
   const admin = !!h.user?.is_admin;
   const sum = c.snap.settings.summary_enabled, imp = host.choresUi.imp;
-  const catRow = (id: string | undefined, name: string, ic: string) => html`<div class="ch-catrow">${id ? icon(categoryIcon(ic), 'i ch-ci') : html`<span class="i ch-ci" aria-hidden="true"></span>`}
+  const catRow = (id: string | undefined, name: string, saved: string) => {
+    const key = id ?? 'new', ic = host.choresUi.catIcons[key] ?? saved, pop = `ch-ic-${key}`;
+    return html`<div class="ch-catrow">
     <input class="ch-in" type="text" maxlength="40" .value=${name} aria-label=${id ? `Name of ${name}` : 'New category name'} placeholder=${id ? '' : 'New category'}>
-    <select class="ch-in" aria-label="Icon">${ICON_KEYS.map((k) => html`<option value=${k} ?selected=${k === ic}>${ICON_WORD[k]}</option>`)}</select>
-    <button class="ch-btn" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, id)}>${id ? 'Save' : '+ Add'}</button></div>`;
+    <button class="ch-btn ch-n48 ch-pick" popovertarget=${pop} aria-label=${`Icon: ${ICON_WORD[ic] ?? ICON_WORD.other}`}>${icon(categoryIcon(ic))}${icon(mdiChevronDown)}</button>
+    <div id=${pop} class="ch-io ch-icons" popover role="group" aria-label="Icon" @toggle=${placeIo}>${ICON_KEYS.map((k) => html`<button class="ch-btn ch-n48" aria-label=${ICON_WORD[k]} title=${ICON_WORD[k]} aria-pressed=${k === ic ? 'true' : 'false'}
+      @click=${(e: Event) => { closeIo(e); ui(host, { catIcons: { ...host.choresUi.catIcons, [key]: k } }); }}>${icon(categoryIcon(k))}</button>`)}</div>
+    <button class="ch-btn ch-save" ?disabled=${off(host) || (!id && c.snap.categories.length >= 20)} @click=${(e: Event) => saveCat(host, e, ic, id)}>${id ? 'Save' : '+ Add'}</button></div>`;
+  };
   return html`<div class="ch-manage">${staleBanner(host)}
       <div class="ch-gh"><p class="muted">${plural(chores.length, 'chore')}</p>
         <div class="ch-hb"><button class="ch-btn" popovertarget="ch-io">Import / Export${icon(mdiChevronDown)}</button>
