@@ -186,11 +186,9 @@ const STAYS = [
   // Now and the header only open something to look at, or dismiss a note of this screen's own
   '.menu', '.person', 'button.chip', '.hdlink', '.wcell', '.acell', '.gear',
 ].join(', ');
-/** Part B's on this branch: the merge step deletes this list, and the sweep then checks them too. */
-const UNTIL_MERGE = ['section.scenes button.tile:not(.moret)'].join(', ');
 
 /** Every button, field and hold in `main`, or in the open sheet: what it says, and whether it is off. */
-const sweep = (page) => page.evaluate(([stays, until]) => {
+const sweep = (page) => page.evaluate((stays) => {
   const root = window.dash.el.shadowRoot;
   const scope = root.querySelector('dash-modal') ?? root.querySelector('main');
   return [...scope.querySelectorAll('button, select, input, textarea, hold-button')].map((el) => {
@@ -198,9 +196,9 @@ const sweep = (page) => page.evaluate(([stays, until]) => {
     const words = hb ? el.getAttribute('label') : (el.getAttribute('aria-label') ?? (el.value || el.textContent)).replace(/\s+/g, ' ').trim().slice(0, 60);
     return { what: `${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''} "${words}"`, words,
       said: `${el.getAttribute('aria-pressed') ?? ''}|${el.getAttribute('aria-checked') ?? ''}`,
-      disabled: hb ? el.shadowRoot.querySelector('button').disabled : el.disabled, stays: el.matches(stays), until: el.matches(until) };
+      disabled: hb ? el.shadowRoot.querySelector('button').disabled : el.disabled, stays: el.matches(stays) };
   });
-}, [STAYS, UNTIL_MERGE]);
+}, STAYS);
 
 async function controls() {
   const T = { width: 1097, height: 617 };
@@ -236,7 +234,7 @@ async function controls() {
     for (const [how, set] of CUTS) {
       await set(page, false); await settled(page);
       const during = await sweep(page);
-      const on = during.filter((x) => !x.disabled && !x.stays && !x.until).map((x) => x.what);
+      const on = during.filter((x) => !x.disabled && !x.stays).map((x) => x.what);
       check(`${name}, ${how}: nothing that changes something is left on`, on.length === 0, on.join(' | ').slice(0, 400));
       const words = (l) => l.filter((x) => !x.stays).map((x) => `${x.words}|${x.said}`).join(';');
       check(`${name}, ${how}: each keeps its label and its on or off state`, words(during) === words(before), diff(before, during));
@@ -252,7 +250,7 @@ async function controls() {
     check(`${name}: connected, a tap sends its call`, await until(() => sent.slice(n).some((s) => what.test(s))), sent.slice(n).join(' | ').slice(0, 200));
   };
 
-  { // Now: the light tiles (the scene tiles wait for the merge)
+  { // Now: the light and scene tiles
     const { page, sent } = await start('?sun=up&sample=1&appliances=1');
     await check1(page, 'Now', ['button.tile.light']);
     await sends(page, sent, 'Now', () => panel(page).locator('button.tile.light').first().click(), /callService light/);
