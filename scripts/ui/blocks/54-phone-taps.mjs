@@ -110,9 +110,12 @@ export default async function (part) {
     }, '.arrstale .sbtn'],
     ['Add', '?sun=up&arr=1', results, 'dash-modal .frow'],
     ['Add’s popover', '?sun=up&arr=1', async (page) => {
+      // Tags with short names: the made-up house has none, and a chip only as wide as "TV" would be too narrow.
+      await page.evaluate(() => window.dash.sysSet('family-dash-settings', { arr: { sonarr: { tags: { 1: { name: 'TV', mode: 'optional' }, 2: { name: '4K', mode: 'optional' } } } } }));
+      await settled(page);
       await results(page);
       await click(page, sheet(page).locator('.frow', { hasText: 'Garden Gnome' }).locator('button.addbtn'));
-    }, '#addpop button.popadd'],
+    }, '#addpop .tagchip'],
     ['a show’s sheet', '?sun=up&arr=1', tvShow, 'dash-modal .showhead'],
     ['the marked-for-delete list', '?sun=up&arr=1&arrdel=1', async (page) => { await media(page); await click(page, p(page).locator('button.markedbtn')); }, 'dash-modal .marked'],
     ['Settings, an admin', '?sun=up&arr=1', async (page) => { await settings(page); await sheet(page).locator('.foldtab').first().waitFor(); }, 'dash-modal .setsheet'],

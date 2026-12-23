@@ -13,9 +13,8 @@ import {
   type CalRange,
 } from '../time';
 import type { CalEvent } from '../types';
-import { socketUp } from '../chores-api';
 import { renderGrownUp } from './kidsafe';
-import { type Draft, icon } from './shared';
+import { type Draft, cutOff, icon } from './shared';
 
 /** Calendar view state, remembered on this screen. */
 export const CAL_KEY = 'family-dash-calendar';
@@ -286,7 +285,7 @@ export function sheetEvent(host: FamilyDashPanel, ev: CalEvent): TemplateResult 
       ${canEdit(host, ev) ? html`<button class="editbtn" @click=${(e: Event) => openEdit(host, ev, e)}>${icon(mdiPencilOutline)}Edit${ev.recurrenceId ? ' this time' : ''}</button>` : nothing}
       ${host.canWrite && ev.uid && host.writable(CAN_DELETE).some((c) => c.entity === ev.calendar)
       ? html`<hold-button class="del" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold to delete"
-            spoken=${`Delete ${eventTitle(h, ev)}${ev.recurrenceId ? ', this time only' : ''}, hold`} duration="1200" ?disabled=${!socketUp(h)} @confirm=${() => deleteEvent(host, ev)}></hold-button>
+            spoken=${`Delete ${eventTitle(h, ev)}${ev.recurrenceId ? ', this time only' : ''}, hold`} duration="1200" ?disabled=${cutOff(host)} @confirm=${() => deleteEvent(host, ev)}></hold-button>
           ${ev.recurrenceId ? html`<p class="muted note">Deletes this one only; the rest of the series stays.</p>` : nothing}` : nothing}
     </div>`;
 }

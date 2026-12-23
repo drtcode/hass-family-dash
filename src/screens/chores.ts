@@ -703,7 +703,7 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
       : Number.isInteger(reset) && reset >= 1 ? `Leave the date empty: first due ${dayText(addDays(c.snap.today, reset))} (today + every ${plural(reset, 'day')}).` : ''}</p>
       ${d.id ? html`<div class="ch-two"><button type="button" class="ch-btn" ?disabled=${off(host) || !d.occ} @click=${async () => { if (d.occ && await doAct(host, d.occ, 'restart')) host.closeSheet(); }}>Restart schedule</button>
         <hold-button class="ch-arch" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Archive chore" spoken=${`Archive ${d.name}, hold`} duration="1200"
-          ?disabled=${off(host)} @confirm=${() => archive(host)}></hold-button></div>` : nothing}
+          ?disabled=${off(host) || !host.online} @confirm=${() => archive(host)}></hold-button></div>` : nothing}
       <div class="formfoot">
         ${d.error ? html`<p class="ch-err" role="alert">${d.error}</p>` : nothing}
         <button class="save" type="submit" ?disabled=${d.busy || !!d.reading || stale(host)}>${d.busy ? 'Saving…' : d.id ? 'Save changes' : d.places.length > 1 ? `Add to ${d.places.length} places` : 'Add chore'}</button>

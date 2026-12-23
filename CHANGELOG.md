@@ -1,7 +1,7 @@
 # Changelog
 
 ## v0.39.0
-- **Changed:** while Home Assistant is disconnected, every hold is off, such as **Hold to unlock** or **Hold to delete**, and so are the **Delete** and **Replace** buttons that open one. **Exit** stays on.
+- **Changed:** while this screen is offline or Home Assistant is disconnected, every hold is off, such as **Hold to unlock** or **Hold to delete**, and so are the **Delete** and **Replace** buttons that open one. **Exit** stays on.
 - **An old TV or movie list says so:** with the screen offline or Home Assistant disconnected, it says why and from what time.
 - **Changed:** a **Can’t add** download has a **Replace** button.
 - **Fixed:** a download that failed with nothing left to download says **Failed**, where it said **Adding…**.

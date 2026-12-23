@@ -1,8 +1,9 @@
-// test:ui block 55: every hold turns off while Home Assistant is disconnected (I-097), and the rail's Exit stays on.
-// Each hold is disabled after window.dash.socket(false), holding it sends nothing, and socket(true) turns it on again.
-// An appliance's hold is in block 23. Hold to restart is in block 53. Run alone: npm run test:ui -- --only 55
+// test:ui block 55: every hold turns off while Home Assistant is disconnected or this screen is offline (I-097), and the rail's
+// Exit stays on. Each hold is disabled after window.dash.socket(false), and again after the browser's `offline` event with the
+// socket up; holding it sends nothing, and it is on again when the connection is back.
+// An appliance's hold is in block 23. Run alone: npm run test:ui -- --only 55
 import { check, open, settled, panel, lockDoor, hold, advance, sheetLoaded, postersLoaded, until } from '../helpers.mjs';
-export const title = '55. Holds are off while Home Assistant is disconnected (I-097)';
+export const title = '55. Holds are off while Home Assistant is disconnected or the screen is offline (I-097)';
 export default async function () {
   /** Every line a page logs when it asks Home Assistant to do something. */
   const SENT = /^\[mock\] (callService|callWS|set_system_data|set_user_data)/;
@@ -14,7 +15,11 @@ export default async function () {
     page.on('console', (m) => { if (SENT.test(m.text()) && only.test(m.text())) sent.push(m.text()); });
     return { page, sent };
   };
-  const socket = async (page, up) => { await page.evaluate((u) => window.dash.socket(u), up); await settled(page); };
+  /** The two ways the house is out of reach, each made (`up` false) and mended. */
+  const CUTS = [
+    ['disconnected', (page, up) => page.evaluate((u) => window.dash.socket(u), up)],
+    ['offline', (page, up) => page.evaluate((u) => { window.__DASH_OFFLINE__ = !u; window.dispatchEvent(new Event(u ? 'online' : 'offline')); }, up)],
+  ];
   const press = async (page, loc) => { await loc.click(); await settled(page); };
   const button = (hb) => hb.locator('button');
   /** Off: disabled, its label unchanged, and a hold as long as any sends nothing. */
@@ -25,10 +30,20 @@ export default async function () {
     const words = (await button(hb).textContent()).trim();
     const n = sent.length;
     await hold(page, button(hb), 2400);
-    check(`${what}: off while disconnected, its label unchanged`, disabled && words === label, `disabled ${disabled}, "${words}"`);
+    check(`${what}: off, its label unchanged`, disabled && words === label, `disabled ${disabled}, "${words}"`);
     check(`${what}: holding it sends nothing`, sent.length === n, sent.slice(n).join(' | ').slice(0, 200));
   };
   const on = async (what, hb) => check(`${what}: on again when the connection is back`, await until(async () => await button(hb).isEnabled()));
+  /** Each cut in turn: every hold in `holds` (name, hold-button) is off and sends nothing, `more(how)` checks, then each is on again. */
+  const cycle = async (page, sent, holds, more) => {
+    for (const [how, set] of CUTS) {
+      await set(page, false); await settled(page);
+      for (const [what, hb] of holds) await off(page, sent, `${what} (${how})`, hb);
+      if (more) await more(how);
+      await set(page, true); await settled(page);
+      for (const [what, hb] of holds) await on(`${what} (${how})`, hb);
+    }
+  };
 
   { // Security: unlock and lock
     const { page, sent } = await watch('?sun=up&view=security');
@@ -37,10 +52,7 @@ export default async function () {
       if (state === 'locked') await lockDoor(page);
       else await page.evaluate(() => { const id = Object.keys(window.dash.states).find((k) => k.startsWith('lock.')); window.dash.set({ [id]: { state: 'unlocked' } }); });
       await settled(page);
-      await socket(page, false);
-      await off(page, sent, `Security, ${label}`, door());
-      await socket(page, true);
-      await on(`Security, ${label}`, door());
+      await cycle(page, sent, [[`Security, ${label}`, door()]]);
     }
     const n = sent.length;
     await hold(page, button(door()), 1600);
@@ -53,19 +65,16 @@ export default async function () {
     await settled(page);
     const chips = () => panel(page).locator('.strip:not(.col) .chip hold-button');
     const more = panel(page).locator('.strip .chip.smore');
-    await socket(page, false);
     const labels = await chips().evaluateAll((els) => els.map((e) => e.getAttribute('label')));
     check('Now: the strip has at least one hold to check', labels.length > 0, labels.join('|'));
-    for (let i = 0; i < labels.length; i++) await off(page, sent, `Now, ${labels[i]}`, chips().nth(i));
-    if (await more.count()) {
+    await cycle(page, sent, labels.map((label, i) => [`Now, ${label}`, chips().nth(i)]), async (how) => {
+      if (!(await more.count())) return;
       await press(page, more);
       const all = panel(page).locator('dash-modal .strip.col .chip hold-button');
       const inSheet = await all.evaluateAll((els) => els.map((e) => e.getAttribute('label')));
-      for (let i = 0; i < inSheet.length; i++) await off(page, sent, `Notices, ${inSheet[i]}`, all.nth(i));
+      for (let i = 0; i < inSheet.length; i++) await off(page, sent, `Notices, ${inSheet[i]} (${how})`, all.nth(i));
       await page.evaluate(() => window.dash.el.closeSheet()); await settled(page);
-    }
-    await socket(page, true);
-    for (let i = 0; i < labels.length; i++) await on(`Now, ${labels[i]}`, chips().nth(i));
+    });
     await page.close();
   }
   { // Settings: update, reset the tablet PINs, reset
@@ -77,10 +86,7 @@ export default async function () {
       ['Settings, Hold: reset tablet PINs', panel(page).locator('dash-modal .pinreset hold-button')],
       ['Settings, Hold to reset', panel(page).locator('dash-modal hold-button[label="Hold to reset"]')],
     ];
-    await socket(page, false);
-    for (const [what, hb] of holds()) await off(page, sent, what, hb);
-    await socket(page, true);
-    for (const [what, hb] of holds()) await on(what, hb);
+    await cycle(page, sent, holds());
     const n = sent.length;
     const reset = holds()[1][1];
     await reset.scrollIntoViewIfNeeded();
@@ -92,10 +98,7 @@ export default async function () {
     const { page, sent } = await watch('?sun=up&sample=1&view=calendar');
     await press(page, panel(page).locator('.calbody button.ev', { hasText: 'Swim lessons' }));
     const del = panel(page).locator('dash-modal hold-button.del');
-    await socket(page, false);
-    await off(page, sent, 'Calendar, Hold to delete', del);
-    await socket(page, true);
-    await on('Calendar, Hold to delete', del);
+    await cycle(page, sent, [['Calendar, Hold to delete', del]]);
     await page.close();
   }
   { // TV & Movies: Replace and Delete, and the buttons that open them
@@ -108,35 +111,61 @@ export default async function () {
     const openers = panel(page).locator('.dlq button.qrepl');
     await press(page, panel(page).locator('.dlq button.qrepl[data-rep="mv7"]'));
     const rep = panel(page).locator('.dlq hold-button.rephold');
-    await socket(page, false);
-    await off(page, sent, 'TV & Movies, Hold to replace', rep);
-    check('TV & Movies: disconnected, the other rows’ Replace buttons are off and Cancel stays on', await openers.count() > 0
-      && (await openers.evaluateAll((bs) => bs.every((b) => b.disabled))) && await panel(page).locator('.dlq button.repcancel').isEnabled());
-    await socket(page, true);
-    await on('TV & Movies, Hold to replace', rep);
+    await cycle(page, sent, [['TV & Movies, Hold to replace', rep]], async (how) => {
+      check(`TV & Movies: ${how}, the other rows’ Replace buttons are off and Cancel stays on`, await openers.count() > 0
+        && (await openers.evaluateAll((bs) => bs.every((b) => b.disabled))) && await panel(page).locator('.dlq button.repcancel').isEnabled());
+    });
     check('TV & Movies: connected again, Replace is on', await openers.first().isEnabled());
     await press(page, panel(page).locator('.dlq button.repcancel'));
     await press(page, panel(page).locator('button.poster', { hasText: 'Planet Patrol' }));
     await sheetLoaded(page);
     const sheet = panel(page).locator('dash-modal');
-    await socket(page, false);
-    check('TV & Movies: disconnected, a sheet’s Delete button is off', await sheet.locator('button.delshow').isDisabled());
-    await socket(page, true);
+    for (const [how, set] of CUTS) {
+      await set(page, false); await settled(page);
+      check(`TV & Movies: ${how}, a sheet’s Delete button is off`, await sheet.locator('button.delshow').isDisabled());
+      await set(page, true); await settled(page);
+    }
     await press(page, sheet.locator('button.delshow'));
-    const delhold = sheet.locator('hold-button.delhold');
-    await socket(page, false);
-    await off(page, sent, 'TV & Movies, Hold to delete', delhold);
-    check('TV & Movies: disconnected, Cancel on the delete row stays on', await sheet.locator('button.delcancel').isEnabled());
-    await socket(page, true);
-    await on('TV & Movies, Hold to delete', delhold);
+    await cycle(page, sent, [['TV & Movies, Hold to delete', sheet.locator('hold-button.delhold')]], async (how) => {
+      check(`TV & Movies: ${how}, Cancel on the delete row stays on`, await sheet.locator('button.delcancel').isEnabled());
+    });
+    await page.close();
+  }
+  { // Restart: the chip on Now and the row in Settings (block 53 has what a restart does)
+    const { page, sent } = await watch('?sun=up&hafiles=restart');
+    const chip = panel(page).locator('.strip:not(.col) .chip hold-button[label="Hold to restart"]');
+    await chip.waitFor();
+    await cycle(page, sent, [['Now, Hold to restart', chip]]);
+    await press(page, panel(page).locator('button.gear'));
+    const row = panel(page).locator('dash-modal .restartrow hold-button');
+    await row.waitFor();
+    await cycle(page, sent, [['Settings, Hold to restart', row]]);
+    await page.close();
+  }
+  { // House chores: Archive, on a chore's form
+    const { page, sent } = await watch('?sun=up&view=rooms&chores=1');
+    await press(page, panel(page).getByRole('tab', { name: /All chores/ }));
+    await press(page, panel(page).locator('[aria-label^="Edit "]').first());
+    const archive = panel(page).locator('dash-modal hold-button.ch-arch');
+    // The mock logs no chores call: a hold that got through would archive the chore and close its form.
+    const toast = async () => (await panel(page).locator('.ch-toast').allTextContents()).join(' ');
+    await cycle(page, sent, [['Chores, Archive chore', archive]], async (how) => {
+      check(`Chores: ${how}, the chore is not archived`, await archive.count() === 1 && !/archived/.test(await toast()), await toast());
+    });
+    await archive.scrollIntoViewIfNeeded();
+    await hold(page, button(archive), 1600);
+    check('Chores: connected, the same hold archives it (so the check above can see one)', await until(async () => /archived/.test(await toast())), await toast());
     await page.close();
   }
   { // Exit only opens Home Assistant's menu on this screen: it stays on
     const { page } = await watch('?sun=up&sidebar=hidden');
     const exit = panel(page).locator('nav.rail hold-button.exit button');
-    await socket(page, false);
-    await advance(page, 300);
-    check('Exit stays on while disconnected', await exit.isEnabled());
+    for (const [how, set] of CUTS) {
+      await set(page, false); await settled(page);
+      await advance(page, 300);
+      check(`Exit stays on while ${how}`, await exit.isEnabled());
+      await set(page, true); await settled(page);
+    }
     await page.close();
   }
 }

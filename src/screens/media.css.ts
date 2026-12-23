@@ -27,7 +27,7 @@ export const mediaStyles = css`
   .arrstale svg.i { width: 22px; height: 22px; flex: none; color: var(--muted); }
   .arrstale span { flex: 1; min-width: 0; }
   .tagchips { display: flex; gap: 8px; flex-wrap: wrap; }
-  .tagchip { min-height: var(--tap); padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+  .tagchip { min-height: var(--tap); min-width: var(--tap); justify-content: center; padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font: inherit; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
   .tagchip[aria-pressed='true'] { background: var(--ink); color: var(--bg); font-weight: 600; }
   .tagchip svg.i { width: 18px; height: 18px; }
   .tabwrap { overflow-x: auto; position: relative; } /* relative: the hidden labels in the cells scroll with the table, not the sheet */

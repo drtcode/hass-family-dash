@@ -78,7 +78,7 @@ Also built in:
   **Hold to restart**.
 - **Swipes:** swipe left or right to move through the sections in rail order (it stops at the ends). Swipes on a
   light dim it instead; inside a sheet nothing moves. Touch and pen only.
-- **Disconnected:** while Home Assistant is disconnected, every hold is off (locks, chips, updates, PIN removal, deletes, appliances), and so are the buttons that open a Delete or Replace hold. They come back with the connection. **Exit** stays on: it only opens Home Assistant’s menu on this screen.
+- **Disconnected:** while this screen is offline or Home Assistant is disconnected, every hold is off (locks, chips, updates, restarts, resets, PIN removal, deletes, chore archiving, appliances), and so are the buttons that open a Delete or Replace hold. They come back with the connection. **Exit** stays on: it only opens Home Assistant’s menu on this screen.
 - **Night clock:** after a few idle minutes at night, the tablet dims to a clock. The first tap only wakes it.
 - **Art mode** (off by default): outside night hours, after a while without a touch, the tablet shows a
   public-domain painting from the Cleveland Museum of Art, the Art Institute of Chicago or The Met (Auto: the

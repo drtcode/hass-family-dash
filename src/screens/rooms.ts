@@ -10,7 +10,6 @@ import {
   active, applianceActions, applianceVM, duration, remoteOk, said, type Appliance, type ApplianceAction, type ApplianceVM,
 } from '../appliances';
 import { floorIcon } from '../icons';
-import { socketUp } from '../chores-api';
 import {
   air, APPLIANCE_ICON, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM,
   isUnavailable, round, type AirVM, type ClimateVM,
@@ -20,7 +19,7 @@ import { clock, since } from '../time';
 import { renderGrownUp } from './kidsafe';
 import { mediaControls } from './media';
 import { choreLine, choresOn, placeCount, choresSide, floorTabs, renderAllChores, renderChoreBar, renderChoreCard, renderReport, tabExtras, tabHasChores } from './chores';
-import { icon } from './shared';
+import { cutOff, icon } from './shared';
 
 /** Light colours offered in the details sheet: hue, saturation. */
 export const SWATCHES: Array<[string, number, number]> = [
@@ -207,7 +206,7 @@ export function sheetAppliance(host: FamilyDashPanel, a: Appliance): TemplateRes
         <select @change=${(e: Event) => host.call('select', 'select_option', r.programSelect!, { option: (e.target as HTMLSelectElement).value })}>
           ${options.map((o) => html`<option value=${o} ?selected=${sel!.state === o}>${said(o)}</option>`)}</select></label>` : nothing}
       ${acts.length ? html`<div class="aacts">${acts.map((x) => x.hold
-      ? html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label=${x.label} ?disabled=${!socketUp(host.hass!)} @confirm=${() => runSteps(host, x)}></hold-button>`
+      ? html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label=${x.label} ?disabled=${cutOff(host)} @confirm=${() => runSteps(host, x)}></hold-button>`
       : html`<button class="gbtn big" @click=${() => runSteps(host, x)}>${x.label}</button>`)}</div>`
       : host.kidSafe && could ? html`<p class="muted">Starting and stopping need a grown-up.</p>` : nothing}
       ${r.start && !remoteOk(h, a) && vm.status !== 'unavailable' && a.kind !== 'cooktop' ? html`<p class="muted">To start it from here, turn on remote start on the appliance.</p>` : nothing}

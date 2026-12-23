@@ -20,8 +20,7 @@ import { tapPerson } from './kidsafe';
 import { pinKids } from '../kids';
 import { personKey } from '../arr';
 import { renderToggle } from './rooms';
-import { LOADER_HINT_KEY, RESTART_DETAIL, RESTART_TITLE, applyUpdate, atTime, availableUpdate, icon, kidUser, restartHa } from './shared';
-import { socketUp } from '../chores-api';
+import { LOADER_HINT_KEY, RESTART_DETAIL, RESTART_TITLE, applyUpdate, atTime, availableUpdate, cutOff, icon, kidUser, restartHa } from './shared';
 
 export function renderHeader(host: FamilyDashPanel): TemplateResult {
   const h = host.hass!;
@@ -110,7 +109,7 @@ export function renderChip(host: FamilyDashPanel, a: AlertVM): TemplateResult {
   }
   return html`<div class="chip ${a.level}${a.id === 'restart' || (a.id === 'update' && !a.action) ? ' wide' : ''}">
       ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
-      ${a.action ? html`<hold-button label=${a.action.label} ?disabled=${!socketUp(host.hass!)} @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : a.id === 'restart' ? restartHa(host) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
+      ${a.action ? html`<hold-button label=${a.action.label} ?disabled=${cutOff(host)} @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : a.id === 'restart' ? restartHa(host) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
     </div>`;
 }
 

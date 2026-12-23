@@ -12,6 +12,9 @@ import {
   type Call, type FilesFacts, type Flow, type Next,
 } from '../updater';
 
+/** This screen is offline or Home Assistant is disconnected: every hold but Exit, and every PIN change, is off (HA4). */
+export const cutOff = (host: FamilyDashPanel) => !host.online || !socketUp(host.hass!);
+
 export type View = 'now' | 'rooms' | 'climate' | 'calendar' | 'security' | 'media';
 
 /** What the detail sheet shows: one at a time. */
