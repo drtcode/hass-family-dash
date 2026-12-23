@@ -10,6 +10,7 @@ import {
   active, applianceActions, applianceVM, duration, remoteOk, said, type Appliance, type ApplianceAction, type ApplianceVM,
 } from '../appliances';
 import { floorIcon } from '../icons';
+import { socketUp } from '../chores-api';
 import {
   air, APPLIANCE_ICON, deviceDetails, lightCaps, mediaKind, MODE_LABEL, climate as climateVM, climates, toggle as toggleVM,
   isUnavailable, round, type AirVM, type ClimateVM,
@@ -38,7 +39,7 @@ export function renderToggle(host: FamilyDashPanel, id: string, name: string): T
   const d = id.split('.')[0];
   const off = d === 'fan' ? mdiFan : d === 'light' ? mdiLightbulbOutline : mdiToggleSwitchOffOutline;
   const onIc = d === 'fan' ? mdiFan : d === 'light' ? mdiLightbulb : mdiToggleSwitchOutline;
-  if (t.unavailable) return html`<div class="tile off-line" title="Offline">${icon(off)}<span>${name}<small>Offline</small></span></div>`;
+  if (t.unavailable) return html`<div class="tile off-line" title="Offline">${icon(off)}<span><span class="nm">${name}</span><small>Offline</small></span></div>`;
   const on = (host.pending[id] ?? (t.on ? 'on' : 'off')) === 'on';
   const locked = d !== 'light' && host.kidSafe;
   const caps = d === 'light' ? lightCaps(host.hass!.states[id]) : undefined;
@@ -51,11 +52,12 @@ export function renderToggle(host: FamilyDashPanel, id: string, name: string): T
       return { start, change: (p: number, final: boolean) => host.dim(id, p, final, start), revert: () => host.undim(id) };
     })() : undefined,
   };
-  return html`<button class="tile light ${on || (lvl ?? 0) > 0 ? 'on' : ''} ${lvl != null ? 'sliding' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked}
+  // .nm: Now's Lights card cuts a long name at two lines; the title keeps all of it.
+  return html`<button class="tile light ${on || (lvl ?? 0) > 0 ? 'on' : ''} ${lvl != null ? 'sliding' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${locked} title=${name}
       style=${lvl != null ? `--lvl:${lvl}%` : ''}
       @pointerdown=${(e: PointerEvent) => host.gest.down(e, gesture)}
       @contextmenu=${(e: Event) => e.preventDefault()}
-      @click=${() => { if (!host.gest.consumed()) host.toggle(id, on); }}>${icon(on || (lvl ?? 0) > 0 ? onIc : off)}<span>${name}${locked ? html`<small>Grown-up</small>`
+      @click=${() => { if (!host.gest.consumed()) host.toggle(id, on); }}>${icon(on || (lvl ?? 0) > 0 ? onIc : off)}<span><span class="nm">${name}</span>${locked ? html`<small>Grown-up</small>`
       : pct != null && (lvl != null || (on && !host.pending[id])) ? html`<small class="num">${pct}%</small>` : nothing}</span></button>`;
 }
 
@@ -205,7 +207,7 @@ export function sheetAppliance(host: FamilyDashPanel, a: Appliance): TemplateRes
         <select @change=${(e: Event) => host.call('select', 'select_option', r.programSelect!, { option: (e.target as HTMLSelectElement).value })}>
           ${options.map((o) => html`<option value=${o} ?selected=${sel!.state === o}>${said(o)}</option>`)}</select></label>` : nothing}
       ${acts.length ? html`<div class="aacts">${acts.map((x) => x.hold
-      ? html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label=${x.label} @confirm=${() => runSteps(host, x)}></hold-button>`
+      ? html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label=${x.label} ?disabled=${!socketUp(host.hass!)} @confirm=${() => runSteps(host, x)}></hold-button>`
       : html`<button class="gbtn big" @click=${() => runSteps(host, x)}>${x.label}</button>`)}</div>`
       : host.kidSafe && could ? html`<p class="muted">Starting and stopping need a grown-up.</p>` : nothing}
       ${r.start && !remoteOk(h, a) && vm.status !== 'unavailable' && a.kind !== 'cooktop' ? html`<p class="muted">To start it from here, turn on remote start on the appliance.</p>` : nothing}

@@ -3,12 +3,14 @@ import { css } from 'lit';
 
 export const calendarStyles = css`
   /* Calendar view */
-  .hdlink { display: flex; align-items: center; gap: 2px; min-height: 32px; }
+  .hdlink { display: flex; align-items: center; gap: 2px; min-height: 32px; position: relative; }
+  /* "Today" keeps its height in the card; a finger reaches 12 px above and below it (D18) */
+  .hdlink::after { content: ''; position: absolute; inset: -12px 0; }
   .pgr { display: flex; align-items: center; gap: var(--s3); }
   .addbtn { display: flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 18px 0 14px; border-radius: var(--r-ctl); background: var(--ink); color: var(--bg); font-weight: 600; }
   .calbar { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
   .calchips { display: flex; gap: 8px; flex-wrap: wrap; }
-  .cchip { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font-size: 15px; font-weight: 500; }
+  .cchip { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: var(--tap); min-height: var(--tap); padding: 0 16px; border-radius: 999px; background: var(--well); color: var(--muted); font-size: 15px; font-weight: 500; }
   .cchip i { width: 10px; height: 10px; border-radius: 50%; opacity: .45; }
   .cchip[aria-pressed='true'] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 var(--line), inset 0 0 0 1px var(--line); }
   .cchip[aria-pressed='true'] i { opacity: 1; }

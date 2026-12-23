@@ -25,7 +25,7 @@ export const choresStyles = css`
   .ch-tick:active:not(:disabled) { transform: scale(.94); }
   .ch-tick:disabled, .ch-ibtn:disabled, .ch-btn:disabled, .ch-add:disabled { opacity: .45; cursor: default; }
   .ch-in:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; } /* buttons: the global rule in styles.ts */
-  .ch-open { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; text-align: left; }
+  .ch-open { flex: 1; min-width: 0; min-height: var(--tap); display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; text-align: left; }
   .ch-open b { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 16px; }
   .ch-open.none { color: var(--muted); font-size: 13px; font-weight: 500; }
   .ch-sum { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -52,7 +52,9 @@ export const choresStyles = css`
   .ch-t b { font-size: 18px; font-weight: 600; }
   .ch-meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
   .ch-ci { width: 16px; height: 16px; color: var(--muted); vertical-align: -3px; margin-right: 4px; }
-  .ch-link { color: var(--lamp-icon); font-weight: 600; font-size: 13px; min-height: 24px; }
+  .ch-link { color: var(--lamp-icon); font-weight: 600; font-size: 13px; min-height: 24px; position: relative; }
+  /* The room's name in a row: a finger reaches up over the chore's name, which isn't a button, and 10 px or more to each side (D18) */
+  .ch-link::after { content: ''; position: absolute; inset: -32px auto 0 50%; width: max(100% + 20px, var(--tap)); transform: translateX(-50%); }
   .ch-acts { display: flex; gap: 8px; }
   .ch-ibtn { width: 56px; height: 56px; border-radius: var(--r-sm); background: var(--well); color: var(--ink); display: grid; place-items: center; transition: transform .15s ease; }
   .ch-ibtn:active:not(:disabled) { transform: scale(.94); }
@@ -150,9 +152,9 @@ export const choresStyles = css`
   .ch-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 40; background: var(--ink); color: var(--bg); border-radius: var(--r-ctl);
     padding: 8px 8px 8px 20px; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 32px); font-size: 16px; }
   .ch-toast > span { overflow-wrap: anywhere; }
-  .ch-un, .ch-x { min-height: 44px; border-radius: var(--r-sm); background: color-mix(in srgb, currentColor 18%, transparent); color: var(--bg); font-weight: 600; flex: none; }
+  .ch-un, .ch-x { min-height: var(--tap); border-radius: var(--r-sm); background: color-mix(in srgb, currentColor 18%, transparent); color: var(--bg); font-weight: 600; flex: none; }
   .ch-un { padding: 0 16px; }
-  .ch-x { width: 44px; display: grid; place-items: center; }
+  .ch-x { width: var(--tap); display: grid; place-items: center; }
   .ch-x svg.i { width: 20px; height: 20px; }
 
   /* People (v0.36.0): the name on a card, the empty place of a tick, "Who did it?" */
@@ -177,11 +179,9 @@ export const choresStyles = css`
     .ch-line { margin-top: 12px; }
     .ch-notick { width: var(--tap); height: var(--tap); }
     .ch-ibtn { width: var(--tap); height: var(--tap); }
-    .ch-btn, .ch-btn.sq, .ch-in, .ch-sel select, .ch-open, .ch-un, .ch-x { min-height: var(--tap); }
-    .ch-btn.sq, .ch-x { width: var(--tap); }
-    /* The room's name in a row: a finger reaches 24 px up over the chore's name, which isn't a button, and 10 px to each side */
-    .ch-link { position: relative; }
-    .ch-link::after { content: ''; position: absolute; inset: -24px -10px 0; }
+    .ch-btn, .ch-btn.sq, .ch-in, .ch-sel select { min-height: var(--tap); }
+    .ch-btn.sq { width: var(--tap); }
+    .ch-link::after { top: -24px; }
     .ch-row { grid-template-columns: var(--tap) minmax(0, 1fr); column-gap: 12px; align-items: start; }
     .ch-row.ro, .ch-row.ro.ph { grid-template-columns: minmax(0, 1fr); }
     .ch-row.ro .ch-acts { grid-column: 1; }

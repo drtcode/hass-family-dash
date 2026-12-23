@@ -430,6 +430,14 @@ export default async function (part) {
       check('Settings (I-071): one Save stores the kids’ limit, 4K profile and folder for the house', sys?.kids?.limit === 3 && sys?.arr?.sonarr?.uhd === 7 && sys?.arr?.sonarr?.root === '/data/tv', JSON.stringify(sys));
       await page.close();
     }
+    if (part(3)) { // I-104: a long name in the Folders table (as wider text would draw it) still fits the sheet
+      const { page } = await open('?sun=up&arr=1&people=1&names=long', { width: 1097, height: 617 }, { fixtures: 'sample' });
+      const p = panel(page);
+      await p.locator('button.gear').click(); await p.locator('dash-modal select.arruhd.sonarr').waitFor(); await settled(page);
+      const wide = await p.locator('dash-modal .tabwrap').nth(1).evaluate((t) => ({ sw: t.scrollWidth, cw: t.clientWidth, names: t.querySelector('tbody').textContent.includes('Christopher') }));
+      check('Settings (I-104): with "Christopher", the Folders table still fits the sheet', wide.names && wide.sw <= wide.cw + 1, JSON.stringify(wide));
+      await page.close();
+    }
     if (part(3)) { // I-072: tags nobody named wait, closed, under "Hidden tags"; a row moves at Save
       for (const vp of [{ width: 1097, height: 617 }, { width: 390, height: 844 }]) {
         const { page } = await open('?sun=up&arr=1', vp);

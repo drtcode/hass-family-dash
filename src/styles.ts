@@ -109,7 +109,7 @@ const detail = css`
   .brow.low .bar i { background: var(--lamp); }
   .brow .bl { width: 48px; text-align: right; }
   details.others { margin-top: 10px; }
-  details.others summary { min-height: 48px; display: flex; align-items: center; color: var(--muted); font-weight: 600; cursor: pointer; }
+  details.others summary { min-height: var(--tap); display: flex; align-items: center; color: var(--muted); font-weight: 600; cursor: pointer; }
   .hours24 { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 14px 6px; text-align: center; }
   .hours24 div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .hours24 span { font-size: 13px; color: var(--muted); }
@@ -134,7 +134,7 @@ const detail = css`
   .devsheet .grid3 { grid-template-columns: minmax(0, 1fr); max-width: 320px; }
   .slider { display: flex; flex-direction: column; gap: 8px; font-size: 15px; color: var(--muted); }
   .slider b { color: var(--ink); }
-  .slider input { width: 100%; height: 48px; accent-color: var(--lamp); cursor: pointer; }
+  .slider input { width: 100%; height: var(--tap); accent-color: var(--lamp); cursor: pointer; }
   .slider.warmth input { accent-color: #E9A21F; }
   .presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .presets .tile { justify-content: center; }
@@ -188,14 +188,15 @@ const responsive = css`
     .shell { grid-template-columns: minmax(0, 1fr); padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     nav.rail {
       position: fixed; left: 0; right: 0; bottom: 0; top: auto; height: auto; overflow: visible; z-index: 5; flex-direction: row; justify-content: space-around;
-      padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line);
+      /* No gap and 2 px at the sides: seven buttons stay 48 px wide down to 360 (D18) */
+      gap: 0; padding: 6px 2px calc(6px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line);
     }
     nav.rail .spacer, nav.rail .grade { display: none; }
     nav.rail button { width: auto; flex: 1; min-height: 56px; }
     nav.rail button[aria-current='page'] { background: none; box-shadow: none; }
     main { padding: 20px 16px; gap: 14px; }
     header.top { gap: 12px; min-height: 0; }
-    .menu { display: grid; place-items: center; width: var(--tap); height: var(--tap); margin: -8px 0 0 -12px; color: var(--muted); }
+    .menu { display: grid; place-items: center; flex: none; width: var(--tap); height: var(--tap); margin: -8px 0 0 -12px; color: var(--muted); }
     .clock { font-size: 52px; }
     .clock small { font-size: 16px; }
     .greet h1 { font-size: 20px; }
@@ -242,6 +243,7 @@ const responsive = css`
     .mgrid, .mrest { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .mgrid { grid-template-columns: minmax(0, 1fr); }
     .mctl { gap: 4px; }
+    .mctl button { flex: none; } /* 48 px wide, never squeezed (D18) */
     .mctl button[aria-label="Previous"] { display: none; }
     .mctl .vol svg.i { display: none; }
     .mcard { grid-template-columns: 72px minmax(0, 1fr); }
@@ -277,15 +279,18 @@ const responsive = css`
     .monthwrap { grid-template-columns: minmax(0, 1fr); }
     .page-h { flex-wrap: wrap; }
     .calbar { flex-direction: column; align-items: stretch; }
-    .cchip { min-height: var(--tap); padding: 0 12px; font-size: 14px; }
+    .cchip { padding: 0 12px; font-size: 14px; }
     /* Taps that are smaller on the tablet's own rules (D18) */
-    .seg button, .libsort button, .arrstale .sbtn, .arrdefq, .arrdefp, .tagchip, .gbtn, .room > .rhead { min-height: var(--tap); }
+    .room > .rhead { min-height: var(--tap); }
     /* "Today" keeps its height in the card; a finger reaches 8 px above and below it */
     .hdlink { position: relative; }
     .hdlink::after { content: ''; position: absolute; inset: -8px 0; }
   }
   @container (max-width: 360px) {
     nav.rail button { font-size: 0; gap: 0; }
+    /* The media controls have just enough room for 48 px buttons */
+    .mctl { gap: 2px; }
+    .mctl .vol { padding: 0; }
   }
   @container (min-width: 761px) and (max-width: 1100px) {
     .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -318,7 +323,9 @@ const responsive = css`
       .wx .d { font-size: 13px; }
       .vr { height: 44px; }
       .people { gap: 8px; }
-      .person { width: 60px; gap: 4px; }
+      /* A column is as wide as its name, 60 px to 76 px, then "…", as on a phone (I-086, I-102) */
+      .person { width: auto; min-width: 60px; max-width: 76px; gap: 4px; }
+      .person span, .person small { max-width: min(76px, 100%); }
       .av { width: 38px; height: 38px; font-size: 16px; }
       .person span { font-size: 13px; }
       .person small { font-size: 11px; margin-top: -4px; }
@@ -330,7 +337,10 @@ const responsive = css`
       .acell .ai svg.i { width: 22px; height: 22px; }
       .tile { padding: 8px 10px; gap: 8px; font-size: 14px; }
       .tile svg.i { width: 20px; height: 20px; }
-      .ev { min-height: 50px; gap: 16px; }
+      .ev { min-height: 56px; gap: 16px; }
+      main.now .ev { min-height: 50px; } /* at 56 px the made-up house's left column is cut; a tap only opens the event */
+      /* "Today": 48 px here, because the column cuts anything more than 10 px above it */
+      .hdlink::after { inset: -10px 0 -6px; }
       .ev .when { font-size: 18px; width: 84px; }
       .ev .what b { font-size: 16px; }
       .ev .what span { font-size: 13px; }
@@ -344,7 +354,6 @@ const responsive = css`
       .page-h h1 { font-size: 28px; }
       .mday { min-height: 56px; gap: 2px; }
       .monthnav { margin-bottom: 2px; }
-      .monthnav button { height: 44px; }
       .rgrid { grid-auto-rows: 180px; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .room { padding: 12px 14px; }
       .room > .rhead { margin-bottom: 0; } /* room for the 56 px "+N more" in the 180 px card */
