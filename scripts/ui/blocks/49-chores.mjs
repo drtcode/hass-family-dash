@@ -912,6 +912,9 @@ export default async function (part) {
     check('Name: Enter adds no line break', (await field.inputValue()) === 'Toilet');
     await field.fill('Toilet\nand floor'); await settled(page);
     check('Name: a pasted line break becomes a space', (await field.inputValue()) === 'Toilet and floor', await field.inputValue());
+    await page.evaluate(() => window.dash.sysSet('family-dash-settings', { hide: ['person.sam_example'] })); await settled(page);
+    const gone = await face('Who does', 'Dishwasher filter');
+    check('Faces: someone no longer listed shows a person and a question mark, never a key', gone.ab === '?' && gone.av === '' && gone.svg.length > 0 && gone.title === 'Someone not on the dashboard', JSON.stringify(gone));
     const long = 'Toilet, floor, base and hinges, then the mirror and the sink';
     const fits = () => field.evaluate((el) => ({ w: [el.scrollWidth, el.clientWidth], h: [el.scrollHeight, el.clientHeight] }));
     await field.fill(long); await settled(page);
@@ -936,6 +939,7 @@ export default async function (part) {
     const u = await narrow.evaluate((el) => ({ w: [el.scrollWidth, el.clientWidth], h: [el.scrollHeight, el.clientHeight] }));
     check('Name (390): a 60-character name is not cut', u.w[0] <= u.w[1] && u.h[0] <= u.h[1], JSON.stringify(u));
     check('Phone (390): a face is 48 px', (await size(n.locator('.ch-face')))[1] === 48);
+    check('Phone (390): no category name is cut', await n.locator('.ch-catrow input').evaluateAll((els) => els.length === 4 && els.every((e) => e.scrollWidth <= e.clientWidth && e.clientWidth >= 200)));
     const seen = () => n.locator('.ch-scroll').first().evaluate((el) => {
       const box = el.getBoundingClientRect(), b = el.querySelector('.ch-rowsave button').getBoundingClientRect();
       return b.left >= box.left - 0.5 && b.right <= box.right + 0.5;

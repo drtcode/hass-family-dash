@@ -217,6 +217,7 @@ export const choresStyles = css`
     .ch-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
     .ch-toast.in { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .ch-catrow { flex-wrap: wrap; }
+    .ch-catrow input { flex-basis: calc(100% - 40px); } /* the name takes the row (beside its icon), so it isn't cut; the icon list and the button go under it */
   }
   @media (prefers-reduced-motion: reduce) { .ch-row { transition: none; } }
 `;
