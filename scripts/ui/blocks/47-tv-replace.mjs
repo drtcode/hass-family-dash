@@ -87,12 +87,26 @@ export default async function () {
     check('Replace (importing): a row that says "Adding…" has no button, the others keep theirs', await rowsOf(q, 'Moon Street Bakery') === 1 && /Adding…/.test(await rows(q).filter({ hasText: 'Moon Street Bakery' }).textContent()) && await btn(q, 'tv9').count() === 0 && await btn(q, 'mv7').count() === 1);
     await q.close();
   }
-  { // 4b. a download that can't be added (v0.38) is done, so no Replace
+  { // 4b. a download that can't be added offers Replace (I-100)
     const page = await lib('?sun=up&arr=1&arrqueue=library');
     const blocked = ['Planet Patrol', 'Sea of Lanterns'].map((t) => rows(page).filter({ hasText: t }));
     const says = await Promise.all(blocked.map((r) => r.textContent()));
-    check('Replace (can’t add): the row has no button, the others keep theirs', says.every((s) => /Can’t add/.test(s)) && (await Promise.all(blocked.map((r) => r.locator('button.qrepl').count()))).every((n) => n === 0) && await btn(page, 'mv7').count() === 1, says.join('|'));
+    check('Replace (can’t add): both blocked rows have a button', says.every((s) => /Can’t add/.test(s)) && (await Promise.all(blocked.map((r) => r.locator('button.qrepl').count()))).every((n) => n === 1), says.join('|'));
+    const sea = blocked[1].locator('button.qrepl');
+    if (await sea.count()) {
+      await sea.click(); await settled(page);
+      await holdReplace(page);
+    }
+    const sent = async () => [...await calls(page, 'family_dash_radarr_replace'), ...await calls(page, 'family_dash_sonarr_replace')];
+    check('Replace (can’t add): the hold on Sea of Lanterns sends the Radarr call with queue id 34', await until(async () => (await sent()).length === 1) && (await calls(page, 'family_dash_radarr_replace'))[0]?.queue_id === 34, JSON.stringify(await sent()));
     await page.close();
+    const kid = await lib('?sun=up&arr=1&arrqueue=library&user=kiosk&pins=1');
+    const plain = await lib('?sun=up&arr=1&arrqueue=library');
+    const shape = (pg) => rows(pg).filter({ hasText: 'Sea of Lanterns' }).locator('button.qrepl svg path').first().getAttribute('d').catch(() => '');
+    const [locked, open] = [await shape(kid), await shape(plain)];
+    check('Replace (can’t add): kid-safe shows the lock on it', !!locked && !!open && locked !== open);
+    await kid.close();
+    await plain.close();
   }
   { // 5. each row follows its own app's health
     const page = await lib('?sun=up&arr=1');

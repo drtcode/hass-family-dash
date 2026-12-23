@@ -92,7 +92,39 @@ export default async function () {
       check('TV & Movies (queue states): Paused, Stuck, Failed, Offline and Waiting', says['Lantern Lane'] === 'Paused' && says['Copper Kettle Club'] === 'Stuck' && says['The Tin Whistle'] === 'Failed'
         && says['Moss and Button'] === 'Offline' && says['The Quiet Valley'] === 'Waiting', JSON.stringify(says));
       check('TV & Movies (queue states): a row that isn’t moving has a muted bar, a moving one the lamp', rows.every((r) => r.muted === ['Paused', 'Stuck', 'Failed', 'Offline', 'Waiting'].includes(r.says)), JSON.stringify(rows));
+      check('TV & Movies (queue states): a failed download with nothing left has a Replace button', await p.locator('.dlq .qrow', { hasText: 'The Tin Whistle' }).locator('button.qrepl').count() === 1);
       check('TV & Movies (queue states): the long count stays inside the card', await p.locator('.dlq').evaluate((c) => c.scrollWidth <= c.clientWidth + 1));
+      await page.close();
+    }
+    // I-098: the library says it is old while the screen is offline or Home Assistant is disconnected, with no Try again
+    for (const [form, vp] of [['1097', { width: 1097, height: 617 }], ['phone', { width: 390, height: 844 }]]) {
+      const { page } = await media('?sun=up&arr=1&arrqueue=library', vp);
+      const p = panel(page);
+      await p.locator('.mediah [role=tab]', { hasText: 'TV' }).click(); await settled(page);
+      await until(async () => await p.locator('button.poster').count() > 0);
+      const line = p.locator('.arrstale');
+      const words = async () => (await line.count()) ? (await line.locator('span').textContent()).replace(/\s+/g, ' ').trim() : '';
+      const retry = () => line.locator('.arrretry').count();
+      const paused = () => p.locator('button.poster .pchip', { hasText: /^Paused$/ }).count();
+      const offline = async (off) => { await page.evaluate((o) => { window.__DASH_OFFLINE__ = o; window.dispatchEvent(new Event(o ? 'offline' : 'online')); }, off); await settled(page); };
+      const away = async (off) => { await page.evaluate((o) => window.dash.socket(!o), off); await settled(page); };
+      const appDown = async (down) => { await page.evaluate(async (d) => { window.__ARR__.down = d; await window.dash.el.loadArr(true); await window.dash.el.loadArr(true); }, down); await settled(page); };
+      check(`TV & Movies (stale, ${form}): no line while all is well`, await line.count() === 0);
+      for (const [what, cut, why] of [['offline', offline, 'This screen is offline.'], ['disconnected', away, 'Can’t reach Home Assistant.']]) {
+        const shows = new RegExp(`^${why.replace('.', '\\.')} Showing what was here at \\d{1,2}:\\d{2}`);
+        await cut(true);
+        check(`TV & Movies (stale, ${form}, ${what}): the line says why and when, with no Try again`, shows.test(await words()) && await retry() === 0, await words());
+        check(`TV & Movies (stale, ${form}, ${what}): the Paused chip stays`, await paused() > 0);
+        await cut(false);
+        check(`TV & Movies (stale, ${form}, ${what}): the line goes when the connection is back`, await until(async () => await line.count() === 0), await words());
+        await cut(true);
+        await appDown('1');
+        check(`TV & Movies (stale, ${form}, ${what}, app down too): still the screen’s reason, with no Try again`, shows.test(await words()) && await retry() === 0, await words());
+        await cut(false);
+        check(`TV & Movies (stale, ${form}, ${what}, app down too): connected again, the app’s reason with Try again`, await until(async () => /Sonarr/.test(await words()) && await retry() === 1), await words());
+        await appDown('');
+        await until(async () => await line.count() === 0);
+      }
       await page.close();
     }
     { // &arrqueue=library (v0.38): posters and a movie's line say what the Downloading card says

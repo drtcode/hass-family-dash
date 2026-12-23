@@ -110,7 +110,7 @@ export function renderChip(host: FamilyDashPanel, a: AlertVM): TemplateResult {
   }
   return html`<div class="chip ${a.level}${a.id === 'restart' || (a.id === 'update' && !a.action) ? ' wide' : ''}">
       ${icon(a.icon)}<b>${a.title}</b><span class="d">${a.detail ?? ''}</span>
-      ${a.action ? html`<hold-button label=${a.action.label} ?disabled=${a.id === 'restart' && !socketUp(host.hass!)} @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : a.id === 'restart' ? restartHa(host) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
+      ${a.action ? html`<hold-button label=${a.action.label} ?disabled=${!socketUp(host.hass!)} @confirm=${() => (a.id === 'update' ? applyUpdate(host, a.action!.entity) : a.id === 'restart' ? restartHa(host) : host.call(a.action!.domain, a.action!.service, a.action!.entity))}></hold-button>` : nothing}
     </div>`;
 }
 

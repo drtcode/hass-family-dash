@@ -113,7 +113,7 @@ export function settingsPins(host: FamilyDashPanel): TemplateResult {
         ${left > 0 ? html`<button class="sbtn" @click=${() => pinAdminWrite(host, 'close')}>Close PIN setup now</button>` : nothing}
       </div>
       <div class="setrow pinreset">
-        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
+        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" ?disabled=${pinOff(host)} @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
       </div>
       ${host.setMsg && host.setMsgAt === 'pins' ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}`;
 }

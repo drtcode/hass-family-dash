@@ -139,7 +139,7 @@ export function settingsUpdates(host: FamilyDashPanel): TemplateResult {
       <p class="muted small updinfo">You have <b>${__DASH_VERSION__}</b> · newest signed: <b>${latest}</b>${checked ? html` · ${checked}` : nothing}</p>
       <div class="setrow updrow">
         ${host.updating ? said(host.updating)
-        : up ? html`${said(`Update ${up} ready`, 'upready')}<hold-button label="Hold to update" @confirm=${() => applyUpdate(host, up)}></hold-button>`
+        : up ? html`${said(`Update ${up} ready`, 'upready')}<hold-button label="Hold to update" ?disabled=${!socketUp(host.hass!)} @confirm=${() => applyUpdate(host, up)}></hold-button>`
         : host.updCheck === 'done' ? said('You’re up to date · checked just now')
         : host.updCheck === 'error' ? said('Couldn’t check. Try again') : nothing}
         ${up || host.updating ? nothing : html`<button class="sbtn updcheck" ?disabled=${host.updCheck === 'checking'} @click=${() => checkUpdate(host)}>${host.updCheck === 'checking' ? 'Checking…' : 'Check now'}</button>`}
@@ -599,7 +599,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       ${save(['fridgeDoorMinutes', 'cooktopAlertMinutes'])}
 
       ${mode === 'house' ? html`<h3 class="sh">Reset</h3><p class="muted small">Clears everything saved here; the YAML settings apply again.</p>
-        <hold-button label="Hold to reset" duration="2000" @confirm=${() => resetSettings(host)}></hold-button>`
+        <hold-button label="Hold to reset" duration="2000" ?disabled=${!socketUp(host.hass!)} @confirm=${() => resetSettings(host)}></hold-button>`
     : mode === 'tablet' ? html`<div class="setsave"><button class="sbtn" @click=${() => resetSettings(host)}>Use house settings</button></div>` : nothing}
     </div>`;
 }
