@@ -23,7 +23,7 @@
 //                     that is offline, or the real youtube-nocookie.com (default: the stub, src/dev/preview-stub.html)
 //   ?chores=1         House chores: a made-up integration with about 20 chores (empty: none; many: 80; offline: the socket drops after the first
 //                     snapshot; 0 or no flag: the integration is missing; people: chores with an assigned person; v35: the integration
-//                     from before people); more at the top of src/dev/chores-mock.ts
+//                     from before people; v40: people, without v0.41's person/move); more at the top of src/dev/chores-mock.ts
 //   ?areaicons=1      most made-up rooms have an icon (one has none), and a stand-in for Home Assistant's <ha-icon> draws it
 //   ?me=1|2           the signed-in user is the first or second person with a login (without it, linked to nobody)
 //   ?checkto=v9.9.9    Settings → Updates → Check now finds this version (update_entity); ?checkfail=1 fails
@@ -62,6 +62,8 @@
 //                      door; the stored house settings hide the second person and the lock (once per browser context)
 //   ?addperson=1       the People list has only the first of them, so the second (with a login) and a made-up person.kai_example
 //                      (without one) can be added; ?addperson=yaml: the same, and YAML `adults` names the first only; ?addperson=away: it names the first two
+//   &haskai=1          Home Assistant also has a made-up person.kai_example, "Kai Example" (&haskai=login: with a login), for Link
+//   ?ownlists=1        the kid-safe tablet's login has its own People list (the first person only) and hide list (one light), once per tab
 //   ?adultms=2000      adult mode ends after this much idle (instead of grownUpSeconds)
 //   ?appliances=1      synthetic appliances: dishwasher running, washer done, dryer idle, fridge door open, oven on
 import '../panel';
@@ -72,6 +74,7 @@ import { FILES_SENSOR } from '../updater';
 import { pinKids } from '../kids';
 import { applyConfig } from '../config';
 import { hashPin, PIN_KEY } from '../pin';
+import { SETTINGS_KEY } from '../settings';
 import { arrMock } from './arr-mock';
 import { choresMock } from './chores-mock';
 import { mdiBed, mdiDesk, mdiDoor, mdiShower, mdiSofa, mdiStove } from '@mdi/js';
@@ -335,6 +338,7 @@ async function boot() {
   const lockId = Object.keys(states).find((id) => id.startsWith('lock.'));
   if (q.get('hidefam') === '1' && lockId) states[lockId] = { ...states[lockId], state: 'unlocked' };
   if (q.get('addperson')) states['person.kai_example'] = { entity_id: 'person.kai_example', state: 'home', attributes: { friendly_name: 'Kai' }, last_changed: '', last_updated: '' };
+  if (q.get('haskai')) states['person.kai_example'] = { entity_id: 'person.kai_example', state: 'home', attributes: { friendly_name: 'Kai Example', ...(q.get('haskai') === 'login' ? { user_id: 'u-kai-example' } : {}) }, last_changed: '', last_updated: '' };
   if (cams === 'snapshot') for (const id of Object.keys(states)) if (id.startsWith('camera.')) {
     const { access_token: _gone, ...attributes } = states[id].attributes;
     states[id] = { ...states[id], attributes };
@@ -735,6 +739,11 @@ async function boot() {
     const grown = { ...(q.get('pins') === '1' && first ? { [first.id]: hashPin(TEST_PIN) } : {}), ...(hidefam && logins[1] ? { [logins[1]]: hashPin(TEST_PIN) } : {}) };
     sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [PIN_KEY]: { v: 1, lock: { fails: 0, until: 0 },
       pins: grown, ...(kidPinned ? { kidPins: { [kidPinned]: hashPin(KID_PIN) } } : {}) } }));
+  }
+  if (q.get('ownlists') === '1' && !(SETTINGS_KEY in userData())) {
+    const one = first?.id ?? Object.keys(states).find((id) => id.startsWith('person.'))!;
+    const light = Object.keys(states).find((id) => id.startsWith('light.'))!;
+    sessionStorage.setItem(USER_DATA, JSON.stringify({ ...userData(), [SETTINGS_KEY]: { people: [{ entity: one }], hide: [light] } }));
   }
   el.hass = hass;
   document.body.appendChild(el);

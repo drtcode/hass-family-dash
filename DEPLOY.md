@@ -301,6 +301,11 @@ that list current).
 4. **Updating.** **Hold to update** brings the new version and **Hold to restart** loads it. Your chores are not touched,
    and the database upgrades itself.
 
+**Linking a person.** **Settings → People → More → Link to Home Assistant** (a person listed by name only) moves their chores,
+archived ones too, and their streak to their new `person.` key, with the websocket command `house_chores/person/move`. It is
+admin only. Before **Hold to restart** brings the new House chores, linking someone who has chores or a streak says so and
+changes nothing.
+
 **Sensors.** The integration adds **Overdue** and **Due today** counts (`sensor.house_chores_overdue`,
 `sensor.house_chores_due_today`) for automations and cards, and the services `house_chores.complete`, `skip`, `snooze`,
 `restart_schedule` and `add_chore` for automations and voice (Developer tools → Actions lists them). `complete` and
@@ -515,9 +520,9 @@ This guide uses a Windows tablet running Microsoft Edge in kiosk mode.
 | Layer | Where | Who writes | What |
 |---|---|---|---|
 | YAML | `packages/family_dash.yaml` (`panel_custom` config, from `house.config.json`) | you: the file, then restart HA | README → Settings. **Only here:** `kidSafeUsers`, `adults`, `settingsAdults`, `updateSensor` |
-| House | HA system data `family-dash-settings` | admins (HA checks) | the ⚙ sheet. **House-only:** `grownUpSeconds`, `pinKids`, `arr` (the quality map and default, Family's and each person's folders, the default person, each PIN kid's limit, tag names and modes) |
+| House | HA system data `family-dash-settings` | admins (HA checks) | the ⚙ sheet. **House-only:** `grownUpSeconds`, `pinKids`, `links` (name-only people linked to a Home Assistant person, the newest 30: the tablet moves their kid PIN from these), `arr` (the quality map and default, Family's and each person's folders, the default person, each PIN kid's limit, tag names and modes) |
 | Tablet | the kid-safe login's user data `family-dash-settings` | a `settingsAdults` grown-up in adult mode | per-tablet overrides, except house-only ones |
-| PIN admin / PINs | system data `family-dash-pin-admin`; user data `family-dash-pins` (hashed) | admins / adults and PIN kids | the setup window (and who it is for); the PINs, kids' apart, and the wrong-try counts |
+| PIN admin / PINs | system data `family-dash-pin-admin`; user data `family-dash-pins` (hashed) | admins / adults and PIN kids | the setup window (and who it is for); the PINs, kids' apart, the wrong-try counts, and `linksSeen` (the links already carried out) |
 | Secrets | HA `secrets.yaml`: `sonarr_api_key`, `radarr_api_key` | you: the file, then restart HA | never in the dashboard, the browser, `/local` or the repo |
 | Arr helpers | `input_text.family_dash_{sonarr,radarr}_url`, `input_boolean.family_dash_{sonarr,radarr}_insecure` | admins, from ⚙ | the addresses; the self-signed switch |
 | This browser | localStorage | each screen on its own | `family-dash-grade` (the day/evening override); `family-dash-calendar` (the calendar range, which calendars you hid and the one you used last, by entity id: these ids can contain names); `family-dash-art` (the current painting); `family-dash-loader-hint` (a dismissed reminder); `family-dash-bust` (a cache stamp). No secrets |

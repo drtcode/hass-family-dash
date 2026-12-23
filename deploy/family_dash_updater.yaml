@@ -32,7 +32,7 @@ template:
     sensor:
       - name: Family dash files
         unique_id: family_dash_files
-        state: "bf232f421de3"   # written by scripts/ha-files.mjs
+        state: "334e1ac479d5"   # written by scripts/ha-files.mjs
 
 shell_command:
   family_dash_update: "python3 /config/family_dash/update.py {{ states('sensor.family_dash_files') }} {{ version }}"

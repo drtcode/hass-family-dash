@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editMode, effective, mergeSection, validate, kidsToSave, splitTags, ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS } from '../src/settings.ts';
+import { applyLinks, editMode, effective, mergeSection, validate, kidsToSave, splitTags, ART_DEFAULTS, ARR_DEFAULTS, KIDS_DEFAULTS } from '../src/settings.ts';
 
 test('validate keeps known keys in range and drops the rest', () => {
   const v = validate({
@@ -195,4 +195,33 @@ test('splitTags: named tags show, the rest are hidden, each in the app’s order
   assert.deepEqual(ids(splitTags(tags, { 1: name, 2: name, 3: name })), [[1, 2, 3], []], 'all named');
   assert.deepEqual(ids(splitTags(tags, { 9: name })), [[], [1, 2, 3]], 'a saved name whose tag is gone');
   assert.deepEqual(ids(splitTags(undefined, { 1: name })), [[], []], 'no tags yet');
+});
+
+test('links (I-083): good ones kept, bad ones dropped, 30 at most; house only', () => {
+  const good = { id: 'linkid01', from: 'name:kai', to: 'person.kai_example', pin: true };
+  const bad = [{ ...good, id: 'x' }, { ...good, from: 'person.kai' }, { ...good, to: 'name:kai' }, { ...good, pin: 'yes' }, null, 'junk'];
+  assert.deepEqual(validate({ links: [good, ...bad] }, 'house').links, [good]);
+  assert.equal(validate({ links: [good] }, 'tablet').links, undefined);
+  const many = Array.from({ length: 40 }, (_, i) => ({ ...good, id: `linkid${String(i).padStart(2, '0')}`, from: `name:kid-${i}` }));
+  assert.deepEqual(validate({ links: many }, 'house').links!.map((l) => l.id)[0], 'linkid10', 'the newest 30');
+});
+
+test('hide keeps name-only person keys (I-082) and drops bad ones', () => {
+  assert.deepEqual(validate({ hide: ['name:kai', 'name:', 'name:Kai B', 'person.sam'] }, 'house').hide, ['name:kai', 'person.sam']);
+});
+
+test('applyLinks: a name-only row becomes the person, without a double; effective() does it to a tablet’s own list', () => {
+  const links = [{ id: 'linkid01', from: 'name:kai', to: 'person.kai_example', pin: true }];
+  assert.deepEqual(applyLinks([{ name: 'Kai', color: '#123456' }, { name: 'Noor' }], links), [{ entity: 'person.kai_example', name: 'Kai', color: '#123456' }, { name: 'Noor' }]);
+  assert.deepEqual(applyLinks([{ entity: 'person.kai_example' }, { name: 'Kai' }], links), [{ entity: 'person.kai_example', name: 'Kai' }]);
+  const same = [{ name: 'Noor' }];
+  assert.equal(applyLinks(same, links), same);
+  assert.deepEqual(effective({}, { links }, { people: [{ name: 'Kai' }] }).people, [{ entity: 'person.kai_example', name: 'Kai' }]);
+  assert.equal(effective({}, { links }, {}).people, undefined);
+});
+
+test('mergeSection with an undefined people or hide drops only that key (I-084)', () => {
+  const tablet = { people: [{ name: 'Robin' }], hide: ['light.x'], lowBattery: 30, art: { diff: true, clock: false } };
+  assert.deepEqual(mergeSection(tablet, { people: undefined }, 'tablet'), { hide: ['light.x'], lowBattery: 30, art: { diff: true, clock: false } });
+  assert.deepEqual(mergeSection(tablet, { hide: undefined }, 'tablet'), { people: [{ name: 'Robin' }], lowBattery: 30, art: { diff: true, clock: false } });
 });

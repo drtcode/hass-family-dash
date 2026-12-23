@@ -469,6 +469,56 @@ def test_a_done_again_after_undo_takes_its_new_place_in_the_order(store):
     assert store.snapshot(TODAY)["streaks"] == {"person.robin": 1}
 
 
+# ---- moving a person --------------------------------------------------------------------------
+
+
+def people_of(store):
+    return (sorted(str(r["person"]) for r in rows(store, "SELECT person FROM chores")),
+            sorted(str(r["done_person"]) for r in rows(store, "SELECT done_person FROM occurrences")
+                   if r["done_person"] is not None))
+
+
+def test_a_move_takes_chores_and_dones_archived_ones_too(store):
+    a, b = add(store, person="name:kai"), add(store, name="Oven", person="name:kai")
+    add(store, name="Gutters", person="person.robin")
+    done(store, a, TODAY, person="name:kai")
+    done(store, b, TODAY, person="name:kai")
+    store.archive_chore(b, TODAY, NOW, None, None)
+    assert store.move_person("name:kai", "person.kai_example", NOW, "Robin", "user1") == (2, 2)
+    assert people_of(store) == (["person.kai_example", "person.kai_example", "person.robin"],
+                                ["person.kai_example", "person.kai_example"])
+    assert rows(store, "SELECT chore_id, occurrence_id FROM events WHERE kind = 'person'") == [
+        {"chore_id": None, "occurrence_id": None}]
+
+
+def test_a_move_takes_the_streak_and_merges_two_in_order(store):
+    for name in ("Toilet", "Oven"):
+        done(store, add(store, name=name), TODAY, person="name:kai")
+    done(store, add(store, name="Gutters"), date(2026, 1, 13), person="person.kai_example")  # late
+    done(store, add(store, name="Sink"), TODAY, person="name:kai")
+    assert store.snapshot(TODAY)["streaks"] == {"name:kai": 3, "person.kai_example": 0}
+    store.move_person("name:kai", "person.kai_example", NOW, None, None)
+    assert store.snapshot(TODAY)["streaks"] == {"person.kai_example": 1}  # the one after the late one
+
+
+def test_a_second_move_changes_and_logs_nothing(store):
+    add(store, person="name:kai")
+    assert store.move_person("name:kai", "person.kai_example", NOW, None, None) == (1, 0)
+    before = rows(store, "SELECT COUNT(*) AS n FROM events")
+    assert store.move_person("name:kai", "person.kai_example", NOW, None, None) == (0, 0)
+    assert rows(store, "SELECT COUNT(*) AS n FROM events") == before
+
+
+def test_undo_of_a_done_works_after_a_move(store):
+    cid = add(store, person="name:kai")
+    action = done(store, cid, TODAY, person="name:kai")
+    store.move_person("name:kai", "person.kai_example", NOW, None, None)
+    store.undo(action, NOW, None, None)
+    assert open_of(store, cid)["due"] == "2026-01-12"
+    assert people_of(store) == (["person.kai_example"], [])
+    assert store.history("2026-01-01") == []
+
+
 # ---- photos ----------------------------------------------------------------------------------
 
 JPEG = b"\xff\xd8\xff\xe0" + b"made-up picture"

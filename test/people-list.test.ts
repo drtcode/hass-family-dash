@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfig } from '../src/config.ts';
 import { PALETTE } from '../src/discover.ts';
-import { addable, addedNote, joinPins, nextColor, pinAct } from '../src/people-list.ts';
+import {
+  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, linkDefault, linkNote, linkPerson, linkTargets, movesText, nextColor, peopleToSave, pinAct, putBack, rowId,
+  rowKey,
+} from '../src/people-list.ts';
+import type { Stored } from '../src/settings.ts';
 import type { PinRow } from '../src/kids.ts';
 import type { Hass, HassEntity } from '../src/types.ts';
 
@@ -68,4 +72,128 @@ test('joinPins: rows follow the list being edited; someone added or hidden has n
   assert.deepEqual(got.extra.map((r) => r.key), ['person.ari'], 'a grown-up who isn’t on the list');
   const added = joinPins([{ entity: 'person.ari' }], [row('person.ari', 'yaml')], new Set());
   assert.deepEqual([added.mine[0], added.extra.length], [undefined, 0], 'added and not saved: no row, and not extra either');
+});
+
+const linkHass = (): Hass => {
+  const h = hass();
+  for (const e of [person('kai_example', 'Kai Example'), person('noor_example', 'Noor Example', 'u9')]) h.states[e.entity_id] = e;
+  return h;
+};
+
+test('rowId: the entity, or the name as written; two names with no A to Z keep apart', () => {
+  assert.equal(rowId({ entity: 'person.sam', name: 'Sam' }), 'person.sam');
+  assert.equal(rowId({ name: 'Kai' }), 'name:Kai');
+  assert.notEqual(rowId({ name: 'Дарья' }), rowId({ name: 'Юля' }));
+  assert.equal(rowKey({ name: 'Дарья' }), rowKey({ name: 'Юля' }));
+});
+
+test('fixColours: a row without a colour gets its position’s; putBack: back in its place, also with a shared key', () => {
+  assert.deepEqual(fixColours([{ name: 'A' }, { name: 'B', color: '#000000' }, { name: 'C' }]).map((p) => p.color), [PALETTE[0], '#000000', PALETTE[2]]);
+  const list = [{ name: 'Дарья' }, { name: 'Sam' }];
+  assert.deepEqual(putBack(list, { row: { name: 'Юля' }, at: 1 }).map((p) => p.name), ['Дарья', 'Юля', 'Sam']);
+  assert.deepEqual(putBack(list, { row: { name: 'Юля' }, at: 9 }).map((p) => p.name), ['Дарья', 'Sam', 'Юля'], 'past the end: at the end');
+});
+
+test('goneKeys: from the removed rows only, without a key the draft still has and without no key', () => {
+  const gone = (...rows: Array<{ entity?: string; name?: string }>) => rows.map((row, at) => ({ row, at }));
+  assert.deepEqual(goneKeys(gone({ name: 'Kai' }, { entity: 'person.sam' }), [{ name: 'Robin' }]), ['name:kai', 'person.sam']);
+  assert.deepEqual(goneKeys(gone({ name: 'Kai' }), [{ name: 'kai' }]), [], 'another row has the key, so the PIN stays');
+  assert.deepEqual(goneKeys(gone({ name: 'Дарья' }), []), []);
+});
+
+test('peopleToSave: someone added elsewhere stays, someone linked elsewhere stays linked, a removed row stays out', () => {
+  const from = ['person.sam', 'name:kai', 'name:noor'];
+  const draft = [{ entity: 'person.sam' }, { name: 'Kai' }]; // Noor was removed here
+  const added = [{ entity: 'person.sam' }, { name: 'Kai' }, { name: 'Noor' }, { name: 'Ari' }];
+  assert.deepEqual(peopleToSave(draft, added, from, []), [{ entity: 'person.sam' }, { name: 'Kai' }, { name: 'Ari' }]);
+  const links = [{ id: 'linkid01', from: 'name:kai', to: 'person.kai_example', pin: true }];
+  const linked = [{ entity: 'person.sam' }, { entity: 'person.kai_example', name: 'Kai' }, { name: 'Noor' }];
+  assert.deepEqual(peopleToSave(draft, linked, from, links), [{ entity: 'person.sam' }, { entity: 'person.kai_example', name: 'Kai' }]);
+});
+
+test('linkTargets: not hidden, not the kid-safe login’s own; the same first name first, then by name; people on the list count', () => {
+  applyConfig({ kidSafeUsers: ['Kiosk'], hide: ['person.ari'] });
+  const got = linkTargets(linkHass(), [{ entity: 'person.kai_example' }, { name: 'Kai' }], 'Kai');
+  assert.deepEqual(got.map((t) => [t.name, t.listed]), [['Kai', false], ['Kai Example', true], ['Noor Example', false], ['Robin', false], ['Sam', false]]);
+  assert.equal(linkDefault(got, 'Noor'), 'person.noor_example');
+  assert.equal(linkDefault(got, 'Jules'), '');
+  applyConfig(undefined);
+});
+
+test('linkNote: the YAML adults, both PIN kids, Kai a PIN kid, the picked person a PIN kid, then what they would be', () => {
+  const h = linkHass();
+  const kai = { name: 'Kai' };
+  applyConfig({ adults: ['person.sam'], pinKids: ['name:kai'] });
+  assert.equal(linkNote(h, kai, 'person.sam'), 'Grown-up: `adults` in the YAML settings names them. Kai’s kid PIN ends.');
+  applyConfig({ adults: ['person.sam'] });
+  assert.equal(linkNote(h, kai, 'person.sam'), 'Grown-up: `adults` in the YAML settings names them.');
+  assert.equal(linkNote(h, kai, 'person.kai_example'), 'Not a grown-up: `adults` in the YAML settings doesn’t name them. Tap the key to give them a kid PIN.');
+  applyConfig({ pinKids: ['name:kai', 'person.kai_example'] });
+  assert.equal(linkNote(h, kai, 'person.kai_example'), 'If Kai has a PIN, it replaces theirs.');
+  applyConfig({ pinKids: ['name:kai'] });
+  assert.equal(linkNote(h, kai, 'person.kai_example'), 'They keep the kid PIN.');
+  assert.equal(linkNote(h, kai, 'person.robin'), 'They keep the kid PIN. They don’t count as a grown-up on the tablet.');
+  applyConfig({ pinKids: ['person.kai_example'] });
+  assert.equal(linkNote(h, kai, 'person.kai_example'), 'They keep their own kid PIN.');
+  applyConfig({});
+  assert.equal(linkNote(h, kai, 'person.kai_example'), 'No Home Assistant login, so no grown-up PIN. Tap the key to give them a kid PIN.');
+  assert.equal(linkNote(h, kai, 'person.robin'), 'Counts as a grown-up, because they have a Home Assistant login. To change that, tap the key and pick Make kid PIN.');
+  applyConfig(undefined);
+});
+
+test('movesText: only what moves', () => {
+  applyConfig({ pinKids: ['name:kai'] });
+  assert.equal(movesText({ name: 'Kai' }, 'person.kai_example', true), 'Kai’s chores, streak, kid PIN, limit and folders move to them. This can’t be undone.');
+  applyConfig({ pinKids: ['name:kai'], adults: ['person.sam'] });
+  assert.equal(movesText({ name: 'Kai' }, 'person.sam', false), 'Kai’s limit and folders move to them. This can’t be undone.');
+  applyConfig(undefined);
+});
+
+test('goneNote: the kid PIN, a default-list grown-up, one the YAML names; a shared key leaves out the PIN', () => {
+  const h = linkHass();
+  applyConfig({ pinKids: ['name:kai'] });
+  assert.equal(goneNote(h, { name: 'Kai' }, 'Kai', false), 'Kai goes when you save. Their kid PIN is turned off.');
+  assert.equal(goneNote(h, { name: 'Kai' }, 'Kai', true), 'Kai goes when you save.');
+  applyConfig({ people: [{ entity: 'person.robin' }] });
+  assert.equal(goneNote(h, { entity: 'person.robin' }, 'Robin', false), 'Robin goes when you save. They no longer count as a grown-up.');
+  applyConfig({ adults: ['person.robin'] });
+  assert.equal(goneNote(h, { entity: 'person.robin' }, 'Robin', false), 'Robin goes when you save. They stay a grown-up: `adults` in the YAML settings names them.');
+  applyConfig(undefined);
+});
+
+const stored = (): Stored => ({
+  people: [{ entity: 'person.sam' }, { name: 'Kai', color: '#123456' }, { name: 'Noor' }],
+  pinKids: ['name:kai', 'name:noor'],
+  arr: {
+    quality: 'hd', person: 'name:kai', limits: { 'name:kai': 3, 'name:noor': 1 },
+    sonarr: { folders: { 'name:kai': '/tv/kai', 'person.kai_example': '/tv/old' } }, radarr: { folders: { 'person.kai_example': '/movies/kept' } },
+  },
+  hide: ['name:kai', 'light.x'],
+  links: [{ id: 'oldlink01', from: 'name:kai', to: 'person.gone', pin: false }, { id: 'oldlink02', from: 'name:ari', to: 'person.ari', pin: true }],
+});
+
+test('linkPerson: place, name and colour; unset colours filled; pinKids, limits, folders, default and hide move; the link', () => {
+  const out = linkPerson(stored(), { name: 'Kai' }, 'person.kai_example', { id: 'newlink01', yamlAdult: false });
+  assert.deepEqual(out.people, [{ entity: 'person.sam', color: PALETTE[0] }, { entity: 'person.kai_example', name: 'Kai', color: '#123456' }, { name: 'Noor', color: PALETTE[2] }]);
+  assert.deepEqual(out.pinKids, ['person.kai_example', 'name:noor']);
+  assert.deepEqual(out.arr!.limits, { 'name:noor': 1, 'person.kai_example': 3 });
+  assert.deepEqual(out.arr!.sonarr.folders, { 'person.kai_example': '/tv/kai' }, 'Kai’s value wins');
+  assert.deepEqual(out.arr!.radarr.folders, { 'person.kai_example': '/movies/kept' }, 'Kai has none: theirs stays');
+  assert.equal(out.arr!.person, 'person.kai_example');
+  assert.deepEqual(out.hide, ['person.kai_example', 'light.x']);
+  assert.deepEqual(out.links, [{ id: 'oldlink02', from: 'name:ari', to: 'person.ari', pin: true }, { id: 'newlink01', from: 'name:kai', to: 'person.kai_example', pin: true }]);
+});
+
+test('linkPerson: a listed row for the person merges; case 1 (YAML grown-up) drops the kid mark; no arr; no key', () => {
+  const s: Stored = { people: [{ entity: 'person.kai_example' }, { name: 'Kai' }], pinKids: ['name:kai'] };
+  const out = linkPerson(s, { name: 'Kai' }, 'person.kai_example', { id: 'newlink01', yamlAdult: true });
+  assert.deepEqual(out.people, [{ entity: 'person.kai_example', name: 'Kai', color: PALETTE[1] }]);
+  assert.deepEqual(out.pinKids, []);
+  assert.equal(out.links![0].pin, false);
+  assert.deepEqual([out.arr, out.hide], [undefined, undefined]);
+  const nameless = linkPerson({ people: [{ name: 'Дарья' }, { name: 'Юля' }], pinKids: [] }, { name: 'Юля' }, 'person.sam', { id: 'newlink01', yamlAdult: false });
+  assert.deepEqual(nameless.people!.map((p) => p.entity ?? p.name), ['Дарья', 'person.sam']);
+  assert.deepEqual([nameless.pinKids, nameless.links], [undefined, undefined]);
+  const bare = linkPerson({ people: [{ name: 'Kai' }] }, { name: 'Kai' }, 'person.kai_example', { id: 'newlink01', yamlAdult: false });
+  assert.deepEqual(Object.keys(bare).sort(), ['links', 'people'], 'only what changes');
 });

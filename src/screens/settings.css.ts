@@ -53,6 +53,14 @@ export const settingsStyles = css`
   .pinchoice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
   .pinchoice p { flex: 1 0 100%; }
   .pinchoice .sbtn { min-height: var(--tap); }
+  .linkline .fld { flex: 1 0 100%; }
+  .personrow .linkline hold-button { --hold-h: var(--tap); width: auto; height: auto; } /* a labelled hold, not one of the row's square ones */
+  .goneline { flex-wrap: wrap; }
+  .goneline .pname { flex: 1 1 200px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .goneline .sbtn { min-height: var(--tap); }
+  .ownlist { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+  .ownlist p { flex: 1 1 260px; }
+  .ownlist .sbtn { min-height: var(--tap); }
   .hidrow { min-height: var(--tap); }
   .hidtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .hidlbl { font-weight: 600; overflow-wrap: anywhere; }

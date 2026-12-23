@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.41.0
+- **Link someone to their Home Assistant person:** in **Settings → People**, tap **⋮** on someone listed by name only, then **Link to Home Assistant**. Their kid PIN, limit, folders, chores and streak move with them.
+- **Hide someone listed by name only**, under the same **⋮**.
+- **Changed:** **⋮** on any person’s row has **Remove**. They go when you press **Save**, and **Put back** undoes it before then. Removing someone turns their kid PIN off.
+- A tablet with its own People or hide list says so, with a button that returns just that list to the house’s.
+- **Hold to restart after this update** (House chores changed). Linking someone who has chores or a streak works after that restart; everything else works before it.
+- **No need to run `--arr` again.**
+
 ## v0.40.0
 - **Changed:** **Manage chores** is a narrower table. The room shows as its icon and two letters, the category as its icon, and **Who** as the person’s initial in their colour (a group for anyone). **Edit** is a pencil. **Save** and **Cancel** sit under the changed row. Long names wrap, so none is cut off.
 - **Changed:** **All chores** has a **Who** filter: everyone’s chores, one person’s, or the ones for anyone. It starts on your own when the dashboard knows who you are (your login, or your PIN). The wall tablet with nobody signed in shows everyone’s.

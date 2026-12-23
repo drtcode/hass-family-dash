@@ -269,6 +269,18 @@ def test_bad_person_keys(key):
     assert err.value.args == ("person", "Pick a person from the list.")
 
 
+def test_a_move_is_from_a_name_to_a_person():
+    assert lg.validate_move("name:kai", "person.kai_example") == ("name:kai", "person.kai_example")
+    for bad in ("person.kai_example", "name:", "name:Kai", "kai", None, 5):
+        with pytest.raises(ValueError) as err:
+            lg.validate_move(bad, "person.kai_example")
+        assert err.value.args == ("from_person", "Pick a person from the list."), bad
+    for bad in ("name:kai", "person.", "person.Kai", "light.kai", None, 5):
+        with pytest.raises(ValueError) as err:
+            lg.validate_move("name:kai", bad)
+        assert err.value.args == ("to_person", "Pick a person from the list."), bad
+
+
 def test_validate_input_returns_person_only_when_sent():
     data = {"category_id": "cleaning", "where_kind": "house", "where_id": None, "name": "Gutters", "reset_days": 30}
     assert "person" not in lg.validate_input(data, set(), set())

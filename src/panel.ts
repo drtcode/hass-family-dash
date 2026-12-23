@@ -39,9 +39,10 @@ import { clock, hour24, longDate, type CalRange } from './time';
 import type { CalEvent, Forecast, Hass } from './types';
 import { type Draft, type Grade, LOADER_HINT_KEY, type Pad, type Sheet, type View, icon, kidUser, reloadFresh, takeFilesMsg, watchFiles } from './screens/shared';
 import type { FilesState, StatusAnswer } from './updater';
-import { loadPins, onPinAdmin, padKids, recallSetup, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
+import { followLinks, loadPins, onPinAdmin, padKids, recallSetup, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
+import { newPeopleUi, type PeopleUi } from './people-list';
 import { arrTick, arrVMs, closePop, closeStaleReplace, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
 import { renderMedia, sheetShow } from './screens/media';
 import {
@@ -134,6 +135,8 @@ export class FamilyDashPanel extends LitElement {
   @state() setFind = '';
   /** Settings → People: the person key whose "Set PIN or Make kid PIN" line is open ('' none). */
   @state() pinAsk = '';
+  /** Settings → People: the open More or Link line, the removed rows and the keys the sheet opened with (I-082, I-083). */
+  @state() peopleUi: PeopleUi = newPeopleUi();
   /** Settings → Updates: what the last Copy said, under which box. */
   @state() copied: { at: string; cmd: string; msg: string } | null = null;
   /** The painting on screen in art mode (kept per screen, so a reload keeps it). */
@@ -498,6 +501,7 @@ export class FamilyDashPanel extends LitElement {
       const unsub = await h.connection.subscribeMessage<{ value: unknown }>((m) => {
         this.houseLayer = validate(m?.value, 'house');
         this.applyEffective();
+        followLinks(this);
       }, { type: 'frontend/subscribe_system_data', key: SETTINGS_KEY });
       this.unsubs.push(unsub);
       this.sysOk = true;

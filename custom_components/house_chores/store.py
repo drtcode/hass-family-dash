@@ -438,6 +438,22 @@ class ChoreStore:
             conn.execute("UPDATE events SET data = ? WHERE id = ?", (json.dumps(data), ev["id"]))
             self._log(conn, now, "undo", ev["chore_id"], ev["occurrence_id"], by, user_id, {"of": ev["id"]})
 
+    def move_person(self, from_person: str, to_person: str, now: datetime,
+                    by: str | None, user_id: str | None) -> tuple[int, int]:
+        """Give one person's chores and credited Dones to another, in one transaction.
+
+        Returns (chores, dones) moved. Archived chores move too, so the history and the streak stay whole. The streak
+        is worked out from done_person, so it moves by itself. One `person` event with no chore id, so Undo of a
+        chore still finds its own event as the newest one. A second run finds nothing and logs nothing."""
+        with self._tx() as conn:
+            chores = conn.execute("UPDATE chores SET person = ? WHERE person = ?", (to_person, from_person)).rowcount
+            done = conn.execute(
+                "UPDATE occurrences SET done_person = ? WHERE done_person = ?", (to_person, from_person)).rowcount
+            if chores or done:
+                self._log(conn, now, "person", None, None, by, user_id,
+                          {"from": from_person, "to": to_person, "chores": chores, "done": done})
+            return chores, done
+
     # ---- writes: chores and categories ---------------------------------------------------
 
     def save_chore(self, fields: dict, chore_id: str | None, today: date, now: datetime,

@@ -137,3 +137,15 @@ test('meKey: on the kid-safe login the grown-up, else the signed-in kid, else no
   assert.equal(meKey(h, { kidSafe: false, adult: null, kid: null }), null, 'linked but hidden');
   applyConfig(undefined);
 });
+
+test('a hidden name-only PIN kid is in neither pinKids() nor chorePeople(), and is again after Show (I-082)', () => {
+  const h = hass();
+  const cfg = { kidSafeUsers: ['Kiosk'], people: PEOPLE, pinKids: ['name:noor-example'] };
+  applyConfig({ ...cfg, hide: ['name:noor-example'] });
+  assert.deepEqual(pinKids(h), []);
+  assert.ok(!chorePeople(h).some((p) => p.key === 'name:noor-example'));
+  applyConfig(cfg);
+  assert.deepEqual(pinKids(h).map((k) => k.id), ['name:noor-example']);
+  assert.ok(chorePeople(h).some((p) => p.key === 'name:noor-example'));
+  applyConfig(undefined);
+});

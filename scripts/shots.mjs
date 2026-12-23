@@ -315,6 +315,23 @@ const shots = [
     ];
   })),
   ['tablet-v40-manage-no-icons', 1097, 617, `?now=${morning}&sun=up&sidebar=hidden&view=rooms&chores=people&kids=1`, 'manageTable'],
+  // v0.41: Settings → People's More line, the Link line and a removed person above Save (desktop and phone), and a tablet with its own
+  // People and hide lists (the notes); day and evening
+  ...[['tablet', 1280, 800], ['phone', 390, 844]].flatMap(([vp, w, h]) => [['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden&kids=1&haskai=1&chores=people`;
+    return [
+      [`${vp}-v41-more${grade}`, w, h, q, 'moreLine'],
+      [`${vp}-v41-link${grade}`, w, h, q, 'linkLine'],
+      [`${vp}-v41-removed${grade}`, w, h, q, 'removed'],
+    ];
+  })),
+  ...[['', morning, 'up'], ['-evening', evening, 'down']].flatMap(([grade, at, sun]) => {
+    const q = `?now=${at}&sun=${sun}&sidebar=hidden&user=kiosk&ownlists=1&adult=1`;
+    return [
+      [`tablet-v41-own-people${grade}`, 1097, 617, q, 'ownPeople'],
+      [`tablet-v41-own-hide${grade}`, 1097, 617, q, 'ownHide'],
+    ];
+  }),
 ];
 
 // Open a detail sheet before the shot.
@@ -398,6 +415,21 @@ const sheets = {
   },
   // Settings → People from its heading, with the choice line open, and its PINs sub-section (I-073)
   settingsPins: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .personrow').first().evaluate((el) => el.closest('.setlist').previousElementSibling.scrollIntoView()); },
+  // v0.41: Kai's More line, its Link line (the same first name is picked), and Kai removed, above Save
+  moreLine: async (p, page) => {
+    await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .personrow[data-row="name:Kai"] .pmore').click();
+    await p.locator('dash-modal .moreline').evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+  },
+  linkLine: async (p, page) => {
+    await sheets.moreLine(p, page); await p.locator('dash-modal .mlink').click(); await page.waitForTimeout(300);
+    await p.locator('dash-modal .linkline').evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+  },
+  removed: async (p, page) => {
+    await sheets.moreLine(p, page); await p.locator('dash-modal .mremove').click(); await page.waitForTimeout(300);
+    await p.locator('dash-modal .goneline').evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+  },
+  ownPeople: async (p, page) => { await page.waitForTimeout(300); await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .ownlist[data-own="people"]').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
+  ownHide: async (p, page) => { await page.waitForTimeout(300); await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .ownlist[data-own="hide"]').evaluate((el) => el.previousElementSibling.scrollIntoView()); },
   pinChoice: async (p, page) => { await sheets.settingsPins(p, page); await p.locator('dash-modal .pinbtn[aria-expanded]').first().click(); await page.waitForTimeout(300); },
   pinsEnd: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(600); await p.locator('dash-modal .pinsaves').evaluate((el) => el.scrollIntoView()); },
   folders: async (p, page) => { await sheets.settings(p); await page.waitForTimeout(1200); await p.locator('dash-modal h4.sub', { hasText: /^Folders$/ }).evaluate((el) => el.scrollIntoView()); },

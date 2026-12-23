@@ -50,7 +50,8 @@ Also built in:
   **Kid PIN**, or why they have no PIN) and has a key button. **Set PIN** (the key) opens PIN setup on the tablet for
   that one person, for 10 minutes: they tap their name on Now and choose a PIN. For a grown-up who could be a PIN kid, the
   key asks first: **Set PIN** or **Make kid PIN**. A grown-up the YAML `adults` names who isn't on the list has a row
-  too. Under **PINs**, at the end of the section, **Allow PIN setup on the tablet for
+  too. Each person on the list also has a **More** button (⋮): **Remove**, and for someone listed by name only **Link to
+  Home Assistant** and **Hide** (see Settings). Under **PINs**, at the end of the section, **Allow PIN setup on the tablet for
   10 min** opens it for everyone (an amber "PIN setup open" note shows); while it is open for everyone, whoever is at
   the tablet can set the PIN of a grown-up who has none, so use **Set PIN** for kids. **Close PIN setup now** ends it
   early (a pad already asking for a new PIN saves nothing; a reload of the tablet starts no new 10 minutes), and **Reset tablet PINs** clears them all. The admin's phone can't see who has a PIN: on the tablet, enter a
@@ -69,7 +70,7 @@ Also built in:
   clock. A kid PIN never becomes a grown-up PIN, also if the person later gets a login. Someone the YAML `adults` names
   is always a grown-up. **Remove PIN** (hold the key with a minus) ends it; a person with a login then counts as a grown-up again. It also closes PIN setup that is open for that person, and so does **Hold to reset** (Settings → Reset) for a setup open for one person. Two people
   listed by name only whose names give the same key (`Kai B.` and `Kai-B`) share one PIN. A person listed by name who
-  is later listed by their `person` entity needs a new kid PIN.
+  now has a Home Assistant person keeps their kid PIN with **Link to Home Assistant** (see Settings).
   **Change PIN** (in the amber bar) lets a signed-in kid change their own PIN: the current one, then the new one twice.
   No grown-up and no PIN setup window are needed. It is off while the screen is offline.
 - **Signed updates:** the dashboard offers the newest signed release to admins (one that still waits for its
@@ -90,23 +91,32 @@ Also built in:
 - **Settings (⚙):** on the rail (on a phone, at the end of Now). Admin logins change the dashboard for every
   screen: night hours, low-battery level, how long adult mode lasts, art mode, calendar labels and colours,
   names and hiding, appliance alerts; **Movies & TV** (addresses with Test, the
-  self-signed switch, the Quality table, Folders with the kids' limits, Tags on Add); **People** (order and colours, adding a
-  person, who has which kind of PIN, Set PIN, kid PINs, setup and reset. PIN changes save at once; order, colours and new
-  people wait for **Save**); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is
+  self-signed switch, the Quality table, Folders with the kids' limits, Tags on Add); **People** (order and colours, adding,
+  linking, hiding and removing people, who has which kind of PIN, Set PIN, kid PINs, setup and reset. PIN changes, Link and
+  Hide save at once; order, colours, new and removed people wait for **Save**); **Updates** (what runs, Check now, Hold to update, Hold to restart, the installer line). On the kid-safe tablet, a grown-up whose PIN is
   in `settingsAdults` can change them for that login only (every screen signed in as it); **Use house settings**
   undoes that. Other logins see them read-only. Saved in Home Assistant (not in files), live on every screen.
   **Names and hiding** has a **Hidden now** list above Find. It lists everything the hide list holds: a device or room by name, a pattern as written (“Everything matching”), and anything that is gone from Home Assistant (“Something removed from Home Assistant”). Untick **Hide** and press Save to show it again; until Save the row stays so you can undo a slip. Something you hide with Find joins the list after Save. Settings → Calendars still lists a hidden calendar, marked **Hidden**.
-  **Hiding a person** removes them everywhere: Now, Add, PINs and the PIN pad. They can’t unlock the tablet until you show
-  them again, and Settings → People marks them **Hidden**. Their PIN, limit and folders are kept. To end someone’s access
-  for good, clear their PIN first (on the tablet: **PINs**), then hide them. Only the house settings
-  (or the YAML) hide a person: a tablet’s own hide list can’t hide or show anyone. A person listed by name only can’t be
-  hidden. **Hiding the front door lock** that `frontDoor` names (or its room) removes the Security card and the unlocked, open
+  **Hiding a person** removes them everywhere: Now, Add, chores, PINs and the PIN pad. They can’t unlock the tablet until you
+  show them again, and Settings → People marks them **Hidden**. Their PIN, limit and folders are kept. Someone from Home
+  Assistant is hidden under **Names and hiding**; someone listed by name only has **Hide** and **Show** under **More** on their
+  row (a name with no letter A to Z or digit can’t be hidden). Only the house settings (or the YAML) hide a person: a tablet’s
+  own hide list can’t hide or show anyone. **Hiding the front door lock** that `frontDoor` names (or its room) removes the Security card and the unlocked, open
   and jammed alerts, on Now and on the night clock. Hiding only the door or jam sensor keeps the card and its alerts. With no
   `frontDoor` set, a hidden lock is passed over and the next lock becomes the front door.
   **Settings → People → Add a person** lists the people in Home Assistant who are not on the list, with **Add** beside each.
-  It says what they will be (a grown-up, or not) before you press **Save**, and **Remove** takes them off until then. It is
-  for admins: on the kid-safe tablet, add people from the admin’s phone. A tablet that saved its own People list keeps it,
-  so a person added for the house shows there only after **Use house settings**.
+  It says what they will be (a grown-up, or not) before you press **Save**. It is for admins: on the kid-safe tablet, add
+  people from the admin’s phone.
+  **Remove** (under **More** on a row, or beside someone just added) takes anyone off the list when you press **Save**; a
+  line above Save says so, with **Put back**. Removing someone with a kid PIN turns their PIN off. Their limit, folders and
+  assigned chores stay stored. Someone from Home Assistant can be added again; someone listed by name only can’t, after Save.
+  **Link to Home Assistant** (under **More**, for someone listed by name only) moves them to their new Home Assistant person:
+  their kid PIN, limit, folders, chores and streak go with them, and their name stays. It saves at once and can’t be undone
+  (hold **Hold to link**). The tablet moves the kid PIN when it is online. Chores and streaks move after **Hold to restart**
+  when House chores is older than the dashboard. Linking or removing someone the YAML `people` lists doesn’t change the YAML,
+  so **Hold to reset** brings them back.
+  A tablet that saved its own People or hide list says so, with a button that returns just that list to the house’s. Until
+  then it keeps a removed grown-up, so to end someone’s access on it, clear their PIN (on the tablet: **PINs**) and hide them.
   Where each setting is stored: [DEPLOY → Where settings are stored](DEPLOY.md#where-settings-are-stored).
 
   | Timer | Default | Where |
@@ -333,7 +343,7 @@ Harness URL options: `?user=kiosk`, `?now=<ISO>`, `?tz=<zone>` (default GMT), `?
 `?calfeat=7` (the made-up Family calendar can edit), `?rain=1` (sample rain; `&rainunit=in`), `?cams=webrtc|hls|mjpeg|snapshot` (camera live view, fake test pattern), `?playing=1` (sample media on the first TV and the first speaker), `?view=rooms|climate|calendar|security|media`, `?update=v9.9.9`
 (an update is offered; `none`: no update sensor), `?sidebar=hidden` (HA's sidebar hidden: shows Exit), `?air=1` (sample air quality in the first area that has a light), `?busy=1` (that room with more
 controls than its card shows), `?served=v9.9.9` (a newer install on the server), `?appliances=1` (sample appliances),
-`?pins=1` (an adult already has a PIN), `?kids=1|setup|login` (kid PINs: `1`, the first two adults plus Kai and Noor by name only, both PIN kids, Kai's limit PG-13 and PIN 1470, Noor's G and no PIN; `setup`, the same people with no PIN kid yet; `login`, the second adult, who has a login, is a PIN kid with PIN 1470; saved as house settings once per browser context), `&kid=1` (start signed in as the first PIN kid; `window.dash.kid(i)` later), `?oldloader=1` (an install from before the caching loader), `?chores=old` (House chores from before v0.31.1), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`), `?hidelist=1` (the house settings name two calendars, two scenes and two lights of the made-up house, and the stored settings hide one of each, plus a room, a pattern and an entity that is gone; implies `?sample=1`),
+`?pins=1` (an adult already has a PIN), `?kids=1|setup|login` (kid PINs: `1`, the first two adults plus Kai and Noor by name only, both PIN kids, Kai's limit PG-13 and PIN 1470, Noor's G and no PIN; `setup`, the same people with no PIN kid yet; `login`, the second adult, who has a login, is a PIN kid with PIN 1470; saved as house settings once per browser context), `&kid=1` (start signed in as the first PIN kid; `window.dash.kid(i)` later), `?oldloader=1` (an install from before the caching loader), `?chores=old` (House chores from before v0.31.1), `?adult=1|2` (start in adult mode as the first or second adult), `?setadults=0` (no settings adults), `?adultms=2000` (adult mode ends sooner), `&haskai=1|login` (Home Assistant also has a made-up `person.kai_example`, "Kai Example"; `login`: with a login), `?ownlists=1` (the kid-safe tablet's login has its own People list, the first person only, and hide list, one light), `?scenes=N&lights=N` (Now keeps the first N scenes and N lights of the made-up house, up to 5 and 9; a few counts used to freeze the wall tablet), `?hidecal=1` (the house settings hide the made-up Family calendar; they arrive after the first events load, as on a real tablet; use with `?sample=1`), `?hidelist=1` (the house settings name two calendars, two scenes and two lights of the made-up house, and the stored settings hide one of each, plus a room, a pattern and an entity that is gone; implies `?sample=1`),
 `?config=0` (no house settings: pure discovery), `?rooms=0` (no registries, as on
 older HA), `?art=1|fail|real` (art mode with fake panels; the provider offline; the real museums, `&artsrc=auto|cma|aic|met`),
 `?intl=1` (non-Latin names), `?people=4` (that many invented people), `&names=long` (with `?people=N`: invented long names in the header), `?hidefam=1` (two people with logins and an unlocked front door; the house settings hide the second person and the lock), `?addperson=1|yaml|away` (the People list has only the first of them, so the second and a made-up person without a login can be added; `yaml`: and YAML `adults` names the first only; `away`: YAML `adults` names the first two, so the second is a grown-up not on the list), `?sysdata=0` (no HA system data: read-only settings), `?tv=on|unavailable|offon` (the first TV, "Sample TV"),
@@ -348,7 +358,7 @@ Updates and restarts (I-063): `?update_ok=1` (Hold to update succeeds; without i
 connection drops, nothing restarts and the call returns as if it had worked),
 `&undo=fail` (the updater can't undo). `window.dash.socket(false|true)` drops the connection; `window.dash.haRestart()` restarts Home Assistant from elsewhere.
 
-House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=people` (some chores belong to the first two people with logins, and to Kai with `&kids=1`; streaks of 5, 0 and 12; one chore has a made-up photo), `?chores=v35` (House chores from before v0.36: no people, photos or streaks), `?chores=0` (no integration installed). Without the flag the harness has no integration. `&areaicons=1` gives most made-up rooms an icon (one has none) and adds a stand-in for Home Assistant's `ha-icon`, so Manage chores shows room icons.
+House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (about 20 sample chores across every bucket and place), `?chores=empty` (the integration, no chores), `?chores=offline` (the connection drops after the first view), `?chores=many` (80 chores, for scrolling and the report), `?chores=people` (some chores belong to the first two people with logins, and to Kai with `&kids=1`; streaks of 5, 0 and 12; one chore has a made-up photo), `?chores=v40` (like `people`, House chores from before v0.41: no Link), `?chores=v35` (House chores from before v0.36: no people, photos or streaks), `?chores=0` (no integration installed). Without the flag the harness has no integration. `&areaicons=1` gives most made-up rooms an icon (one has none) and adds a stand-in for Home Assistant's `ha-icon`, so Manage chores shows room icons.
 `?me=1|2` makes the signed-in user the first or second person with a login (without it the user is linked to nobody).
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;

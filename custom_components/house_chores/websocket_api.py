@@ -1,7 +1,7 @@
 """Websocket commands for the dash (plan section 4.2).
 
-Every command needs a signed-in user (Home Assistant's default); settings/update needs an
-admin. Identity for "who did it" comes from connection.user, never from the client, except the
+Every command needs a signed-in user (Home Assistant's default); settings/update and
+person/move need an admin. Identity for "who did it" comes from connection.user, never from the client, except the
 free-text `by` the dash sends when a grown-up unlocked the kid-safe tablet with a PIN.
 Failures go out as connection.send_error with one of the codes in const.py and a plain message.
 """
@@ -27,6 +27,7 @@ from .const import (
     WS_CHORE_SAVE,
     WS_HISTORY,
     WS_LIST,
+    WS_PERSON_MOVE,
     WS_PHOTO,
     WS_PHOTO_SAVE,
     WS_REPORT,
@@ -69,6 +70,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     for handler in (
         ws_list, ws_subscribe, ws_history, ws_report, ws_act, ws_undo, ws_chore_save,
         ws_chore_archive, ws_category_save, ws_settings_update, ws_photo, ws_photo_save,
+        ws_person_move,
     ):
         websocket_api.async_register_command(hass, handler)
 
@@ -208,3 +210,16 @@ async def ws_category_save(hass, connection, msg, runtime) -> None:
 async def ws_settings_update(hass, connection, msg, runtime) -> None:
     await runtime.update_settings(msg)
     connection.send_result(msg["id"], {"snapshot": runtime.snapshot()})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(_schema({
+    vol.Required("type"): WS_PERSON_MOVE,
+    vol.Required("from_person"): object,  # both checked by the runtime, so a bad one gets plain words
+    vol.Required("to_person"): object,
+}))
+@_guarded
+async def ws_person_move(hass, connection, msg, runtime) -> None:
+    by, user_id = _who(runtime, connection, msg)
+    chores, done = await runtime.move_person(msg["from_person"], msg["to_person"], by, user_id)
+    connection.send_result(msg["id"], {"chores": chores, "done": done, "snapshot": runtime.snapshot()})

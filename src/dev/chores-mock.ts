@@ -5,6 +5,7 @@
 //   ?chores=old     like 1, from before v0.31.1: its snapshot has no `boot` (and none of v0.36's fields)
 //   ?chores=people  like 1, with v0.36's integration in use: some chores assigned to the first two people with logins, and to Kai with &kids=1;
 //                   streaks of 5 (the first), 0 (the second) and 12 (Kai); Toilet has a made-up photo
+//   ?chores=v40     like people, from before v0.41: no person/move command
 //   ?chores=v35     like 1, from before v0.36: no `person`, `photo` or `streaks`; photo commands are unknown, and `person` is refused
 //   ?chores=many    80 chores (scrolling, the report)
 //   ?chores=offline like 1, but the socket drops 1.5 s after the first snapshot: every later command fails
@@ -142,7 +143,7 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
 
   /** ?chores=people: whose chore is whose, once the harness knows who is in the house. Keys: the first login, the second, Kai. */
   function assign(keys: Array<string | undefined>) {
-    if (mode !== 'people') return;
+    if (mode !== 'people' && mode !== 'v40') return;
     for (const c of chores) if (c.name === 'Toilet') putPhoto(c, SAMPLE_PHOTO);
     [['Fridge clean-out', 'Toilet'], ['Dishwasher filter', 'Range hood filter', 'Change sheets'], ['Vacuum', 'Wipe the doormat']].forEach((names, i) => {
       for (const c of chores) if (keys[i] && names.includes(c.name)) c.person = keys[i];
@@ -400,6 +401,17 @@ export function choresMock(mode: string, now: Date, tz: string, areas: Record<st
         log('category', null);
         changed();
         return { id: cat.id, snapshot: snapshot() };
+      }
+      case 'house_chores/person/move': { // v0.41's command: `v40` is an integration from before it, as Home Assistant answers one
+        if (mode === 'v40' || legacy) throw fail('unknown_command', 'Unknown command.');
+        if (!user()?.is_admin) throw fail('unauthorized', 'Unauthorized');
+        const from = String(msg.from_person), to = String(msg.to_person);
+        if (!/^name:[a-z0-9-]{1,40}$/.test(from) || !/^person\.[a-z0-9_]{1,100}$/.test(to)) throw fail('invalid', 'Pick a person from the list.');
+        let moved = 0, done = 0;
+        for (const c of chores) if (c.person === from) { c.person = to; moved++; }
+        for (const x of credited) if (x.person === from) { x.person = to; done++; }
+        if (moved || done) { log('person', null); changed(); }
+        return { chores: moved, done, snapshot: snapshot() };
       }
       case 'house_chores/settings/update': {
         if (!user()?.is_admin) throw fail('unauthorized', 'Unauthorized');

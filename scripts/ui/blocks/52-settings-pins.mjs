@@ -82,7 +82,7 @@ export default async function (part) {
     check(`PINs (${at}): a default-list grown-up: "Grown-up", one key button with the choice`, got[0][1] === 'Grown-up' && got[0][2] === 'PIN options' && got[1][1] === 'Grown-up', JSON.stringify(got));
     check(`PINs (${at}): a PIN kid: "Kid PIN", Set PIN and Remove PIN`, got[2][1] === 'Kid PIN' && got[2][2] === 'Set PIN+Remove', JSON.stringify(got[2]));
     check(`PINs (${at}): no Remove PIN on a grown-up`, (await rowOf(admin, first).locator('hold-button.unkid').count()) === 0 && (await rowOf(admin, second).locator('hold-button.unkid').count()) === 0);
-    check(`PINs (${at}): the line says PIN changes save at once`, /PIN changes save at once\. Order, colours and new people wait for Save\./.test(await panel(admin).locator('.setsheet .pinsaves').textContent()));
+    check(`PINs (${at}): the line says PIN changes save at once`, /PIN changes, Link and Hide save at once\. Order, colours, new and removed people wait for Save\./.test(await panel(admin).locator('.setsheet .pinsaves').textContent()));
     await press(admin, rowOf(admin, first).locator('.pinbtn'));
     check(`PINs (${at}): one tap on a grown-up’s PIN button only asks: Set PIN or Make kid PIN`, (await rowOf(admin, first).locator('.pinchoice button').allTextContents()).join('+') === 'Set PIN+Make kid PIN'
       && new RegExp(`With a kid PIN, ${first} no longer counts as a grown-up on the tablet\\.`).test(await rowOf(admin, first).locator('.pinchoice').textContent())
@@ -96,10 +96,10 @@ export default async function (part) {
       && !/PIN set|No PIN/.test((await rows(admin).allTextContents()).join(' ')));
     const sizes = await panel(admin).locator('dash-modal .personrow .pbtns > *').evaluateAll((els) => els.flatMap((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
     check(`PINs (${at}): every row button is ${at < 760 ? 48 : 56} px square`, sizes.length >= 24 && sizes.every((s) => s === (at < 760 ? 48 : 56)), [...new Set(sizes)].join(','));
-    const order = await rows(admin).evaluateAll((els) => els.map((li) => [...li.querySelectorAll('.pbtns > *')].map((e) => (e.matches('hold-button') ? 'remove' : e.classList.contains('pinbtn') ? 'pin' : e.getAttribute('aria-label').split(' ').pop())).join(' ')));
-    check(`PINs (${at}): up and down are furthest right, after Remove PIN and the PIN button`, order.join('|') === 'pin up down|pin up down|remove pin up down|remove pin up down', order.join('|'));
-    const lefts = await rows(admin).evaluateAll((els) => ['.pinbtn', 'button[aria-label$=" up"]', 'button[aria-label$=" down"]'].map((s) => new Set(els.map((li) => Math.round(li.querySelector(s).getBoundingClientRect().left))).size));
-    check(`PINs (${at}): the PIN, up and down buttons each line up in a column`, lefts.every((n) => n === 1), lefts.join(','));
+    const order = await rows(admin).evaluateAll((els) => els.map((li) => [...li.querySelectorAll('.pbtns > *')].map((e) => (e.matches('hold-button') ? 'remove' : e.classList.contains('pinbtn') ? 'pin' : e.classList.contains('pmore') ? 'more' : e.getAttribute('aria-label').split(' ').pop())).join(' ')));
+    check(`PINs (${at}): up and down are furthest right, after Remove PIN, the PIN button and More`, order.join('|') === 'pin more up down|pin more up down|remove pin more up down|remove pin more up down', order.join('|'));
+    const lefts = await rows(admin).evaluateAll((els) => ['.pinbtn', '.pmore', 'button[aria-label$=" up"]', 'button[aria-label$=" down"]'].map((s) => new Set(els.map((li) => Math.round(li.querySelector(s).getBoundingClientRect().left))).size));
+    check(`PINs (${at}): the PIN, More, up and down buttons each line up in a column`, lefts.every((n) => n === 1), lefts.join(','));
     check(`PINs (${at}): nothing overflows sideways`, await panel(admin).locator('.setsheet').evaluate((e) => e.scrollWidth <= e.clientWidth + 1) && await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await setPin(admin, 'Noor');
     const setup = (await stored(admin, 'family-dash-pin-admin'))?.setup;
@@ -498,7 +498,7 @@ export default async function (part) {
     const sheet = panel(tab).locator('.setsheet');
     check('Settings, tablet mode: no state and no PIN button on any row, and no PINs', (await sheet.locator('.personrow').count()) > 0 && (await sheet.locator('.pstate, .pinbtn, hold-button.unkid, .pinadmin').count()) === 0);
     check('Add person, tablet mode: no Add, and who can', await sheet.locator('.padd').count() === 0 && await sheet.locator('.paddbtn').count() === 0
-      && /To add someone, an admin does it from their phone\./.test(await sheet.locator('.paddtab').textContent()));
+      && /To add, link, hide or remove someone, an admin does it from their phone\./.test(await sheet.locator('.paddtab').textContent()));
     await h.ctx.close();
   }
 
@@ -547,7 +547,7 @@ export default async function (part) {
     check('People: the PIN buttons are on while connected', (await off()).every((d) => !d) && (await said()).length === 0);
     await admin.evaluate(() => window.dash.socket(false)); await settled(admin);
     check('People: the connection down turns the PIN buttons, the choice and Remove PIN off', await until(async () => { const d = await off(); return d.length >= 6 && d.every(Boolean); }), JSON.stringify(await off()));
-    check('People: and the section says why', (await said()).join('') === 'Offline. PIN changes need Home Assistant.', JSON.stringify(await said()));
+    check('People: and the section says why', (await said()).join('') === 'Offline. PIN changes, Link and Hide need Home Assistant.', JSON.stringify(await said()));
     await admin.evaluate(() => window.dash.socket(true)); await settled(admin);
     check('People: and back on when it returns', await until(async () => (await off()).every((d) => !d) && (await said()).length === 0));
     await h.ctx.close();

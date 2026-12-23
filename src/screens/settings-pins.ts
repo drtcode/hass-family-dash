@@ -6,10 +6,15 @@ import { html, nothing, type TemplateResult } from 'lit';
 import { config } from '../config';
 import { mdiKeyOutline, mdiKeyRemove } from '@mdi/js';
 import { pinRows, type PinRow } from '../kids';
-import { pinAct } from '../people-list';
-import { personKeys } from '../settings';
+import { linkDefault, linkNote, linkPerson, linkTargets, movesText, pinAct, rowId, rowKey } from '../people-list';
+import { isPersonKey, personKeys, type Stored } from '../settings';
+import type { PersonCfg } from '../config';
+import { isHidden } from '../discover';
+import { choresAvailable, choresStale, movePerson, socketUp } from '../chores-api';
+import { newId } from '../pin';
 import { closePersonSetup, pinAdminWrite } from './kidsafe';
-import { saveSettings } from './settings';
+import { applySnap } from './chores';
+import { peopleInForce, saveSettings } from './settings';
 import { cutOff, icon } from './shared';
 
 /** A message under one person's row. (`setMsgAt` isn't reactive: ask for the redraw.) */
@@ -71,6 +76,7 @@ export function pinButtons(host: FamilyDashPanel, r: PinRow): TemplateResult | t
   const off = cutOff(host);
   const label = act === 'choose' ? `PIN options: ${r.name}` : act === 'give' ? `Give a kid PIN: ${r.name}` : `Set PIN: ${r.name}`;
   const tap = () => {
+    host.peopleUi = { ...host.peopleUi, open: null }; // one line is open at a time
     if (act === 'choose') host.pinAsk = host.pinAsk === r.key ? '' : r.key;
     else {
       host.pinAsk = '';
@@ -93,6 +99,113 @@ export function pinUnder(host: FamilyDashPanel, r: PinRow): TemplateResult {
         <button class="sbtn mkkid" aria-label=${`Make kid PIN: ${r.name}`} ?disabled=${cutOff(host)} @click=${pickOne(() => giveKidPin(host, r))}>Make kid PIN</button>
       </div>` : nothing}
     ${host.setMsg && host.setMsgAt === `pins:${r.key}` ? html`<p class="setmsg pinmsg" role="status">${host.setMsg}</p>` : nothing}`;
+}
+
+// ---------- the More line: Link, Hide, Remove (I-082, I-083) ----------
+
+/** A message under a row (`rowId`), also for a hidden person, who has no PIN row. */
+function sayRow(host: FamilyDashPanel, row: string, msg: string) {
+  host.setMsg = msg;
+  host.setMsgAt = `row:${row}`;
+  host.requestUpdate();
+}
+
+/** Focus goes to a row's More button, or (after Remove) to its Put back, once it is drawn again (D20). */
+export function focusRow(host: FamilyDashPanel, row: string, button = '.pmore') {
+  host.updateComplete.then(() => [...host.renderRoot.querySelectorAll<HTMLElement>('[data-row]')].find((e) => e.dataset.row === row)?.querySelector<HTMLElement>(button)?.focus());
+}
+
+/** A tap on More: opens that row's line, or closes it. */
+export function toggleMore(host: FamilyDashPanel, row: string) {
+  host.pinAsk = '';
+  host.setMsg = '';
+  host.peopleUi = { ...host.peopleUi, open: host.peopleUi.open?.row === row ? null : { row, line: 'more', to: '' } };
+}
+
+/** Hide or show a name-only person for the whole house, at once. */
+async function hidePerson(host: FamilyDashPanel, p: PersonCfg, on: boolean) {
+  const key = rowKey(p), row = rowId(p);
+  const others = config.hide.filter((k) => k !== key);
+  host.peopleUi = { ...host.peopleUi, open: null };
+  focusRow(host, row);
+  const kid = personKeys(config.pinKids).includes(key);
+  const ok = await saveSettings(host, ['hide'], { hide: on ? [...others, key] : others });
+  if (!ok) return sayRow(host, row, 'Not saved: Home Assistant refused the change.');
+  const d = host.setDraft!;
+  const draft = (d.hide ?? []).filter((k) => k !== key);
+  host.setDraft = { ...d, hide: on ? [...draft, key] : draft };
+  sayRow(host, row, on ? `${p.name} is hidden everywhere.${kid ? ' Their kid PIN is kept.' : ''}` : '');
+}
+
+/** Hold to link: close an open PIN setup, move the chores, then the settings in one write (chores first: the row is still there if refused). */
+async function linkNow(host: FamilyDashPanel, from: PersonCfg, to: string) {
+  const h = host.hass!, key = rowKey(from), row = rowId(from);
+  const say = (msg: string) => sayRow(host, row, msg);
+  if (host.peopleUi.busy) return;
+  const listed = () => peopleInForce(host).some((p) => !p.entity && rowId(p) === row);
+  if (!listed()) return say('Not linked: the People list changed. Close Settings and try again.');
+  host.peopleUi = { ...host.peopleUi, busy: true };
+  try {
+    if (isPersonKey(key)) {
+      if (!(await closePersonSetup(host, key))) return say(host.setMsg);
+      if (choresAvailable(h)) {
+        const snap = host.chores;
+        if (!snap || choresStale(host.choresAt, Date.now(), !host.choresErr && socketUp(h))) return say('Couldn’t reach the chore list. Try again in a moment.');
+        if (snap.chores.some((c) => c.person === key) || key in (snap.streaks ?? {})) {
+          try { applySnap(host, (await movePerson(h, key, to)).snapshot); } catch (e) { return say((e as Error).message); }
+        }
+      }
+    }
+    const link = { id: newId(), yamlAdult: !!config.adults?.includes(to) };
+    const inForce: Stored = { people: peopleInForce(host), pinKids: personKeys(config.pinKids), arr: config.arr, hide: config.hide, links: host.houseLayer.links };
+    const patch = linkPerson(inForce, from, to, link);
+    if (!patch.people) return say('Not linked: the People list changed. Close Settings and try again.');
+    const ok = await saveSettings(host, Object.keys(patch) as Array<keyof Stored>, patch);
+    if (!ok) return say('Not linked: Home Assistant refused the change. Hold again to finish.');
+    // The same move on the draft, so unsaved order and colour changes survive.
+    const { links: _, ...draft } = linkPerson(host.setDraft!, from, to, link);
+    host.setDraft = { ...host.setDraft!, ...draft };
+    const ui = host.peopleUi;
+    host.peopleUi = { ...ui, open: null, from: [...new Set(ui.from.map((k) => (k === key ? to : k)))], gone: ui.gone.filter((g) => g.row.entity !== to) };
+    focusRow(host, to);
+    sayRow(host, to, `Linked.${patch.links?.[patch.links.length - 1].pin ? ' The tablet moves their kid PIN when it is online.' : ''}`);
+  } finally { host.peopleUi = { ...host.peopleUi, busy: false }; }
+}
+
+/** The Link line: who `p` can be linked to, what moves, what they will be, and the hold. */
+function linkLine(host: FamilyDashPanel, p: PersonCfg, list: PersonCfg[]): TemplateResult {
+  const h = host.hass!;
+  const open = host.peopleUi.open!;
+  const targets = linkTargets(h, list.filter((x) => x !== p), p.name ?? '');
+  const to = targets.some((t) => t.entity === open.to) ? open.to : '';
+  if (!targets.length) return html`<div class="pinchoice linkline"><p class="muted small">Nobody to link to. Add a person in Home Assistant first (Settings → People).</p></div>`;
+  return html`<div class="pinchoice linkline" role="group" aria-label=${`Link: ${p.name}`}>
+      <label class="fld"><span>Link ${p.name} to</span><select class="linkto" @change=${(e: Event) => { host.setMsg = ''; host.peopleUi = { ...host.peopleUi, open: { ...open, to: (e.target as HTMLSelectElement).value } }; }}>
+        <option value="" ?selected=${!to}>Pick a person</option>
+        ${targets.map((t) => html`<option value=${t.entity} ?selected=${to === t.entity}>${t.name}${t.listed ? ' (on the list)' : ''}</option>`)}</select></label>
+      <p class="muted small linkmoves">${movesText(p, to, choresAvailable(h))}</p>
+      ${to ? html`<p class="muted small linkrole">${coded(linkNote(h, p, to))}</p>` : nothing}
+      <hold-button class="linkhold" label="Hold to link" duration="1200" ?busy=${!!host.peopleUi.busy} ?disabled=${!to || cutOff(host)} @confirm=${() => linkNow(host, p, host.peopleUi.open!.to)}></hold-button>
+    </div>`;
+}
+
+/** Under a person's row: the More or Link line, and what happened. `list`: the draft's rows. `remove`: takes this row off the list. */
+export function moreUnder(host: FamilyDashPanel, p: PersonCfg, list: PersonCfg[], remove: () => void): TemplateResult {
+  const h = host.hass!;
+  const row = rowId(p), key = rowKey(p);
+  const open = host.peopleUi.open?.row === row ? host.peopleUi.open : null;
+  const name = p.name ?? String(h.states[p.entity ?? '']?.attributes.friendly_name ?? p.entity);
+  const nameOnly = !p.entity;
+  const hidden = nameOnly && isPersonKey(key) && isHidden(h, key);
+  // Two rows with one key can't be told apart, so neither is linked.
+  const shared = isPersonKey(key) && list.filter((x) => rowKey(x) === key).length > 1;
+  const link = () => { host.peopleUi = { ...host.peopleUi, open: { row, line: 'link', to: linkDefault(linkTargets(h, list.filter((x) => x !== p), p.name ?? ''), p.name ?? '') } }; };
+  return html`${open?.line === 'more' ? html`<div class="pinchoice moreline" role="group" aria-label=${`More: ${name}`}>
+        ${nameOnly && !shared ? html`<button class="sbtn mlink" aria-label=${`Link to Home Assistant: ${name}`} ?disabled=${cutOff(host)} @click=${link}>Link to Home Assistant</button>` : nothing}
+        ${nameOnly && isPersonKey(key) ? html`<button class="sbtn mhide" aria-label=${`${hidden ? 'Show' : 'Hide'}: ${name}`} ?disabled=${cutOff(host)} @click=${() => hidePerson(host, p, !hidden)}>${hidden ? 'Show' : 'Hide'}</button>` : nothing}
+        <button class="sbtn mremove" aria-label=${`Remove: ${name}`} @click=${remove}>Remove</button>
+      </div>` : open?.line === 'link' ? linkLine(host, p, list) : nothing}
+    ${host.setMsg && host.setMsgAt === `row:${row}` ? html`<p class="setmsg pinmsg" role="status">${host.setMsg}</p>` : nothing}`;
 }
 
 /** The sub-section for the whole tablet: who has a PIN, setup for everyone, and the reset. */

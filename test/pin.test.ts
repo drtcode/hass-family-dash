@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, pbkdf2Sync } from 'node:crypto';
 import { pbkdf2, sha256, utf8 } from '../src/pbkdf2.ts';
 import {
-  anyPause, applyReset, changeKidPin, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, parseAdmin, parseRecord, parseWindow, setKidPin,
+  anyPause, applyReset, changeKidPin, clearKidPin, clearPin, clearTries, COOL_MAX_MS, emptyRecord, failed, hashPin, lockedFor, lockOf, movePins, parseAdmin, parseRecord, parseWindow, setKidPin,
   setPin, SETUP_MS, setupWindow, STALE_MS, succeeded, verifyPin,
 } from '../src/pin.ts';
 
@@ -200,4 +200,41 @@ test('parseWindow: a kept window keeps its end and person, never more than one w
   assert.equal(parseWindow({ ...w, until: now + 9 * SETUP_MS }, now).until, now + SETUP_MS); // the tablet's clock went back
   for (const person of ['name:', '', 'light.lamp', 7, null]) assert.deepEqual(parseWindow({ ...w, person }, now), { nonce: w.nonce, until: 0 }, String(person));
   for (const x of [null, undefined, 'x', 7, {}, { until: now + 1000 }, { nonce: 'x', until: now + 1000 }]) assert.deepEqual(parseWindow(x, now), { until: 0 }, JSON.stringify(x));
+});
+
+const link = (over: Partial<{ id: string; from: string; to: string; pin: boolean }> = {}) => ({ id: 'linkid01', from: 'name:kai', to: 'person.kai_example', pin: true, ...over });
+
+test('movePins: the hash and the try count move, a grown-up PIN of the person goes, and no grown-up PIN is added', () => {
+  const kai = hashPin('1470', 10), other = hashPin('9999', 10), adult = hashPin('2580', 10);
+  let r = setPin(setPin(setKidPin(emptyRecord(), 'name:kai', kai), 'person.kai_example', adult), 'person.sam', adult);
+  r = failed(failed(r, 0, 'name:kai'), 0, 'name:kai');
+  r = { ...r, kidPins: { ...r.kidPins, 'person.kai_example': other } };
+  const out = movePins(r, [link()]);
+  assert.deepEqual(out.kidPins, { 'person.kai_example': kai }, 'theirs is replaced');
+  assert.equal(lockOf(out, 'person.kai_example').fails, 2);
+  assert.equal(out.kidLocks?.['name:kai'], undefined);
+  assert.deepEqual(out.pins, { 'person.sam': adult });
+  assert.deepEqual(out.linksSeen, ['linkid01']);
+});
+
+test('movePins: without a hash under the old key the person keeps their own; pin: false moves nothing', () => {
+  const theirs = hashPin('9999', 10), kai = hashPin('1470', 10);
+  const r = setKidPin(emptyRecord(), 'person.kai_example', theirs);
+  assert.deepEqual(movePins(r, [link()]).kidPins, { 'person.kai_example': theirs });
+  const adult = setPin(setKidPin(emptyRecord(), 'name:kai', kai), 'person.kai_example', theirs);
+  const out = movePins(adult, [link({ pin: false })]);
+  assert.deepEqual([out.kidPins, out.pins], [{ 'name:kai': kai }, { 'person.kai_example': theirs }]);
+  assert.deepEqual(out.linksSeen, ['linkid01']);
+});
+
+test('movePins: once per id, the same object when nothing is new, survives storage and a reset', () => {
+  const kai = hashPin('1470', 10), later = hashPin('1111', 10);
+  const moved = movePins(setKidPin(emptyRecord(), 'name:kai', kai), [link()]);
+  assert.equal(movePins(moved, [link()]), moved);
+  assert.equal(movePins(moved, undefined), moved);
+  // A new name-only Kai later keeps their own PIN
+  const again = setKidPin(moved, 'name:kai', later);
+  assert.equal(movePins(again, [link()]).kidPins!['name:kai'], later);
+  assert.deepEqual(parseRecord(JSON.parse(JSON.stringify(moved))).linksSeen, ['linkid01']);
+  assert.deepEqual(applyReset({ reset: { id: 'abcdef123', at: 0 } }, moved)!.linksSeen, ['linkid01']);
 });
