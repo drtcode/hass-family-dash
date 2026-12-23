@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { runBlock, track } from '../scripts/ui/helpers.mjs';
 import { longestFirst, parseSet, parseShard, parseWorkers, partOf, pickBlocks, pickJobs, pickShard, report, runPool, until } from '../scripts/ui-pool.mjs';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -284,4 +285,17 @@ test('ui-pool: until returns true as soon as the condition holds, and false at t
   assert.equal(await until(() => { throw new Error('mid-change'); }, 60, 10), false, 'a throw counts as not yet');
   assert.equal(await until(async () => { await sleep(1); throw new Error('rejected'); }, 60, 10), false, 'so does a rejection');
   assert.equal(await until(() => 1, 50, 10), true, 'anything truthy holds');
+});
+
+test('ui: a tracked page gets 4 s for an element and 20 s to load', async () => {
+  const set: Record<string, number> = {};
+  const page = {
+    setDefaultTimeout: (ms: number) => { set.element = ms; },
+    setDefaultNavigationTimeout: (ms: number) => { set.navigation = ms; },
+    goto: async () => null,
+    close: async () => {},
+  };
+  const r = await runBlock({ title: 'fake', fn: async () => { track(page as never); } });
+  assert.equal(r.crashed, false, JSON.stringify(r.results));
+  assert.deepEqual(set, { element: 4000, navigation: 20_000 });
 });

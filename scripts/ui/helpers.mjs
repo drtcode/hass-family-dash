@@ -30,9 +30,11 @@ export const blockLogs = () => current().logs;
 
 /** The time every page starts at, so a check never depends on today's date. A `now=` in the query still wins. */
 export const DAY = '2026-12-11T14:00:00Z';
+/** How long a page may take to load and draw its first view: four pages load at once on a busy machine (I-132). */
+const LOAD_MS = 20_000;
 /**
  * Registers a page the running block opened, and makes it behave the same everywhere in the suite:
- * a missing element fails in 4 s (not Playwright's 30 s), the house is the sample house, and the clock starts at DAY.
+ * a missing element fails in 4 s (not Playwright's 30 s), a page may take 20 s to load, the house is the sample house, and the clock starts at DAY.
  * `page.goto` is wrapped, so pages made with browser.newPage() directly get this too.
  * With `--house` or `--sample` a page on the dev server asks for that set. Its route hands on with fallback(), so a page's own
  * `fixtures` route (older, so asked after it) still wins. Other pages get no route: Playwright turns a routed page's HTTP cache off.
@@ -41,6 +43,7 @@ export const DAY = '2026-12-11T14:00:00Z';
 export function track(page) {
   current().opened.add(page);
   page.setDefaultTimeout(4000);
+  page.setDefaultNavigationTimeout(LOAD_MS); // wins over the line above for goto and reload
   const goto = page.goto.bind(page);
   let clocked = false, routed = !fixtureSet;
   page.goto = async (url, o) => {
@@ -161,7 +164,7 @@ export async function typePad(page, digits) {
  * have finished rendering. Call it after page.goto and page.reload.
  */
 export async function ready(page) {
-  await page.waitForFunction(() => (document.querySelector('family-dash-panel')?.shadowRoot?.childElementCount ?? 0) > 0);
+  await page.waitForFunction(() => (document.querySelector('family-dash-panel')?.shadowRoot?.childElementCount ?? 0) > 0, undefined, { timeout: LOAD_MS });
   await settled(page);
 }
 /**
