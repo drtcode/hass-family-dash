@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, bestState, queueWord, queueStates, type QueueState, type OffGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
+import { chipTags, defaultTier, preselected, tagsToSend, tiersFor, folderFor, namedTags, personKey, ArrError, isDown, listOf, nextHealth, arrMessage as msgOf, addData, arrCanAdd, foundVMs, kidsMayAdd, LIMITS, profileFor, qualityOf, ratingLevel, rootOk, ARR, ARR_INSECURE, arrCall, arrCmdName, arrMessage, arrSetup, arrStatus, arrTabs, arrUrl, chipOf, movieVMs, posterOf, queueVMs, queueState, queueSummary, records, seasonsVM, seriesVMs, sortShows, timeLeft, notWatchedGap, offGaps, bestState, queueWord, queueStates, type QueueState, type OffGaps, type ShowVM, type Series, fold, sortKey, bucket, filterShows, letters, addDefaults, addNeedsPin, airMeta, movieMeta, ownerOf, itemTags, arrCanWatch, chunks, addOff, addOffNote, replaceData, sameDownload, staleNote, arrCanReplace, REPLACE_CMD, readLibView, LIB_KEY, LIB_DEFAULT, startPerson } from '../src/arr.ts';
 import { DELETE_TAG, DEL_CMDS, UNDO_CMD, arrCanUndo, changedSince, markedVMs, undoOffNote, hiddenMatches, unwatchedGap, downloadsOf, arrCanDelete, deleteTagId, deletedIds, hideDeleted, isDeleteTag, newDeleteTag, visibleFound } from '../src/arr.ts';
 import { readFileSync } from 'node:fs';
 
@@ -255,15 +255,27 @@ test('queueState (v0.38): a download the app can’t add is blocked, not Adding�
   assert.equal(of('downloading', 'warning', 'downloading'), 'adding', 'nothing left, and not waiting for an import');
 });
 
-test('queue (v0.38): the blocked row says Can’t add, has a full bar, hides Replace, sorts below the active rows and is counted last', () => {
+test('queue (v0.39): the blocked row says Can’t add, has a full bar, keeps Replace, sorts below the active rows and is counted last', () => {
   const q = queueVMs([
     { id: 1, status: 'completed', trackedDownloadState: 'importBlocked', size: 100, sizeleft: 0, series: { title: 'Blocked' } },
     { id: 2, status: 'downloading', size: 100, sizeleft: 80, timeleft: '00:10:00', series: { title: 'Moving' } },
     { id: 3, status: 'downloadClientUnavailable', size: 100, sizeleft: 100, series: { title: 'Offline' } },
   ], []);
   assert.deepEqual(q.map((x) => x.title), ['Moving', 'Blocked', 'Offline']);
-  assert.deepEqual([q[1].left, q[1].pct, q[1].importing, q[1].state], ['Can’t add', 100, true, 'blocked']);
+  assert.deepEqual([q[1].left, q[1].pct, q[1].importing, q[1].state], ['Can’t add', 100, false, 'blocked']);
   assert.equal(queueSummary(q), '1 active · 1 offline · 1 can’t add');
+});
+
+test('queueState (v0.39): a failed download with nothing left says Failed, unless it is being imported', () => {
+  const of = (status: string, trackedDownloadState?: string) => queueState({ id: 1, status, size: 100, sizeleft: 0, trackedDownloadState });
+  assert.equal(of('failed'), 'failed');
+  assert.equal(of('Failed', 'downloading'), 'failed', 'any letter case');
+  assert.equal(of('completed', 'failedPending'), 'failed');
+  assert.equal(of('completed', 'Failed'), 'failed');
+  assert.equal(of('failed', 'importing'), 'adding', 'an import that is running wins');
+  assert.equal(of('completed'), 'adding');
+  const [row] = queueVMs([{ id: 1, status: 'failed', size: 100, sizeleft: 0, series: { title: 'A' } }], []);
+  assert.deepEqual([row.left, row.importing], ['Failed', false], 'so Replace is offered');
 });
 
 test('bestState and queueWord (v0.38): a title with several downloads says the one that is nearest to moving', () => {
@@ -274,6 +286,18 @@ test('bestState and queueWord (v0.38): a title with several downloads says the o
   }));
   assert.equal(bestState([]), '');
   assert.deepEqual(order.map(queueWord), ['Downloading', 'Adding…', 'Waiting', 'Paused', 'Stuck', 'Failed', 'Offline', 'Can’t add']);
+});
+
+test('staleNote (v0.39): why the library is old; this screen first, then Home Assistant, then the app', () => {
+  const down = nextHealth(nextHealth(undefined, 'Sonarr isn’t answering', 1), 'Sonarr isn’t answering', 2);
+  const blip = nextHealth(undefined, 'Sonarr isn’t answering', 1);
+  assert.equal(staleNote(undefined, true, true), '');
+  assert.equal(staleNote(blip, true, true), '', 'one miss is not news');
+  assert.equal(staleNote(down, true, true), 'Sonarr isn’t answering');
+  assert.equal(staleNote(undefined, false, true), 'This screen is offline');
+  assert.equal(staleNote(undefined, true, false), 'Can’t reach Home Assistant');
+  assert.equal(staleNote(down, false, false), 'This screen is offline', 'offline wins');
+  assert.equal(staleNote(down, true, false), 'Can’t reach Home Assistant', 'the socket wins over the app');
 });
 
 test('queueStates: one state per show, movie or episode; a record without the id is left out', () => {

@@ -26,7 +26,7 @@ export const securityStyles = css`
   .cam .lbl { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 8px; background: rgba(19, 19, 21, .62); color: #F2EFE9; font-size: 13px; font-weight: 500; }
   .cam .mo { position: absolute; right: 8px; top: 8px; padding: 3px 8px; border-radius: 8px; background: var(--alert); color: #fff; font-size: 12px; font-weight: 600; }
   .grown { display: flex; align-items: center; gap: 10px; }
-  .gbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px;
+  .gbtn { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 16px; border: 0; border-radius: 12px;
     background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
   .gbtn svg.i { width: 20px; height: 20px; }
   .gbtn:focus-visible, .key:focus-visible, .adult:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }

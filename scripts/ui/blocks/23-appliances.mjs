@@ -20,6 +20,28 @@ export default async function () {
     await hold(page, p.locator('dash-modal hold-button button', { hasText: 'start' }), 1500);
     check('Appliance: adult start presses the start button', calls.some((c) => c.includes('button press') && c.includes('sample_dw_start')), calls.at(-1));
     await page.keyboard.press('Escape');
+    // I-097: while Home Assistant is disconnected, or this screen is offline, the hold is off, and holding it sends nothing.
+    const sent = [];
+    page.on('console', (m) => { if (/^\[mock\] (callService|callWS|set_system_data|set_user_data)/.test(m.text())) sent.push(m.text()); });
+    await page.evaluate(() => window.dash.set({ 'sensor.sample_dw_operation_state': { state: 'run' } }));
+    await kitchen.locator('button.tile.appl', { hasText: 'Dishwasher' }).click();
+    await settled(page);
+    const stop = p.locator('dash-modal hold-button button', { hasText: 'stop' });
+    for (const [how, set] of [
+      ['disconnected', (up) => page.evaluate((u) => window.dash.socket(u), up)],
+      ['offline', (up) => page.evaluate((u) => { window.__DASH_OFFLINE__ = !u; window.dispatchEvent(new Event(u ? 'online' : 'offline')); }, up)],
+    ]) {
+      await set(false);
+      await settled(page);
+      check(`Appliance: ${how}, the hold is off`, await stop.isDisabled());
+      const before = sent.length;
+      await hold(page, stop, 1500);
+      check(`Appliance: ${how}, holding it sends nothing`, sent.length === before, sent.slice(before).join(' | '));
+      await set(true);
+      await settled(page);
+      check(`Appliance: ${how} then back, the hold is on`, await stop.isEnabled());
+    }
+    await page.keyboard.press('Escape');
     const laundry = p.locator('section.room', { hasText: 'Sample laundry' });
     await laundry.locator('button.tile.appl', { hasText: 'Dryer' }).click();
     await settled(page);

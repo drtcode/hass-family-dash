@@ -42,7 +42,7 @@ import type { FilesState, StatusAnswer } from './updater';
 import { loadPins, onPinAdmin, padKids, recallSetup, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
-import { arrTick, arrVMs, closePop, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
+import { arrTick, arrVMs, closePop, closeStaleReplace, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
 import { renderMedia, sheetShow } from './screens/media';
 import {
   renderChip, renderLights, renderNow, renderScenes, sheetBatteries, sheetForecast, shownEvents, stripItems,
@@ -427,6 +427,7 @@ export class FamilyDashPanel extends LitElement {
       if (dirty) this.pending = p;
     }
     watchFiles(this);
+    closeStaleReplace(this);
     if (this.sheet && (this.sleeping || this.artOn)) { this.sheet = null; this.preview = null; }
     if (this.preview && !previewBelongs(this.preview.key, this.sheet)) this.preview = null; // whatever swapped the sheet, no trailer starts on its own later
     if (changed.has('view') && this.view === 'calendar') loadCalendar(this);

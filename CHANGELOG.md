@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.39.0
+- **Changed:** while this screen is offline or Home Assistant is disconnected, every hold is off, such as **Hold to unlock** or **Hold to delete**, and so are the **Delete** and **Replace** buttons that open one. **Exit** stays on.
+- **An old TV or movie list says so:** with the screen offline or Home Assistant disconnected, it says why and from what time.
+- **Changed:** a **Can’t add** download has a **Replace** button.
+- **Fixed:** a download that failed with nothing left to download says **Failed**, where it said **Adding…**.
+- **Changed:** on a phone, narrow buttons are at least 48 px wide, **Settings** in the tab bar too.
+- **Changed:** on the wall tablet, smaller buttons and rows are now 56 px high and wide or have a bigger tap area. **Today** and Now’s agenda rows stay a little smaller. Settings, Climate and the Calendar are a little longer.
+- **Fixed:** long names no longer touch in the wall tablet’s header.
+- **Fixed:** long light names no longer push Now off the wall tablet, and a long name no longer makes the Folders table scroll sideways.
+- **No need to run `--arr` again.**
+
 ## v0.38.0
 - **Posters say what a download is doing:** a poster, an episode and a movie's page say **Paused**, **Stuck**, **Failed**, **Offline** or **Waiting**, the same word as the Downloading card.
 - **A download that can't be added says so:** **Can’t add**, where it said **Adding…**. A grown-up looks in Sonarr or Radarr.

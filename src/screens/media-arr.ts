@@ -12,7 +12,7 @@ import {
   tagsToSend, tiersFor, startPerson, type ArrAppCfg, type AddOpt, type FoundVM, type Quality, type RootFolder, ARR, arrCall, arrMessage,
   arrTabs, movieMissing, movieVMs, records, seriesVMs, DEL_CMDS, deleteTagId, deletedIds, hideDeleted, newDeleteTag,
   visibleFound, addOff, addOffNote, arrCanMissOff, offGaps, REPLACE_CMD, replaceData, LIB_KEY, type LibView, type QueueVM, type ArrApp, type ArrTab, type Episode, type Movie,
-  type Profile, type Series, type ShowVM, isDown,
+  type Profile, type Series, type ShowVM, isDown, queueVMs,
 } from '../arr';
 import { openPad } from './kidsafe';
 import { atTime, icon, posterImg } from './shared';
@@ -325,6 +325,15 @@ export function sheetMarked(host: FamilyDashPanel): TemplateResult {
         </section>`;
   })}
     </div>`;
+}
+
+/**
+ * An open Replace question closes when its download is being added: Replace would drop it in the middle of the import. Checked before
+ * each draw, so it also catches one that opens late, after the PIN. One already sent stays ("Replacing…").
+ */
+export function closeStaleReplace(host: FamilyDashPanel) {
+  const rep = host.arrRep;
+  if (rep?.state === 'confirm' && queueVMs(host.arr.sQueue ?? [], host.arr.mQueue ?? []).some((x) => x.key === rep.key && x.importing)) host.arrRep = null;
 }
 
 /**

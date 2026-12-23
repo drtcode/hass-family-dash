@@ -12,12 +12,13 @@ import { openSettings } from './settings';
 import {
   isDown, namedTags, appOf, arrCanAdd, qualityOf, tiersFor, ARR, arrCall, arrMessage, arrSetup, arrTabs, chipOf, queueVMs, queueSummary, queueActive,
   records, seasonsVM, sortShows, airMeta, queueStates, queueWord, arrCanWatch, chunks, itemTags, movieMeta, ownerOf, arrCanDelete, AZ, bucket,
-  filterShows, letters, addOff, arrCanReplace, sameDownload, hiddenMatches, downloadsOf, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
+  filterShows, letters, addOff, staleNote, arrCanReplace, sameDownload, hiddenMatches, downloadsOf, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
 } from '../arr';
 import {
   arrCfgEff, arrDelete, arrMissing, arrRefresh, arrReplace, arrSearchAll, arrSearchShow, arrSetQuality, arrVMs, gate, openArrAdd, openShow,
   openMarked, previewBtn, qualSeg, searchFor, setLibView, whoAv,
 } from './media-arr';
+import { socketUp } from '../chores-api';
 import { atTime, icon, posterImg } from './shared';
 
 /** Sources for a screen or speaker (transport and volume live on the Media cards). */
@@ -63,6 +64,9 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
     return html`<div class="card empty arrdown arrerr" role="status">${icon(mdiTelevisionOff)}<b>${hl.msg}</b>
         <span>We’ll keep trying while Media is open.${isDown(hl) ? ` Since ${atTime(hl.since, host.hass!.config.time_zone)}.` : ''}</span>${retry}</div>`;
   }
+  // Why the library is old, if it is. Try again only helps when the app alone is down.
+  const up = socketUp(host.hass!);
+  const why = loaded ? staleNote(hl, host.online, up) : '';
   const all = arrVMs(host, tab);
   const term = host.arrQ[tab];
   const lv = host.libView[tab];
@@ -87,7 +91,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
             <button class="libclear" @click=${() => libClear(host, tab)}>Clear</button>
           </div></div>`
     : html`<div class="empty"><b>${lv.missOnly ? 'Nothing missing' : !all.length ? 'Nothing here yet' : lv.watching ? 'Nothing watched' : 'Everything is watched'}</b><span>${lv.missOnly ? (lv.watching ? 'Everything is here.' : 'Everything not watched is here.') : ''}</span></div>`;
-  return html`${isDown(hl) ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span><b>${hl!.msg}.</b> Showing what was here at ${atTime(hl!.okAt, host.hass!.config.time_zone)}.</span>${retry}</div>` : nothing}
+  return html`${why ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span><b>${why}.</b>${hl?.okAt ? ` Showing what was here at ${atTime(hl.okAt, host.hass!.config.time_zone)}.` : ''}</span>${host.online && up && isDown(hl) ? retry : nothing}</div>` : nothing}
       <div class="lib ${strip ? 'az' : ''}">
         <div class="libbar">
           <div class="libfind">${icon(mdiMagnify)}
@@ -134,16 +138,16 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
 
 /**
  * One download's row, with Replace at its right: on the Downloading card, and on the sheet of the title it belongs to (v0.32). The
- * button is absent when the package lacks that app's call and on a download that is done (being added, or one that can't be added). Grown-up: a tap swaps the row
+ * button is absent when the package lacks that app's call and on a download that is being added (one that can't be added keeps it). Grown-up: a tap swaps the row
  * for a confirm row (Cancel, Hold to replace). Kid-safe: a lock, the PIN, then the same confirm row, shown only in adult mode, as
- * Delete's. Each row follows its own app's health (HA4). The confirm, busy and error rows draw only where they were opened.
+ * Delete's. Each row follows its own app's health, and goes off with the screen or Home Assistant (HA4). The confirm, busy and error rows draw only where they were opened.
  * `first` is the row's first line: the title on the card, the episode on a sheet (`reopen` brings the sheet back after a PIN).
  */
 function queueRow(host: FamilyDashPanel, x: QueueVM, all: QueueVM[], o: { place: 'card' | 'sheet'; first: string; reopen?: (pinned: boolean) => void }): TemplateResult {
   const { place, first } = o;
   const app = appOf(x.kind);
   const rep = host.arrRep?.key === x.key && host.arrRep.place === place ? host.arrRep : null;
-  const off = addOff(host.arrHealth[app], host.online);
+  const off = addOff(host.arrHealth[app], host.online && socketUp(host.hass!)); // HA4: the hold, and the button that opens it
   const busy = rep?.state === 'busy';
   const name = place === 'card' ? x.title : `${x.title}, ${first}`;
   const scope = place === 'card' ? '.dlq' : '.showsheet'; // the same download can be on both
@@ -325,14 +329,14 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
   // Preview: movies only, and only while the house hasn't turned it off. No frame exists until a person taps.
   const pv = tv ? null : previewBtn(host, { key, title: vm.title, trailerId: movie?.youTubeTrailerId, cert: movie?.certification, reopen });
   // Delete: tags the title "delete" in Sonarr or Radarr; the dashboard then hides it. Absent when the package lacks the calls;
-  // off while the app is down or the tablet offline (HA4). Kid-safe: a lock, then the PIN, then the sheet comes back on the confirm row.
+  // off while the app is down, the tablet offline or Home Assistant disconnected (HA4). Kid-safe: a lock, then the PIN, then the sheet comes back on the confirm row.
   const delState = st?.del;
   const setDel = (del: 'confirm' | undefined, focus: string) => {
     host.arrShow = { ...(st ?? { key, state: 'idle' as const }), del };
     if (del && host.arrRep?.place === 'sheet' && host.arrRep.state !== 'busy') host.arrRep = null; // one confirm row at a time
     host.updateComplete.then(() => requestAnimationFrame(() => host.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped in
   };
-  const delOff = addOff(host.arrHealth[app], host.online); // HA4: also while the confirm row is open
+  const delOff = addOff(host.arrHealth[app], host.online && socketUp(h)); // HA4: also while the confirm row is open
   const repBusy = host.arrRep?.place === 'sheet' && host.arrRep.state === 'busy';
   // Replace (v0.32): shown only while this title is downloading. The message sits outside the block, which goes with the download.
   const queue = queueVMs(host.arr.sQueue ?? [], host.arr.mQueue ?? []);

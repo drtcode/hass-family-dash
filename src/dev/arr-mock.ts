@@ -143,7 +143,7 @@ export function arrMock(mode: string, now: Date) {
     const rec = (id: number, status: string, sizeleft: number, title: string) => ({ id, status, size: 1000, sizeleft, downloadId: `dl-st${id}`, trackedDownloadState: 'downloading', title });
     sQueue.push({ ...rec(21, 'paused', 600, 'Lantern Lane'), series: { title: 'Lantern Lane' }, episode: { seasonNumber: 2, episodeNumber: 4, title: 'Low Tide' } },
       { ...rec(22, 'warning', 750, 'Copper Kettle Club'), series: { title: 'Copper Kettle Club' }, episode: { seasonNumber: 1, episodeNumber: 6, title: 'Steam' } });
-    mQueue.push({ ...rec(23, 'failed', 900, 'The Tin Whistle'), movie: { title: 'The Tin Whistle' } }, { ...rec(24, 'downloadClientUnavailable', 1000, 'Moss and Button'), movie: { title: 'Moss and Button' } });
+    mQueue.push({ ...rec(23, 'failed', 0, 'The Tin Whistle'), movie: { title: 'The Tin Whistle' } }, { ...rec(24, 'downloadClientUnavailable', 1000, 'Moss and Button'), movie: { title: 'Moss and Button' } });
   }
   // &arrqueue=library: the library's own titles in states that aren't moving, so posters and sheets have something to say.
   if (new URLSearchParams(location.search).get('arrqueue') === 'library') {

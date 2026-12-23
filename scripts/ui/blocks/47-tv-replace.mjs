@@ -2,7 +2,8 @@
 // Run alone: npm run test:ui -- --only 47
 import { base, check, settled, panel, typePad, ready, advance, sheetLoaded, postersLoaded, padKeys, hold, PIN, until, browser } from '../helpers.mjs';
 export const title = '47. TV & Movies: Replace on Downloading rows (v0.30)';
-export default async function () {
+export const parts = 2; // run side by side: the card (1), then fit, motion and the title's sheet (2)
+export default async function (part) {
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"><rect width="100%" height="100%" fill="#789"/></svg>';
   async function lib(qs, tab = 'TV', vp = { width: 1097, height: 617 }) {
     const page = await browser.newPage({ viewport: vp });
@@ -23,7 +24,7 @@ export default async function () {
   const tap = async (page, key) => { await btn(page, key).click(); await settled(page); };
   const down = (page, which) => page.evaluate(async (w) => { window.__ARR__.down = w; await window.dash.el.loadArr(false); await window.dash.el.loadArr(false); }, which);
 
-  { // 1. a grown-up: the button, the confirm row, Cancel, the hold
+  if (part(1)) { // 1. a grown-up: the button, the confirm row, Cancel, the hold
     const page = await lib('?sun=up&arr=1');
     const p = panel(page);
     check('Replace: every Downloading row has a button, named for its title', await btn(page, 'mv7').getAttribute('aria-label') === 'Replace Clockwork Fox' && await p.locator('.dlq button.qrepl').count() === 5);
@@ -54,7 +55,7 @@ export default async function () {
     check('Replace: the message is gone after 8 s', await p.locator('.dlq .repdone').count() === 0);
     await page.close();
   }
-  { // 2. a season pack is one download: one row per episode, and all of them go
+  if (part(1)) { // 2. a season pack is one download: one row per episode, and all of them go
     const page = await lib('?sun=up&arr=1');
     const p = panel(page);
     check('Replace (pack): the two episodes are two rows', await rowsOf(page, 'Rooftop Garden') === 2);
@@ -65,7 +66,7 @@ export default async function () {
     check('Replace (pack): after the hold both rows go', await until(async () => await rowsOf(page, 'Rooftop Garden') === 0, 3000), String(await rowsOf(page, 'Rooftop Garden')));
     await page.close();
   }
-  { // 3. a failed call: the words, then the button again
+  if (part(1)) { // 3. a failed call: the words, then the button again
     const page = await lib('?sun=up&arr=1&arrreplace=fail');
     const p = panel(page);
     await tap(page, 'mv7');
@@ -74,7 +75,7 @@ export default async function () {
     check('Replace (failure): the row stays in the queue', await rowsOf(page, 'Clockwork Fox') === 1 && await p.locator('.dlq .repdone').count() === 0);
     await page.close();
   }
-  { // 4. a package from before v0.30, and a download that is done
+  if (part(1)) { // 4. a package from before v0.30, and a download that is done
     const page = await lib('?sun=up&arr=1&arrold=029');
     check('Replace (older package): no button on any row', await rows(page).count() === 5 && await panel(page).locator('.dlq button.qrepl').count() === 0);
     await page.close();
@@ -87,14 +88,71 @@ export default async function () {
     check('Replace (importing): a row that says "Adding…" has no button, the others keep theirs', await rowsOf(q, 'Moon Street Bakery') === 1 && /Adding…/.test(await rows(q).filter({ hasText: 'Moon Street Bakery' }).textContent()) && await btn(q, 'tv9').count() === 0 && await btn(q, 'mv7').count() === 1);
     await q.close();
   }
-  { // 4b. a download that can't be added (v0.38) is done, so no Replace
+  if (part(1)) { // 4b. a download that can't be added offers Replace (I-100)
     const page = await lib('?sun=up&arr=1&arrqueue=library');
     const blocked = ['Planet Patrol', 'Sea of Lanterns'].map((t) => rows(page).filter({ hasText: t }));
     const says = await Promise.all(blocked.map((r) => r.textContent()));
-    check('Replace (can’t add): the row has no button, the others keep theirs', says.every((s) => /Can’t add/.test(s)) && (await Promise.all(blocked.map((r) => r.locator('button.qrepl').count()))).every((n) => n === 0) && await btn(page, 'mv7').count() === 1, says.join('|'));
+    check('Replace (can’t add): both blocked rows have a button', says.every((s) => /Can’t add/.test(s)) && (await Promise.all(blocked.map((r) => r.locator('button.qrepl').count()))).every((n) => n === 1), says.join('|'));
+    const sea = blocked[1].locator('button.qrepl');
+    if (await sea.count()) {
+      await sea.click(); await settled(page);
+      await holdReplace(page);
+    }
+    const sent = async () => [...await calls(page, 'family_dash_radarr_replace'), ...await calls(page, 'family_dash_sonarr_replace')];
+    check('Replace (can’t add): the hold on Sea of Lanterns sends the Radarr call with queue id 34', await until(async () => (await sent()).length === 1) && (await calls(page, 'family_dash_radarr_replace'))[0]?.queue_id === 34, JSON.stringify(await sent()));
     await page.close();
+    const kid = await lib('?sun=up&arr=1&arrqueue=library&user=kiosk&pins=1');
+    const plain = await lib('?sun=up&arr=1&arrqueue=library');
+    const shape = (pg) => rows(pg).filter({ hasText: 'Sea of Lanterns' }).locator('button.qrepl svg path').first().getAttribute('d').catch(() => '');
+    const [locked, open] = [await shape(kid), await shape(plain)];
+    check('Replace (can’t add): kid-safe shows the lock on it', !!locked && !!open && locked !== open);
+    await kid.close();
+    await plain.close();
   }
-  { // 5. each row follows its own app's health
+  if (part(1)) { // 4c. an open question goes when its download starts being added; one already sent stays
+    /** The queue's Radarr row `id` turns "Adding…" (or back to what it was), and the queue is read again. */
+    const adding = async (page, id, yes) => {
+      await page.evaluate(async ([i, y]) => {
+        const q = window.__ARR__.queue.radarr.find((x) => x.id === i);
+        q.was ??= q.trackedDownloadState;
+        q.trackedDownloadState = y ? 'importing' : q.was;
+        await window.dash.el.loadArr(false);
+      }, [id, yes]);
+      await settled(page);
+    };
+    const sent = async (page) => (await calls(page, 'family_dash_radarr_replace')).length;
+    for (const [from, qs, id] of [['a running download', '?sun=up&arr=1', 7], ['a “Can’t add” row', '?sun=up&arr=1&arrqueue=library', 34]]) {
+      const page = await lib(qs);
+      const p = panel(page);
+      await tap(page, `mv${id}`);
+      check(`Replace (from ${from}): the question is open`, await p.locator('.dlq .reprow').count() === 1);
+      await adding(page, id, true);
+      check(`Replace (from ${from}): it turns "Adding…" and the question closes, nothing sent`, await p.locator('.dlq .reprow').count() === 0 && await p.locator('.dlq hold-button.rephold').count() === 0 && await btn(page, `mv${id}`).count() === 0 && !(await sent(page)));
+      await adding(page, id, false);
+      check(`Replace (from ${from}): back again, the button returns and the question stays closed`, await btn(page, `mv${id}`).count() === 1 && await p.locator('.dlq .reprow').count() === 0);
+      await page.close();
+    }
+    { // on the title's sheet
+      const page = await lib('?sun=up&arr=1', 'Movies');
+      await panel(page).locator('button.poster', { hasText: 'Clockwork Fox' }).click(); await sheetLoaded(page);
+      const showdl = panel(page).locator('dash-modal .showdl');
+      await showdl.locator('button.qrepl').click(); await settled(page);
+      const open = await showdl.locator('.reprow').count() === 1;
+      await adding(page, 7, true);
+      check('Replace (sheet): an open question closes when the download turns "Adding…"', open && await showdl.locator('.reprow').count() === 0 && await showdl.locator('button.qrepl').count() === 0);
+      await page.close();
+    }
+    { // already sent: "Replacing…" stays. The state is set here: the mock answers too soon to change the queue in between.
+      const page = await lib('?sun=up&arr=1');
+      const p = panel(page);
+      await tap(page, 'mv7');
+      await page.evaluate(() => { window.dash.el.arrRep = { ...window.dash.el.arrRep, state: 'busy' }; });
+      await adding(page, 7, true);
+      check('Replace (sent): while busy the row stays "Replacing…" though the download turns "Adding…"', await p.locator('.dlq .reprow').count() === 1 && /Replacing…/.test(await p.locator('.dlq .reprow p').textContent()));
+      await page.close();
+    }
+  }
+  if (part(1)) { // 5. each row follows its own app's health
     const page = await lib('?sun=up&arr=1');
     await down(page, 'radarr'); await settled(page);
     check('Replace (health): Radarr down, on the TV tab: the movie row’s Replace is disabled, a show row’s is not', await btn(page, 'mv7').isDisabled() && await btn(page, 'tv1').isEnabled() && await btn(page, 'tv3').isEnabled());
@@ -113,7 +171,7 @@ export default async function () {
     check('Replace (health): the screen offline: every button is disabled', await y.evaluate(() => [...window.dash.el.shadowRoot.querySelectorAll('.dlq button.qrepl')].every((b) => b.disabled)));
     await y.close();
   }
-  { // 6. kid-safe: the lock, the PIN, then the confirm row
+  if (part(1)) { // 6. kid-safe: the lock, the PIN, then the confirm row
     const a = await lib('?sun=up&arr=1');
     const adultIcon = await btn(a, 'mv7').locator('svg path').first().getAttribute('d');
     await a.close();
@@ -129,7 +187,7 @@ export default async function () {
     check('Replace (kid): the hold sends the call', await until(async () => (await calls(page, 'family_dash_radarr_replace')).length === 1));
     await page.close();
   }
-  { // 7. it fits: the row (title, bar, button) and the confirm row (text, Cancel, hold) stay inside the card, at every size
+  if (part(2)) { // 7. it fits: the row (title, bar, button) and the confirm row (text, Cancel, hold) stay inside the card, at every size
     for (const [name, vp, min] of [['1097 × 617', { width: 1097, height: 617 }, 56], ['1280 × 800', { width: 1280, height: 800 }, 56], ['390 px', { width: 390, height: 844 }, 44]]) {
       const page = await lib('?sun=up&arr=1', 'TV', vp);
       const fit = () => page.evaluate(() => {
@@ -159,7 +217,7 @@ export default async function () {
   const sheetHold = async (page) => { await hold(page, sheet(page).locator('.showdl hold-button.rephold button'), 1600); await advance(page, 300); }; // 300: the mock's service delay
   const active = (page) => page.evaluate(() => { const a = window.dash.el.shadowRoot.activeElement; return `${a?.className ?? ''}|${a?.getAttribute('data-rep') ?? ''}|${!!a?.closest('.showsheet')}`; });
 
-  { // 9. v0.32: Replace on a show's sheet
+  if (part(2)) { // 9. v0.32: Replace on a show's sheet
     const page = await lib('?sun=up&arr=1');
     const p = panel(page);
     await page.evaluate(() => { window.__ARR__.hold = 'episodes'; });
@@ -192,7 +250,7 @@ export default async function () {
     check('Replace (sheet): the message is gone after 8 s', await sheet(page).locator('.repdone').count() === 0 && await sheet(page).count() === 1);
     await page.close();
   }
-  { // 10. a pack is one row; a movie says "This movie"; a title with no download has no block
+  if (part(2)) { // 10. a pack is one row; a movie says "This movie"; a title with no download has no block
     const page = await lib('?sun=up&arr=1');
     await open1(page, 'Rooftop Garden');
     check('Replace (sheet, pack): one row, "2 episodes"', await block(page).locator('.qrow').count() === 1 && (await block(page).locator('.qrow b').textContent()).trim() === '2 episodes');
@@ -210,7 +268,7 @@ export default async function () {
     check('Replace (sheet, movie): the hold goes through Radarr with queue id 7', await until(async () => (await calls(mv, 'family_dash_radarr_replace')).length === 1) && (await calls(mv, 'family_dash_radarr_replace'))[0].queue_id === 7 && !(await calls(mv, 'family_dash_sonarr_replace')).length);
     await mv.close();
   }
-  { // 11. an older package, a failed call, an app that is down
+  if (part(2)) { // 11. an older package, a failed call, an app that is down
     const old = await lib('?sun=up&arr=1&arrold=029');
     await open1(old, 'Backyard Rangers');
     check('Replace (sheet, older package): no block', await block(old).count() === 0);
@@ -228,7 +286,7 @@ export default async function () {
     check('Replace (sheet, Sonarr down): the button is off', await block(page).locator('button.qrepl').isDisabled());
     await page.close();
   }
-  { // 11b. a call that fails after its sheet was closed is said on the Downloading card
+  if (part(2)) { // 11b. a call that fails after its sheet was closed is said on the Downloading card
     const page = await lib('?sun=up&arr=1&arrreplace=fail');
     const p = panel(page);
     await open1(page, 'Backyard Rangers');
@@ -239,7 +297,7 @@ export default async function () {
     check('Replace (sheet closed, failure): the card’s row says what went wrong', await until(async () => /isn’t answering \(error 500\)/.test(await p.locator('.dlq .repmsg').textContent().catch(() => ''))) && await sheet(page).count() === 0, String(await p.locator('.dlq .repmsg').count()));
     await page.close();
   }
-  { // 12. kid-safe: the lock, the PIN, the sheet back on the confirm row
+  if (part(2)) { // 12. kid-safe: the lock, the PIN, the sheet back on the confirm row
     const page = await lib('?sun=up&arr=1&user=kiosk&pins=1');
     const p = panel(page);
     await open1(page, 'Backyard Rangers');
@@ -251,7 +309,7 @@ export default async function () {
     check('Replace (sheet, kid): the hold sends the call', await until(async () => (await calls(page, 'family_dash_sonarr_replace')).length === 1));
     await page.close();
   }
-  { // 13. sizes on a show's sheet
+  if (part(2)) { // 13. sizes on a show's sheet
     for (const [name, vp, min] of [['1097 × 617', { width: 1097, height: 617 }, 56], ['390 px', { width: 390, height: 844 }, 44]]) {
       const page = await lib('?sun=up&arr=1', 'TV', vp);
       await open1(page, 'Rooftop Garden');
@@ -266,7 +324,7 @@ export default async function () {
       await page.close();
     }
   }
-  { // 8. reduced motion: the hold rests
+  if (part(2)) { // 8. reduced motion: the hold rests
     const page = await lib('?sun=up&arr=1');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await tap(page, 'mv7');

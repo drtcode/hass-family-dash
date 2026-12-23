@@ -6,7 +6,7 @@ import { house } from '../discover';
 import { deviceBattery, isUnavailable, round } from '../model';
 import { since } from '../time';
 import { renderGrownUp } from './kidsafe';
-import { icon } from './shared';
+import { cutOff, icon } from './shared';
 
 /** Live video (WebRTC, HLS), else HA's MJPEG proxy, else a snapshot every 10 s. */
 export function sheetCamera(host: FamilyDashPanel, id: string, name: string): TemplateResult {
@@ -69,8 +69,8 @@ export function renderSecurity(host: FamilyDashPanel): TemplateResult {
             </div>
             ${isUnavailable(lock) ? nothing : locked
             ? (host.kidSafe ? html`<p class="muted">Unlocking needs a grown-up.</p>`
-              : html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label="Hold to unlock" @confirm=${() => host.call('lock', 'unlock', fd.lock)}></hold-button>`)
-            : html`<hold-button style="--hold-h:56px;--hold-bg:var(--ink);--hold-fg:var(--bg)" label="Hold to lock" @confirm=${() => host.call('lock', 'lock', fd.lock)}></hold-button>`}
+              : html`<hold-button style="--hold-h:56px;--hold-bg:var(--well)" label="Hold to unlock" ?disabled=${cutOff(host)} @confirm=${() => host.call('lock', 'unlock', fd.lock)}></hold-button>`)
+            : html`<hold-button style="--hold-h:56px;--hold-bg:var(--ink);--hold-fg:var(--bg)" label="Hold to lock" ?disabled=${cutOff(host)} @confirm=${() => host.call('lock', 'lock', fd.lock)}></hold-button>`}
             <dl class="facts">
               <div><dt>Door</dt><dd class=${contact?.state === 'on' ? 'bad' : ''}>${contact ? (contact.state === 'on' ? 'Open' : 'Closed') : '–'}</dd></div>
               <div><dt>Lock battery</dt><dd class="num">${battery ? `${round(Number(battery.state))}%` : '–'}</dd></div>

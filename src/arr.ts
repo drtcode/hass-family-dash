@@ -158,8 +158,14 @@ export function nextHealth(prev: ArrHealth | undefined, err: string, now: number
 }
 /** Down: two misses in a row (one blip isn't news). */
 export const isDown = (x: ArrHealth | undefined): boolean => !!x && x.fails >= 2;
-/** Add, Search for it, Delete and Replace are off while this app is down or the screen is offline (HA4): one rule, `health` being that app's own. */
+/** Add, Search for it, Delete and Replace are off while this app is down or the screen is offline (HA4): one rule, `health` being that app's own. Delete and Replace also pass Home Assistant's socket in `online`. */
 export const addOff = (health: ArrHealth | undefined, online: boolean): boolean => isDown(health) || !online;
+/** Why the library on screen is old, '' when it isn't: this screen first, then Home Assistant, then the app's own words (HA4). */
+export function staleNote(health: ArrHealth | undefined, online: boolean, up: boolean): string {
+  if (!online) return 'This screen is offline';
+  if (!up) return 'Can’t reach Home Assistant';
+  return isDown(health) ? health!.msg : '';
+}
 /** The Add sheet's note while adding is off ('' when it is on): the app's own words (as the stale banner uses), or the offline words. */
 export function addOffNote(health: ArrHealth | undefined, online: boolean): string {
   if (!online) return 'This screen is offline. Adding is off until it’s back.';
@@ -432,7 +438,7 @@ export function chipOf(s: ShowVM, searching: boolean): { kind: ChipKind; label: 
 export type QueueState = 'adding' | 'paused' | 'stuck' | 'failed' | 'offline' | 'waiting' | 'downloading' | 'blocked';
 export interface QueueVM {
   key: string; title: string; what: string; pct: number; left: string; state: QueueState;
-  /** The row's app, the app's queue id (for Replace), whether the download is done and being imported (or can't be), and the client's id for it. */
+  /** The row's app, the app's queue id (for Replace), whether the download is being imported (no Replace then), and the client's id for it. */
   kind: ArrTab; id: number; importing: boolean; downloadId: string;
   /** The show's or movie's id (0 when the app didn't say). */
   item: number;
@@ -450,11 +456,16 @@ export function timeLeft(s: string | undefined): string {
 const QUEUE_STATUS: Record<string, QueueState> = {
   paused: 'paused', stopped: 'paused', warning: 'stuck', failed: 'failed', downloadclientunavailable: 'offline', queued: 'waiting', delay: 'waiting',
 };
-/** A download that is done and being imported is `adding`, whatever its status says; `blocked` when the app says it can't import it. */
+/**
+ * A download being imported is `adding`, whatever its status says; `blocked` when the app says it can't import it. A failed one
+ * is `failed` even with nothing left to download.
+ */
 export function queueState(q: QueueItem): QueueState {
   const tracked = (q.trackedDownloadState ?? '').toLowerCase();
   if (tracked === 'importblocked' || (tracked === 'importpending' && /^(warning|error)$/i.test(q.trackedDownloadStatus ?? ''))) return 'blocked';
-  if (/import/i.test(q.trackedDownloadState ?? '') || !!(q.size && q.sizeleft === 0)) return 'adding';
+  if (tracked.includes('import')) return 'adding';
+  if ((q.status ?? '').toLowerCase() === 'failed' || tracked.startsWith('failed')) return 'failed';
+  if (q.size && q.sizeleft === 0) return 'adding';
   return QUEUE_STATUS[(q.status ?? '').toLowerCase()] ?? 'downloading';
 }
 export const queueActive = (state: QueueState) => state === 'downloading' || state === 'adding';
@@ -489,13 +500,13 @@ export function queueVMs(tv: QueueItem[], mv: QueueItem[]): QueueVM[] {
   const one = (q: QueueItem, kind: ArrTab): QueueVM => {
     const pct = q.size ? Math.max(0, Math.min(100, Math.round((1 - (q.sizeleft ?? q.size) / q.size) * 100))) : 0;
     const state = queueState(q);
-    const importing = state === 'adding' || state === 'blocked';
+    const importing = state === 'adding';
     const e = q.episode;
     return {
       key: `${kind}${q.id}`,
       title: (kind === 'tv' ? q.series?.title : q.movie?.title) ?? q.title ?? '',
       what: kind === 'mv' ? 'Movie' : e ? `S${e.seasonNumber} E${e.episodeNumber}${e.title ? ` · ${e.title}` : ''}` : '',
-      pct: importing ? 100 : pct, state, left: state === 'downloading' ? timeLeft(q.timeleft) || 'Starting' : QUEUE_WORDS[state],
+      pct: importing || state === 'blocked' ? 100 : pct, state, left: state === 'downloading' ? timeLeft(q.timeleft) || 'Starting' : QUEUE_WORDS[state],
       kind, id: q.id, importing, downloadId: typeof q.downloadId === 'string' ? q.downloadId : '', item: (kind === 'tv' ? q.seriesId : q.movieId) ?? 0,
     };
   };

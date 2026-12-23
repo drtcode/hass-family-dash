@@ -7,11 +7,10 @@ import { config } from '../config';
 import { mdiKeyOutline, mdiKeyRemove } from '@mdi/js';
 import { pinRows, type PinRow } from '../kids';
 import { pinAct } from '../people-list';
-import { socketUp } from '../chores-api';
 import { personKeys } from '../settings';
 import { closePersonSetup, pinAdminWrite } from './kidsafe';
 import { saveSettings } from './settings';
-import { icon } from './shared';
+import { cutOff, icon } from './shared';
 
 /** A message under one person's row. (`setMsgAt` isn't reactive: ask for the redraw.) */
 function say(host: FamilyDashPanel, key: string, msg: string) {
@@ -60,9 +59,6 @@ const WHAT: Record<PinRow['kind'], string> = { adult: 'Grown-up', yaml: 'Grown-u
 /** The line under a name: what they are, or why they have no PIN. */
 export const pinState = (r: PinRow) => (r.kind === 'none' ? coded(r.why) : WHAT[r.kind]);
 
-/** PIN changes can't be made while this screen or Home Assistant is offline (HA4). */
-export const pinOff = (host: FamilyDashPanel) => !host.online || !socketUp(host.hass!);
-
 /** Focus goes back to a row's PIN button, once it is drawn again. */
 function focusPin(host: FamilyDashPanel, key: string) {
   host.updateComplete.then(() => host.renderRoot.querySelector<HTMLElement>(`.personrow[data-person="${key}"] .pinbtn`)?.focus());
@@ -72,7 +68,7 @@ function focusPin(host: FamilyDashPanel, key: string) {
 export function pinButtons(host: FamilyDashPanel, r: PinRow): TemplateResult | typeof nothing {
   const act = pinAct(r);
   if (act === 'none') return nothing;
-  const off = pinOff(host);
+  const off = cutOff(host);
   const label = act === 'choose' ? `PIN options: ${r.name}` : act === 'give' ? `Give a kid PIN: ${r.name}` : `Set PIN: ${r.name}`;
   const tap = () => {
     if (act === 'choose') host.pinAsk = host.pinAsk === r.key ? '' : r.key;
@@ -93,8 +89,8 @@ export function pinUnder(host: FamilyDashPanel, r: PinRow): TemplateResult {
   const pickOne = (run: () => void) => () => { host.pinAsk = ''; focusPin(host, r.key); run(); };
   return html`${choose ? html`<div class="pinchoice" role="group" aria-label=${`PIN options: ${r.name}`}>
         <p class="muted small">With a kid PIN, ${r.name} no longer counts as a grown-up on the tablet.</p>
-        <button class="sbtn setnow" aria-label=${`Set PIN: ${r.name}`} ?disabled=${pinOff(host)} @click=${pickOne(() => setNow(host, r, true))}>Set PIN</button>
-        <button class="sbtn mkkid" aria-label=${`Make kid PIN: ${r.name}`} ?disabled=${pinOff(host)} @click=${pickOne(() => giveKidPin(host, r))}>Make kid PIN</button>
+        <button class="sbtn setnow" aria-label=${`Set PIN: ${r.name}`} ?disabled=${cutOff(host)} @click=${pickOne(() => setNow(host, r, true))}>Set PIN</button>
+        <button class="sbtn mkkid" aria-label=${`Make kid PIN: ${r.name}`} ?disabled=${cutOff(host)} @click=${pickOne(() => giveKidPin(host, r))}>Make kid PIN</button>
       </div>` : nothing}
     ${host.setMsg && host.setMsgAt === `pins:${r.key}` ? html`<p class="setmsg pinmsg" role="status">${host.setMsg}</p>` : nothing}`;
 }
@@ -113,7 +109,7 @@ export function settingsPins(host: FamilyDashPanel): TemplateResult {
         ${left > 0 ? html`<button class="sbtn" @click=${() => pinAdminWrite(host, 'close')}>Close PIN setup now</button>` : nothing}
       </div>
       <div class="setrow pinreset">
-        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
+        <hold-button style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Hold: reset tablet PINs" duration="1500" ?disabled=${cutOff(host)} @confirm=${() => pinAdminWrite(host, 'reset')}></hold-button>
       </div>
       ${host.setMsg && host.setMsgAt === 'pins' ? html`<p class="setmsg" role="status">${host.setMsg}</p>` : nothing}`;
 }
