@@ -18,9 +18,14 @@ export const choresAvailable = (h: Hass): boolean => !!h.config.components?.incl
  */
 export const choresStale = (at: number, now: number, connected: boolean): boolean => !connected || !at || now - at > STALE_MS;
 
-/** "Can't reach Home Assistant · last checked 3 min ago" (never "unavailable" or a code, D22). */
-export const staleLine = (at: number, now: number): string =>
-  `Can't reach Home Assistant · ${at ? `last checked ${agoText(now - at)}` : 'not checked yet'}`;
+/**
+ * "Can't reach Home Assistant · last checked 3 min ago" (never "unavailable" or a code, D22). `cut`: this screen is offline or
+ * Home Assistant is disconnected, and the line on top says so: only the age is left.
+ */
+export const staleLine = (at: number, now: number, cut = false): string => {
+  const age = at ? `last checked ${agoText(now - at)}` : 'not checked yet';
+  return cut ? `${age[0].toUpperCase()}${age.slice(1)}.` : `Can't reach Home Assistant · ${age}`;
+};
 
 /** hass.connected is HA's own flag for the websocket; the dev harness has none, which counts as up. */
 export const socketUp = (h: Hass): boolean => (h as { connected?: boolean }).connected !== false;

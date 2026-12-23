@@ -207,17 +207,20 @@ export function nextHealth(prev: ArrHealth | undefined, err: string, now: number
 }
 /** Down: two misses in a row (one blip isn't news). */
 export const isDown = (x: ArrHealth | undefined): boolean => !!x && x.fails >= 2;
-/** Add, Search for it, Delete and Replace are off while this app is down or the screen is offline (HA4): one rule, `health` being that app's own. Delete and Replace also pass Home Assistant's socket in `online`. */
+/** Add, Search for it, Delete and Replace are off while this app is down or the screen or Home Assistant is cut off (HA4): one rule, `health` being that app's own; `online` is false while cut. */
 export const addOff = (health: ArrHealth | undefined, online: boolean): boolean => isDown(health) || !online;
-/** Why the library on screen is old, '' when it isn't: this screen first, then Home Assistant, then the app's own words (HA4). */
-export function staleNote(health: ArrHealth | undefined, online: boolean, up: boolean): string {
-  if (!online) return 'This screen is offline';
-  if (!up) return 'Can’t reach Home Assistant';
-  return isDown(health) ? health!.msg : '';
+/**
+ * Why the list on screen is old, null when it isn't (HA4). `at` is `health.okAt` as the house's clock shows it, '' when there is none.
+ * While the screen or Home Assistant is cut off the line on top says why, so only the age is left; else the app's own words and the age.
+ */
+export function staleWords(health: ArrHealth | undefined, cut: boolean, at: string): { why: string; age: string } | null {
+  const age = at ? `Showing what was here at ${at}.` : '';
+  if (cut) return age ? { why: '', age } : null;
+  return isDown(health) ? { why: health!.msg, age } : null;
 }
-/** The Add sheet's note while adding is off ('' when it is on): the app's own words (as the stale banner uses), or the offline words. */
+/** The Add sheet's note while adding is off: the app's own words (as the stale banner uses). '' while `online` is false: the line on top says why. */
 export function addOffNote(health: ArrHealth | undefined, online: boolean): string {
-  if (!online) return 'This screen is offline. Adding is off until it’s back.';
+  if (!online) return '';
   return isDown(health) ? `${(health!.msg || 'This app isn’t answering').replace(/[.\s]+$/, '')}. Adding is off until it’s back.` : '';
 }
 
@@ -918,11 +921,16 @@ export function markedVMs(prev: ShowVM[], fresh: ShowVM[] | undefined, ids: numb
   return [...byId.values()].sort(byKey);
 }
 
-/** The Marked for delete sheet's note under one app's heading while Undo is off ('' when it is on). `at`: when the rows were read, as the house's clock shows it. */
+/**
+ * The Marked for delete sheet's note under one app's heading while Undo is off ('' when it is on). `at`: when the rows were read, as the
+ * house's clock shows it, '' when unknown. While `online` is false the line on top says why, so only the age is left.
+ */
 export function undoOffNote(health: ArrHealth | undefined, online: boolean, at: string): string {
   if (!addOff(health, online)) return '';
-  const why = !online ? 'This screen is offline' : (health!.msg || 'This app isn’t answering').replace(/[.\s]+$/, '');
-  return `${why}. Showing what was here at ${at}. Undo is off until it’s back.`;
+  const age = at ? `Showing what was here at ${at}.` : '';
+  if (!online) return age;
+  const why = (health!.msg || 'This app isn’t answering').replace(/[.\s]+$/, '');
+  return [`${why}.`, age, 'Undo is off until it’s back.'].filter(Boolean).join(' ');
 }
 
 export interface ArrLib { series?: Series[]; missing?: Missing[]; off?: OffGaps; sQueue?: QueueItem[]; movies?: Movie[]; mQueue?: QueueItem[]; err?: string }

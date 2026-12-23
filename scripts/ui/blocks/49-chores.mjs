@@ -342,7 +342,7 @@ export default async function (part) {
     // The socket (hass.connected) drops and comes back: stale at once, then a fresh ask puts it right
     const hass = (connected) => p.evaluate((el, c) => { el.__h ??= el.hass; el.hass = { ...el.__h, connected: c }; }, connected);
     await hass(false); await settled(page);
-    check('Socket down: the sheet says it can\'t reach Home Assistant and the buttons are off', /Can't reach Home Assistant/.test(await m.locator('.ch-stale').textContent())
+    check('Socket down: the sheet says when it last checked and the buttons are off', /^Last checked .+\.$/.test((await m.locator('.ch-stale').textContent()).trim())
       && await m.locator('.ch-add, .ch-ibtn, .ch-tick').evaluateAll((els) => els.every((e) => e.disabled)));
     await hass(true); await advance(page, 300); await settled(page);
     check('Socket back: it asks at once, and the buttons and the stale line are right again', (await m.locator('.ch-stale').count()) === 0

@@ -12,36 +12,37 @@ import { openSettings } from './settings';
 import {
   isDown, namedTags, appOf, arrCanAdd, qualityOf, tiersFor, ARR, arrCall, arrMessage, arrSetup, arrTabs, chipOf, queueVMs, queueSummary, queueActive,
   records, seasonsVM, sortShows, airMeta, queueStates, queueWord, arrCanWatch, chunks, itemTags, movieMeta, ownerOf, arrCanDelete, AZ, bucket,
-  filterShows, letters, addOff, staleNote, arrCanReplace, sameDownload, hiddenMatches, downloadsOf, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM,
+  filterShows, letters, addOff, staleWords, arrCanReplace, sameDownload, hiddenMatches, downloadsOf, type SortMode, type ArrTab, type Episode, type QueueVM, type ShowVM, type ArrApp,
 } from '../arr';
 import {
   arrCfgEff, arrDelete, arrMissing, arrRefresh, arrReplace, arrSearchAll, arrSearchShow, arrSetQuality, arrVMs, gate, openArrAdd, openShow,
   openMarked, previewBtn, qualSeg, searchFor, setLibView, whoAv,
 } from './media-arr';
-import { socketUp } from '../chores-api';
-import { atTime, icon, posterImg } from './shared';
+import { atTime, cutOff, icon, posterImg } from './shared';
 
 /** Sources for a screen or speaker (transport and volume live on the Media cards). */
 export function mediaControls(host: FamilyDashPanel, id: string, _name: string, _locked: boolean): TemplateResult {
+  const cut = cutOff(host);
   const e = host.hass!.states[id];
   const list = (e?.attributes.source_list as string[] | undefined) ?? [];
   const m = media(host.hass!).find((x) => x.entity === id);
   const t = m && m.active ? transport(host, m) : nothing;
   if (!list.length) return html`${t}`;
-  return html`${t}<h3 class="sh">Source</h3><div class="presets">${list.slice(0, 9).map((src) => html`<button class="tile ${e.attributes.source === src ? 'on' : ''}"
+  return html`${t}<h3 class="sh">Source</h3><div class="presets">${list.slice(0, 9).map((src) => html`<button class="tile ${e.attributes.source === src ? 'on' : ''}" ?disabled=${cut}
       @click=${() => host.call('media_player', 'select_source', id, { source: src })}>${src}</button>`)}</div>`;
 }
 
 export function transport(host: FamilyDashPanel, m: MediaVM): TemplateResult {
+  const cut = cutOff(host);
   return html`<div class="mctl">
-          ${m.can.prev ? html`<button aria-label="Previous" @click=${() => host.call('media_player', 'media_previous_track', m.entity)}>${icon(mdiSkipPrevious)}</button>` : nothing}
-          ${m.can.playPause ? html`<button class="pp" aria-label=${m.playing ? 'Pause' : 'Play'} @click=${() => host.call('media_player', 'media_play_pause', m.entity)}>${icon(m.playing ? mdiPause : mdiPlay)}</button>` : nothing}
-          ${m.can.next ? html`<button aria-label="Next" @click=${() => host.call('media_player', 'media_next_track', m.entity)}>${icon(mdiSkipNext)}</button>` : nothing}
+          ${m.can.prev ? html`<button aria-label="Previous" ?disabled=${cut} @click=${() => host.call('media_player', 'media_previous_track', m.entity)}>${icon(mdiSkipPrevious)}</button>` : nothing}
+          ${m.can.playPause ? html`<button class="pp" aria-label=${m.playing ? 'Pause' : 'Play'} ?disabled=${cut} @click=${() => host.call('media_player', 'media_play_pause', m.entity)}>${icon(m.playing ? mdiPause : mdiPlay)}</button>` : nothing}
+          ${m.can.next ? html`<button aria-label="Next" ?disabled=${cut} @click=${() => host.call('media_player', 'media_next_track', m.entity)}>${icon(mdiSkipNext)}</button>` : nothing}
           <span class="spacer"></span>
-          ${m.can.volume ? html`<button aria-label=${`Quieter, ${m.volume}%`} @click=${() => vol(host, m, -1)}>${icon(mdiVolumeMinus)}</button>
+          ${m.can.volume ? html`<button aria-label=${`Quieter, ${m.volume}%`} ?disabled=${cut} @click=${() => vol(host, m, -1)}>${icon(mdiVolumeMinus)}</button>
             <span class="num vol">${icon(mdiVolumeHigh)}${m.volume}%</span>
-            <button aria-label="Louder" @click=${() => vol(host, m, 1)}>${icon(mdiVolumePlus)}</button>` : nothing}
-          ${m.can.off ? html`<button aria-label=${`Turn off ${m.name}`} @click=${() => host.call('media_player', 'turn_off', m.entity)}>${icon(mdiPower)}</button>` : nothing}
+            <button aria-label="Louder" ?disabled=${cut} @click=${() => vol(host, m, 1)}>${icon(mdiVolumePlus)}</button>` : nothing}
+          ${m.can.off ? html`<button aria-label=${`Turn off ${m.name}`} ?disabled=${cut} @click=${() => host.call('media_player', 'turn_off', m.entity)}>${icon(mdiPower)}</button>` : nothing}
         </div>`;
 }
 
@@ -64,9 +65,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
     return html`<div class="card empty arrdown arrerr" role="status">${icon(mdiTelevisionOff)}<b>${hl.msg}</b>
         <span>We’ll keep trying while Media is open.${isDown(hl) ? ` Since ${atTime(hl.since, host.hass!.config.time_zone)}.` : ''}</span>${retry}</div>`;
   }
-  // Why the library is old, if it is. Try again only helps when the app alone is down.
-  const up = socketUp(host.hass!);
-  const why = loaded ? staleNote(hl, host.online, up) : '';
+  const cut = cutOff(host);
   const all = arrVMs(host, tab);
   const term = host.arrQ[tab];
   const lv = host.libView[tab];
@@ -87,11 +86,12 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
     ? html`<div class="empty"><b>${nowhere ? `Nothing in ${tab === 'tv' ? 'TV' : 'Movies'} matches “${term.trim()}”` : lv.missOnly ? `Nothing missing matches “${term.trim()}”` : `Nothing ${half} matches “${term.trim()}”`}</b>
           ${more ? html`<span class="libmore num">${more.words}</span>` : nothing}
           <div class="libacts">
-            ${canSearch ? html`<button class="libsearchfor" ?disabled=${addOff(hl, host.online)} @click=${(e: Event) => searchFor(host, tab, term, e)}>Search for it</button>` : nothing}
+            ${canSearch ? html`<button class="libsearchfor" ?disabled=${addOff(hl, !cut)} @click=${(e: Event) => searchFor(host, tab, term, e)}>Search for it</button>` : nothing}
             <button class="libclear" @click=${() => libClear(host, tab)}>Clear</button>
           </div></div>`
     : html`<div class="empty"><b>${lv.missOnly ? 'Nothing missing' : !all.length ? 'Nothing here yet' : lv.watching ? 'Nothing watched' : 'Everything is watched'}</b><span>${lv.missOnly ? (lv.watching ? 'Everything is here.' : 'Everything not watched is here.') : ''}</span></div>`;
-  return html`${why ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span><b>${why}.</b>${hl?.okAt ? ` Showing what was here at ${atTime(hl.okAt, host.hass!.config.time_zone)}.` : ''}</span>${host.online && up && isDown(hl) ? retry : nothing}</div>` : nothing}
+  // Try again only helps when the app alone is down.
+  return html`${loaded ? staleRow(host, app, !cut && isDown(hl) ? retry : nothing) : nothing}
       <div class="lib ${strip ? 'az' : ''}">
         <div class="libbar">
           <div class="libfind">${icon(mdiMagnify)}
@@ -128,7 +128,7 @@ export function renderLibrary(host: FamilyDashPanel, tab: ArrTab): TemplateResul
           </section>
           <section class="card missbox" aria-label="Missing">
             <p><b class="num">${miss.total} missing</b> <span class="muted">${miss.total ? `across ${miss.titles} ${miss.titles === 1 ? 'show or movie' : 'shows and movies'}` : ''}</span></p>
-            <button class="findall ${host.arrAll}" ?disabled=${!miss.total || host.arrAll === 'searching'} @click=${(e: Event) => gate(host, !config.kids.find, () => arrSearchAll(host), e)}>
+            <button class="findall ${host.arrAll}" ?disabled=${!miss.total || host.arrAll === 'searching' || cut} @click=${(e: Event) => gate(host, !config.kids.find, () => arrSearchAll(host), e)}>
               ${icon(host.arrAll === 'searching' ? mdiClockOutline : host.kidSafe && !config.kids.find ? mdiLockOutline : mdiMagnify)}${host.arrAll === 'searching' ? `Searching for ${miss.total}…` : miss.total ? 'Find all missing' : 'Nothing missing'}</button>
           </section>
           ${marked ? html`<button class="markedbtn num" @click=${(e: Event) => openMarked(host, e)}>${icon(host.kidSafe ? mdiLockOutline : mdiDeleteOutline)}${marked} marked for delete</button>` : nothing}
@@ -147,7 +147,7 @@ function queueRow(host: FamilyDashPanel, x: QueueVM, all: QueueVM[], o: { place:
   const { place, first } = o;
   const app = appOf(x.kind);
   const rep = host.arrRep?.key === x.key && host.arrRep.place === place ? host.arrRep : null;
-  const off = addOff(host.arrHealth[app], host.online && socketUp(host.hass!)); // HA4: the hold, and the button that opens it
+  const off = addOff(host.arrHealth[app], !cutOff(host)); // HA4: the hold, and the button that opens it
   const busy = rep?.state === 'busy';
   const name = place === 'card' ? x.title : `${x.title}, ${first}`;
   const scope = place === 'card' ? '.dlq' : '.showsheet'; // the same download can be on both
@@ -282,10 +282,17 @@ export async function arrSetMovie(host: FamilyDashPanel, vm: ShowVM, on: boolean
   host.arrWatchBusy = null;
 }
 
-/** A Watching toggle: on (glow, a lamp dot) or off; busy while saving; 🔒 on the kid-safe tablet (a grown-up either way). */
+/** A Watching toggle: on (glow, a lamp dot) or off; busy while saving; 🔒 on the kid-safe tablet (a grown-up either way); off while cut. */
 export function watchBtn(host: FamilyDashPanel, label: string, on: boolean, busy: boolean, act: (e: Event) => void): TemplateResult {
-  return html`<button class="watch ${on ? 'on' : ''} ${busy ? 'busy' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${busy || !!host.arrWatchBusy}
+  return html`<button class="watch ${on ? 'on' : ''} ${busy ? 'busy' : ''}" aria-pressed=${on ? 'true' : 'false'} ?disabled=${busy || !!host.arrWatchBusy || cutOff(host)}
       aria-label=${`${label}: ${on ? 'watching' : 'not watching'}`} @click=${act}>${busy ? 'Saving…' : html`${host.kidSafe ? icon(mdiLockOutline) : on ? html`<i class="lampdot" aria-hidden="true"></i>` : nothing}${on ? 'Watching' : 'Not watching'}`}</button>`;
+}
+
+/** "Showing what was here at 1:52 PM.", with the app's words first when the app alone is down; on the library and on a title's sheet. */
+function staleRow(host: FamilyDashPanel, app: ArrApp, button: TemplateResult | typeof nothing): TemplateResult | typeof nothing {
+  const hl = host.arrHealth[app];
+  const s = staleWords(hl, cutOff(host), hl?.okAt ? atTime(hl.okAt, host.hass!.config.time_zone) : '');
+  return s ? html`<div class="arrstale" role="status">${icon(mdiTelevisionOff)}<span>${s.why ? html`<b>${s.why}.</b> ` : nothing}${s.age}</span>${button}</div>` : nothing;
 }
 
 export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
@@ -324,7 +331,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
     return html`<div class="qualrow showqual"><span class="qlbl">Quality</span>${qualSeg(host, tiers, cur, (q, e) => gate(host, true, (pinned) => {
       reopen(pinned);
       arrSetQuality(host, vm, q);
-    }, e), !!qs?.busy, (q) => host.kidSafe && q !== cur, true)}${qs?.msg ? html`<small class="muted" role="status">${qs.msg}</small>` : nothing}</div>`;
+    }, e), !!qs?.busy || cutOff(host), (q) => host.kidSafe && q !== cur, true)}${qs?.msg ? html`<small class="muted" role="status">${qs.msg}</small>` : nothing}</div>`;
   })();
   // Preview: movies only, and only while the house hasn't turned it off. No frame exists until a person taps.
   const pv = tv ? null : previewBtn(host, { key, title: vm.title, trailerId: movie?.youTubeTrailerId, cert: movie?.certification, reopen });
@@ -336,7 +343,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
     if (del && host.arrRep?.place === 'sheet' && host.arrRep.state !== 'busy') host.arrRep = null; // one confirm row at a time
     host.updateComplete.then(() => requestAnimationFrame(() => host.renderRoot.querySelector<HTMLElement>(focus)?.focus())); // queried: the row was just swapped in
   };
-  const delOff = addOff(host.arrHealth[app], host.online && socketUp(h)); // HA4: also while the confirm row is open
+  const delOff = addOff(host.arrHealth[app], !cutOff(host)); // HA4: also while the confirm row is open
   const repBusy = host.arrRep?.place === 'sheet' && host.arrRep.state === 'busy';
   // Replace (v0.32): shown only while this title is downloading. The message sits outside the block, which goes with the download.
   const queue = queueVMs(host.arr.sQueue ?? [], host.arr.mQueue ?? []);
@@ -378,6 +385,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
         </div>
         <button class="x" aria-label="Close" @click=${() => host.closeSheet()}>${icon(mdiClose)}</button>
       </div>
+      ${staleRow(host, app, nothing)}
       ${quality}
       ${st?.err ? html`<p class="note" role="status">${st.err}</p>` : nothing}
       ${tv ? html`<div class="seasons">
@@ -400,7 +408,7 @@ export function sheetShow(host: FamilyDashPanel, vm: ShowVM): TemplateResult {
           reopen(pinned);
           arrSetMovie(host, vm, !movie.monitored);
         }, e)) : nothing}</div></div></div>`}
-      ${n > 0 || state !== 'idle' ? html`<button class="findshow ${btn.cls}" ?disabled=${state === 'searching' || (tv && !sv)}
+      ${n > 0 || state !== 'idle' ? html`<button class="findshow ${btn.cls}" ?disabled=${state === 'searching' || (tv && !sv) || cutOff(host)}
         @click=${(e: Event) => (state === 'idle' || state === 'still' ? gate(host, !config.kids.find, (pinned) => {
         reopen(pinned);
         arrSearchShow(host, vm, sv?.missingIds ?? []);
@@ -421,9 +429,9 @@ export function renderMedia(host: FamilyDashPanel): TemplateResult {
         <div class="seg" role="tablist" aria-label="Media">${tabs.map(([k, label, n]) => html`<button role="tab" aria-selected=${tab === k ? 'true' : 'false'}
           @click=${() => { host.mediaTab = k; }}>${label}${n != null ? html` <span class="num cnt">${n}</span>` : nothing}</button>`)}</div>
         ${tab !== 'play' ? html`<button class=${`arrrefresh ${host.arrRefreshing ? 'busy' : ''}`} aria-label=${tab === 'tv' ? 'Refresh TV' : 'Refresh movies'} title="Refresh"
-          ?disabled=${host.arrRefreshing} @click=${() => arrRefresh(host)}>${icon(mdiRefresh)}</button>` : nothing}
+          ?disabled=${host.arrRefreshing || cutOff(host)} @click=${() => arrRefresh(host)}>${icon(mdiRefresh)}</button>` : nothing}
         ${tab !== 'play' && arrCanAdd(host.hass!, appOf(tab)) && arrSetup(host.hass!)[appOf(tab)] === 'ready'
-        ? html`<button class="arradd" ?disabled=${addOff(host.arrHealth[appOf(tab)], host.online)} @click=${(e: Event) => openArrAdd(host, tab, e)}>${icon(mdiAdd)}${tab === 'tv' ? 'Add a show' : 'Add a movie'}</button>` : nothing}
+        ? html`<button class="arradd" ?disabled=${addOff(host.arrHealth[appOf(tab)], !cutOff(host))} @click=${(e: Event) => openArrAdd(host, tab, e)}>${icon(mdiAdd)}${tab === 'tv' ? 'Add a show' : 'Add a movie'}</button>` : nothing}
       </div>
       ${tab === 'play' ? renderPlaying(host, false) : renderLibrary(host, tab)}`;
 }
@@ -436,6 +444,7 @@ export function renderPlaying(host: FamilyDashPanel, head: boolean): TemplateRes
   const rest = list.filter((m) => !m.active || m.unavailable);
   const isTv = (m: MediaVM) => kindOf(m) === 'device';
   const says = active.length ? `${active.length} playing` : 'Nothing playing';
+  const cut = cutOff(host);
   return html`${head ? html`<div class="page-h"><h1>Media</h1><span class="muted">${says}</span></div>` : html`<p class="muted playing">${says}</p>`}
       ${active.length ? html`<div class="mgrid">${active.map((m) => html`<section class="card mcard" aria-label=${m.name}>
         <button class="art" aria-label=${`${m.name}: details`} style=${m.picture ? `background-image:url('${m.picture}')` : ''}
@@ -456,7 +465,7 @@ export function renderPlaying(host: FamilyDashPanel, head: boolean): TemplateRes
           <div class="hd"><h2 id=${`md-${k}`}>${title}</h2><span>Off or idle</span></div>
           <div class="grid3 mrest">
             ${group.map((m) => m.can.on
-            ? html`<button class="tile" @click=${() => host.call('media_player', 'turn_on', m.entity)} aria-label=${`Turn on ${m.name}`}>${icon(ic)}<span>${m.name}<small>Off</small></span></button>`
+            ? html`<button class="tile" ?disabled=${cut} @click=${() => host.call('media_player', 'turn_on', m.entity)} aria-label=${`Turn on ${m.name}`}>${icon(ic)}<span>${m.name}<small>Off</small></span></button>`
             : html`<div class="tile off-line" style="border-style:solid">${icon(ic)}<span>${m.name}<small>${m.state === 'off' || m.unavailable ? 'Off' : 'Idle'}</small></span></div>`)}
           </div>
         </section>`;

@@ -33,7 +33,7 @@ import {
 import { collectPhotos, EXPORT_PHOTOS_MAX, photoToSend, removedPhoto, type PhotoDraft } from '../chore-photo';
 import { openPhoto, photoField, readPhoto } from './chores-photo';
 import { csvTemplate, CSV_TEMPLATE_NAME, readChoresFile } from '../chores-csv';
-import { haIcon, icon, kidUser, type Sheet } from './shared';
+import { cutOff, haIcon, icon, kidUser, type Sheet } from './shared';
 
 // ---------- state ----------
 
@@ -60,7 +60,7 @@ const ui = (host: FamilyDashPanel, p: Partial<ChoresUi>) => { host.choresUi = { 
 
 /** True when the House chores integration is loaded. Everything below is absent when it is not. */
 export const choresOn = (host: FamilyDashPanel): boolean => !!host.hass && choresAvailable(host.hass);
-const stale = (host: FamilyDashPanel) => choresStale(host.choresAt, Date.now(), !host.choresErr && (!host.hass || socketUp(host.hass)));
+const stale = (host: FamilyDashPanel) => choresStale(host.choresAt, Date.now(), !host.choresErr && host.online && (!host.hass || socketUp(host.hass)));
 /** A button that writes is off while the snapshot is stale or a write is running. */
 const off = (host: FamilyDashPanel) => stale(host) || host.choresUi.busy;
 /** The adult's name for `by`: only when a grown-up unlocked the kid-safe tablet (else the server uses the login's name). */
@@ -327,7 +327,7 @@ export function renderChoreCard(host: FamilyDashPanel, card: PlaceCard): Templat
 }
 
 const staleBanner = (host: FamilyDashPanel) => (host.chores || host.choresErr) && stale(host)
-  ? html`<p class="ch-stale" role="status">${staleLine(host.choresAt, Date.now())}</p>` : nothing;
+  ? html`<p class="ch-stale" role="status">${staleLine(host.choresAt, Date.now(), cutOff(host))}</p>` : nothing;
 
 function viewOnly(host: FamilyDashPanel): TemplateResult | typeof nothing {
   if (host.canWrite || !kidUser(host.hass)) return nothing;
@@ -713,7 +713,7 @@ export function sheetChoreForm(host: FamilyDashPanel): TemplateResult {
       : Number.isInteger(reset) && reset >= 1 ? `Leave the date empty: first due ${dayText(addDays(c.snap.today, reset))} (today + every ${plural(reset, 'day')}).` : ''}</p>
       ${d.id ? html`<div class="ch-two"><button type="button" class="ch-btn" ?disabled=${off(host) || !d.occ} @click=${async () => { if (d.occ && await doAct(host, d.occ, 'restart')) host.closeSheet(); }}>Restart schedule</button>
         <hold-button class="ch-arch" style="--hold-h:56px;--hold-bg:var(--alert-bg);--hold-fg:var(--alert)" label="Archive chore" spoken=${`Archive ${d.name}, hold`} duration="1200"
-          ?disabled=${off(host) || !host.online} @confirm=${() => archive(host)}></hold-button></div>` : nothing}
+          ?disabled=${off(host)} @confirm=${() => archive(host)}></hold-button></div>` : nothing}
       <div class="formfoot">
         ${d.error ? html`<p class="ch-err" role="alert">${d.error}</p>` : nothing}
         <button class="save" type="submit" ?disabled=${d.busy || !!d.reading || stale(host)}>${d.busy ? 'Saving…' : d.id ? 'Save changes' : d.places.length > 1 ? `Add to ${d.places.length} places` : 'Add chore'}</button>
@@ -929,7 +929,7 @@ export function sheetManage(host: FamilyDashPanel): TemplateResult {
       ${c.snap.categories.map((k) => catRow(k.id, k.name, k.icon))}${catRow(undefined, '', 'broom')}
       <h3 class="sh">Settings</h3>
       <div class="ch-li"><label for="ch-ha">Whole-house chores show in</label>
-        <select id="ch-ha" class="ch-in auto" ?disabled=${!edit} @change=${(e: Event) => saveHouseArea(host, (e.target as HTMLSelectElement).value)}>
+        <select id="ch-ha" class="ch-in auto" ?disabled=${!edit || cutOff(host)} @change=${(e: Event) => saveHouseArea(host, (e.target as HTMLSelectElement).value)}>
           <option value="none" ?selected=${!c.houseArea}>None: show a Whole house card</option>
           ${c.all.map((a) => html`<option value=${a.id} ?selected=${a.id === c.houseArea}>${a.name}</option>`)}</select></div>
       <div class="ch-li"><span>Daily summary to phones</span>
@@ -946,7 +946,7 @@ export function renderChoreToast(host: FamilyDashPanel, inSheet = false): Templa
   const t = host.choresUi.toast;
   if (!t) return nothing;
   return html`<div class="ch-toast ${inSheet ? 'in' : ''}" role="status"><span>${t.text}</span>
-    ${mayUndo(host, t) ? html`<button class="ch-un" ?disabled=${host.choresUi.busy} @click=${() => undoLast(host)}>Undo</button>` : nothing}
+    ${mayUndo(host, t) ? html`<button class="ch-un" ?disabled=${off(host)} @click=${() => undoLast(host)}>Undo</button>` : nothing}
     <button class="ch-x" aria-label="Dismiss" @click=${() => ui(host, { toast: null })}>${icon(mdiClose)}</button></div>`;
 }
 

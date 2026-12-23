@@ -458,6 +458,8 @@ test('choresStale: socket down, never loaded, older than 2 minutes', () => {
   assert.equal(choresStale(0, now, true), true);
   assert.equal(staleLine(now - 3 * 60_000, now), "Can't reach Home Assistant · last checked 3 min ago");
   assert.equal(staleLine(0, now), "Can't reach Home Assistant · not checked yet");
+  assert.equal(staleLine(now - 3 * 60_000, now, true), 'Last checked 3 min ago.', 'cut: the line on top says why');
+  assert.equal(staleLine(0, now, true), 'Not checked yet.');
 });
 
 test('plainError turns server codes into plain words', () => {
