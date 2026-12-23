@@ -15,7 +15,7 @@ Home Assistant's own rooms and floors, so it works with no setup, and updates it
    ```
 2. **Install.** In HA's **Terminal & SSH** add-on:
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/7deb463e1c65d4edc298c0a36213411e07f0b55a/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= 7deb463e1c65d4edc298c0a36213411e07f0b55a
+   curl -fsSL https://raw.githubusercontent.com/drtcode/hass-family-dash/eb1927c45153d6ba3556171ab3ae643f95d00393/install.sh | bash -s -- drtcode/hass-family-dash hSov+K7LK82cehi06SCb3jPrRTyuQtQ33SUmRufIn6A= eb1927c45153d6ba3556171ab3ae643f95d00393
    ```
    If it ends by printing a **Developer tools → Actions** step, run that step in HA. If the response says
    `restart`, open Home as an admin and hold **Hold to restart**.
@@ -160,7 +160,7 @@ Optional: Media gets **TV** and **Movies** tabs when Home Assistant can reach So
 package of fixed calls (no show, movie or file in the library is ever deleted; **Replace** drops one download from the download client; the API keys stay in HA's `secrets.yaml`).
 - **Set up** (DEPLOY §3b): signed in as an admin, Settings → Movies & TV → **Hold to install**. Add the line to
   `configuration.yaml` and the keys to `secrets.yaml` (both shown there, with **Copy**), **Hold to restart**, then enter
-  each address and tap **Test**. The installer line with `--arr` is the other way.
+  each address, tap **Save**, then **Test**. Only an admin can change an address. The installer line with `--arr` is the other way.
 - **The library:** posters say what's missing, not out yet or not watching, and what a download is doing (**Downloading**, **Adding…**, **Paused**, **Stuck** and the other words the Downloading card uses); episodes and a movie's page say the same word. With several downloads, a title shows the most active one. An unwatched show's poster counts the aired episodes it has no file for (**6 missing**; specials don't count); with a package from before v0.34, or more than 2000 such episodes, it says **Not watching**. **Find all missing**; ↻ **Refresh**.
   **Find in TV** filters as you type (accents and case don't matter); **To do first · A–Z** sorts; **Watching** and
   **Missing only** sit beside them. **Watching** starts on and shows only the titles Sonarr or Radarr watches (monitors);
@@ -371,6 +371,7 @@ House chores (a made-up integration, `src/dev/chores-mock.ts`): `?chores=1` (abo
 
 TV & Movies (a made-up Sonarr and Radarr, `src/dev/arr-mock.ts`): `?arr=1|tv|mv|401|nourl|big` (both; one; a wrong key;
 installed with no addresses; about 120 titles per tab for search and A–Z), `&arrstatus=401|down|selfsigned` (what Test finds),
+`&arraddr=moved|old` (with `?arr=1`, v0.43: `moved` has the addresses only in the helpers from before v0.43.0, so Settings offers them; `old` is a package from before v0.43.0; `&arrold=` and `&arrtwins=0` use those helpers too),
 `&arrold=1|019|021|023|029|031` (a package from before v0.19, v0.19.0 without the tag list, v0.21 without the Watching calls, v0.23 without the Delete calls, v0.29 without the Replace calls, or v0.31 without Undo), `&arrold=032` (a v0.32 package, without the unwatched-missing call),
 `&arrunwatched=1` (a movie and a show that Radarr and Sonarr don't watch, a watched show with one season off ("Not watching" chip), and an unwatched movie that has its file: "All here", under Watching off), `&arrunaired=1` (with `&arrunwatched=1`: one more unwatched show whose missing episodes have not aired), and under `?arr=1` Add's movie results carry trailer ids (two of three have a Preview), `&arrdel=1|fail|undofail` (Delete: a show and a movie are already tagged "delete"; `fail`: both Delete calls answer 500; `undofail`: as `1`, and both Undo calls answer 500), `&arrtwins=0` (no `_insecure` twins),
 `&arrqueue=states` (with `?arr=1`: one paused, one stuck, one failed and one offline download), `&arrqueue=library` (with `?arr=1`: the made-up library's own titles are in the queue: Backyard Rangers, Harbor Lights S2 E4 and Clockwork Fox paused, Harbor Lights S2 E5 stuck, Planet Patrol S3 E3 and Sea of Lanterns can't add), `&arrdown=1|html|sonarr|radarr` (an outage, a proxy's sign-in page, or one app down from the start), `&arrreplace=fail` (both Replace calls answer 500), `&arrfast=1` (shorter waits),

@@ -218,7 +218,9 @@ async function runFlow(host: FamilyDashPanel, flow: Flow, version = '') {
         if (host.updating !== next.msg) return;
         off?.();
         host.updating = '';
-        say(NOT_BACK);
+        // Minutes later the Settings sheet may be closed, and reopening it starts its sections afresh.
+        if (flow === 'added' && host.sheet?.kind !== 'settings') host.filesMsg = NOT_BACK;
+        else say(NOT_BACK);
       }, RESTART_WAIT_MS);
     }
     return;
