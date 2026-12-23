@@ -124,8 +124,8 @@ function filesFacts(host: FamilyDashPanel): FilesFacts {
   return { expected: __DASH_HA_FILES__, loaded, status: s && s.loaded === loaded ? s.answer : null, up: socketUp(h), running: (h.config.state ?? 'RUNNING') === 'RUNNING', tried: recall(TRIED_KEY) };
 }
 
-/** The updater's shell command with one word: a version, `status` or `undo`. */
-async function updater(host: FamilyDashPanel, version: string): Promise<{ returncode?: number; stdout?: string }> {
+/** The updater's shell command with one word: a version, `status`, `undo`, `add-arr` or `add-chores`. */
+export async function updater(host: FamilyDashPanel, version: string): Promise<{ returncode?: number; stdout?: string }> {
   const r = await host.hass!.callService('shell_command', 'family_dash_update', { version }, undefined, false, true);
   return r?.response ?? r ?? {};
 }
@@ -181,6 +181,12 @@ async function flowCall(host: FamilyDashPanel, call: Call) {
 
 /** Check, and then what nextStep says: undo and check again, restart, reload or stop. */
 async function runFlow(host: FamilyDashPanel, flow: Flow, version = '') {
+  const part = host.partsUi.used;
+  /** How it ended, where the person held: an add's restart says it in its own section of Settings, the others on top. */
+  const say = (msg: string) => {
+    if (flow === 'added') host.partsUi = { ...host.partsUi, used: part, msg, at: 'restart' };
+    else host.filesMsg = msg;
+  };
   let call: Call = 'check';
   for (;;) {
     let off: (() => void) | null = null, unwatch: (() => void) | null = null, dropped = false, key = '';
@@ -204,7 +210,7 @@ async function runFlow(host: FamilyDashPanel, flow: Flow, version = '') {
       reloadIn(1200);
     } else if (next.end === 'stay') {
       host.updating = '';
-      host.filesMsg = next.msg;
+      say(next.msg);
       if (next.onReady) once(host, 'ready', () => reloadIn(0));
     } else {
       host.updating = next.msg;
@@ -212,7 +218,7 @@ async function runFlow(host: FamilyDashPanel, flow: Flow, version = '') {
         if (host.updating !== next.msg) return;
         off?.();
         host.updating = '';
-        host.filesMsg = NOT_BACK;
+        say(NOT_BACK);
       }, RESTART_WAIT_MS);
     }
     return;
@@ -246,12 +252,15 @@ export async function applyUpdate(host: FamilyDashPanel, version: string) {
   }
 }
 
-/** Hold to restart: the configuration is checked again, as it can change while the files wait, then Home Assistant restarts. */
-export async function restartHa(host: FamilyDashPanel) {
+/**
+ * Hold to restart: the configuration is checked again, as it can change while the files wait, then Home Assistant restarts.
+ * `flow` 'added': after an add from Settings, which leaves the update's messages alone.
+ */
+export async function restartHa(host: FamilyDashPanel, flow: 'restart' | 'added' = 'restart') {
   if (host.updating) return;
-  host.filesMsg = '';
+  if (flow === 'restart') host.filesMsg = '';
   host.updating = 'Checking the configuration…';
-  await runFlow(host, 'restart');
+  await runFlow(host, flow);
 }
 
 export const RESTART_TITLE = 'Restart Home Assistant to finish the update';

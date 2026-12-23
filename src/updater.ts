@@ -1,5 +1,6 @@
 // What Home Assistant's own files need after an update (I-063): whether a restart waits, and what each answer during Hold to update
-// and Hold to restart leads to. Pure, so test/updater.test.ts covers it; screens/shared.ts only makes the calls.
+// and Hold to restart leads to, also the Hold to restart after an add from Settings (I-078). Pure, so test/updater.test.ts covers it;
+// screens/shared.ts only makes the calls.
 // The "marker" is a short hash of the files Home Assistant reads only at start (scripts/ha-files.mjs). Three copies matter: loaded
 // (the sensor below), on disk (the updater's `status`) and expected (built into the running dash.js).
 
@@ -58,8 +59,11 @@ export function filesState(f: FilesFacts): FilesState {
 
 // ---------- Hold to update and Hold to restart ----------
 
-/** Hold to update installs and then checks; Hold to restart checks and then restarts. */
-export type Flow = 'update' | 'restart';
+/**
+ * Hold to update installs and then checks; Hold to restart checks and then restarts. 'added' is Hold to restart after an add from
+ * Settings: no update waits then, so there is nothing to undo.
+ */
+export type Flow = 'update' | 'restart' | 'added';
 /** check, recheck: homeassistant.check_config. undo: the updater's `undo`. restart: homeassistant.restart. */
 export type Call = 'check' | 'undo' | 'recheck' | 'restart';
 
@@ -75,6 +79,8 @@ export type Next =
 export const RESTARTING = 'Restarting Home Assistant. Back in about a minute.';
 export const NOT_BACK = 'Home Assistant isn’t back yet. Check it before you try again.';
 export const LOST = 'Lost the connection. The update isn’t finished.';
+export const ADDED_BAD = 'Home Assistant can’t restart: its configuration has a problem.';
+export const ADDED_LOST = 'Lost the connection. Home Assistant wasn’t restarted.';
 
 /** A dropped socket, or an error that isn't Home Assistant's `{ code, message }`. */
 export const lost = (error: unknown, up: boolean): boolean => !up || !(typeof error === 'object' && error !== null && 'code' in error && 'message' in error);
@@ -95,9 +101,9 @@ export function nextStep(flow: Flow, call: Call, error: unknown, up: boolean, ve
     if (ok || lost(error, up)) return { end: 'restarting', msg: RESTARTING };
     return { end: 'stay', msg: 'Home Assistant can’t restart right now. Try again in a few minutes.' }; // the configuration is fine
   }
-  if (!ok && lost(error, up)) return { end: 'stay', msg: LOST, onReady: true };
+  if (!ok && lost(error, up)) return flow === 'added' ? { end: 'stay', msg: ADDED_LOST } : { end: 'stay', msg: LOST, onReady: true };
   if (call === 'check') {
-    if (!ok) return { call: 'undo' };
+    if (!ok) return flow === 'added' ? { end: 'stay', msg: ADDED_BAD } : { call: 'undo' };
     return flow === 'update' ? { end: 'reload', msg: `Installed ${version}. Reloading…` } : { call: 'restart' };
   }
   if (call === 'undo') return ok ? { call: 'recheck' } : { end: 'stay', msg: 'Home Assistant can’t restart: its configuration has a problem. See its logs.' };

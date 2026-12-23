@@ -42,6 +42,7 @@ import type { FilesState, StatusAnswer } from './updater';
 import { followLinks, loadPins, onPinAdmin, padKids, recallSetup, recheckPad, renderAdultBar, savePins, sheetPin } from './screens/kidsafe';
 import { CAL_KEY, CAL_RANGES, loadCalendar, loadEvents, renderCalendar, setCal, sheetAdd, sheetEvent } from './screens/calendar';
 import { openSettings, sheetSettings } from './screens/settings';
+import { askAgain, newPartsUi, type PartsUi } from './screens/settings-parts';
 import { newPeopleUi, type PeopleUi } from './people-list';
 import { arrTick, arrVMs, closePop, closeStaleReplace, loadArr, pingArr, sheetArrAdd, sheetMarked, showPop } from './screens/media-arr';
 import { renderMedia, sheetShow } from './screens/media';
@@ -98,6 +99,8 @@ export class FamilyDashPanel extends LitElement {
   @state() files: FilesState = 'ok';
   @state() filesStatus: { loaded: string; answer: StatusAnswer | null } | null = null;
   @state() filesMsg = takeFilesMsg();
+  /** Settings → TV & Movies and House chores, added from the dashboard (I-078). */
+  @state() partsUi: PartsUi = newPartsUi();
   /** The loaded marker `status` was asked for; '' after a reconnect, so it is asked again. */
   filesAsked = '';
   @state() loaderHintSeen = (() => { try { return localStorage.getItem(LOADER_HINT_KEY) === '1'; } catch { return true; } })();
@@ -432,6 +435,7 @@ export class FamilyDashPanel extends LitElement {
       if (dirty) this.pending = p;
     }
     watchFiles(this);
+    askAgain(this);
     closeStaleReplace(this);
     if (this.sheet && (this.sleeping || this.artOn)) { this.sheet = null; this.preview = null; }
     if (this.preview && !previewBelongs(this.preview.key, this.sheet)) this.preview = null; // whatever swapped the sheet, no trailer starts on its own later
@@ -442,10 +446,10 @@ export class FamilyDashPanel extends LitElement {
 
   // ---------- data ----------
 
-  /** A socket that comes back means Home Assistant may have restarted: ask the updater again. */
+  /** A socket that comes back means Home Assistant may have restarted: ask the updater again, also for an open Settings (I-078). */
   private watchConnection() {
     const c = this.hass!.connection;
-    const ready = () => { this.filesAsked = ''; this.requestUpdate(); };
+    const ready = () => { this.filesAsked = ''; if (this.sheet?.kind === 'settings') this.partsUi = { ...this.partsUi, again: true }; this.requestUpdate(); };
     c.addEventListener?.('ready', ready);
     this.unsubs.push(async () => { c.removeEventListener?.('ready', ready); });
   }
