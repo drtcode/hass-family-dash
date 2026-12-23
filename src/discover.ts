@@ -5,6 +5,7 @@
 import { config, configVersion, type CalendarCfg, type ControlCfg, type PersonCfg, type Ref } from './config.ts';
 import type { Hass, HassEntity } from './types.ts';
 import { findAppliances, type Appliance } from './appliances.ts';
+import { personKey } from './arr.ts';
 
 export interface Item { entity: string; name: string; area?: string }
 export interface CameraItem extends Item { motion?: string }
@@ -71,22 +72,26 @@ function hiddenBy(pattern: string, id: string, area?: string): boolean {
   return re.test(id);
 }
 
+/** A person key: a `person.x` id, or `name:kai` for someone listed by name only. */
+const isPersonId = (id: string) => id.startsWith('person.') || id.startsWith('name:');
+
 /**
- * Is this entity hidden by the settings? A person's id reads `hidePeople` (the house's list, without a tablet's own),
- * every other id reads `hide`.
+ * Is this entity (or name-only person) hidden by the settings? A person reads `hidePeople` (the house's list, without a tablet's own),
+ * every other id reads `hide`. A name-only person is hidden only by their exact key: no pattern written for entities reaches them.
  */
 export function isHidden(h: Hass, id: string): boolean {
+  const list = isPersonId(id) ? config.hidePeople ?? config.hide : config.hide;
+  if (id.startsWith('name:')) return list.includes(id);
   const area = areaLookup(h)(id);
-  const list = id.startsWith('person.') ? config.hidePeople ?? config.hide : config.hide;
   return list.some((p) => hiddenBy(p, id, area));
 }
 
 /**
- * Is this hide list entry the house's alone to change? A person's id, or an entry the house holds that reaches a person (a
+ * Is this hide list entry the house's alone to change? A person's key, or an entry the house holds that reaches a person (a
  * pattern such as *sam*): a tablet that unticked it would not show them again.
  */
 export function houseEntry(h: Hass, key: string): boolean {
-  if (key.startsWith('person.')) return true;
+  if (isPersonId(key)) return true;
   if (!(config.hidePeople ?? config.hide).includes(key)) return false;
   const area = areaLookup(h);
   return Object.keys(h.states).some((id) => id.startsWith('person.') && hiddenBy(key, id, area(id)));
@@ -117,7 +122,7 @@ function keepWords(h: Hass): Set<string> {
 
 /**
  * The hide list as people read it, for Settings → Names and hiding → Hidden now. An entity reads as its name and room,
- * a room as "A whole room", a pattern as "Everything matching" with the pattern as written, and an entry that matches
+ * a name-only person as their name on the People list, a room as "A whole room", a pattern as "Everything matching" with the pattern as written, and an entry that matches
  * nothing in Home Assistant now as "Something removed from Home Assistant". No entity id shows (D22), except inside a
  * pattern. Names and the room lookup come in as arguments so the list stays pure, except that sentence case keeps the names in `config.people`. Sorted by label.
  */
@@ -126,6 +131,10 @@ export function hiddenRows(h: Hass, hide: string[], names: Record<string, string
   const roomName = (a: string) => (names[a] ?? sentence(h.areas?.[a]?.name ?? a, keep)).replace(/\s+general$/i, '');
   const rows = hide.map((key): HiddenRow => {
     if (key.includes('*')) return { key, label: 'Everything matching', sub: key, kind: 'pattern' };
+    if (key.startsWith('name:')) {
+      const listed = config.people?.find((p) => !p.entity && personKey({ name: p.name ?? '' }) === key)?.name;
+      return { key, label: listed ?? 'Someone not on the People list', sub: 'A person', kind: 'entity' };
+    }
     const e = h.states[key];
     if (e) {
       const a = areaOf(key);
@@ -216,7 +225,7 @@ function build(h: Hass): House {
     .filter((id) => domain(id) === 'person' && registryShown(id) && !kidUsers.has(friendly(id).toLowerCase()))
     .map((entity) => ({ entity } as PersonCfg)))
     .map((p, i) => ({ ...p, color: p.color ?? PALETTE[i % PALETTE.length] }));
-  const people = peopleAll.filter((p) => !p.entity || !hiddenByConfig(p.entity));
+  const people = peopleAll.filter((p) => !hiddenByConfig(p.entity || personKey({ name: p.name ?? '' })));
 
   // Colours come from the full list, so a calendar keeps its colour when another is hidden. Discovery here uses the registry rules only.
   const calendarsAll = (config.calendars ?? Object.keys(h.states).filter((id) => domain(id) === 'calendar' && registryShown(id)).map((entity) => ({ entity } as CalendarCfg)))

@@ -33,6 +33,8 @@ export function plainError(e: unknown): Error {
   if (code === 'not_open') return new Error('That chore has already changed. Check the list and try again.');
   if (code === 'not_found') return new Error('That chore is no longer in the list.');
   if (code === 'unauthorized') return new Error('Only an admin can change this.');
+  // A command this Home Assistant doesn't know yet: its House chores is older than the dash (person/move, I-083).
+  if (code === 'unknown_command') return new Error('Home Assistant still runs the older House chores. Hold to restart in Settings → Updates, then try again.');
   if (code === 'invalid' && m) return new Error(m); // the server words these for people (section 4.5)
   return new Error("Couldn't reach the chore list. Try again in a moment.");
 }
@@ -100,6 +102,10 @@ export const report = (h: Hass, days: 30 | 90 | 365) => call<ChoreReport>(h, { t
 export async function history(h: Hass, q: { since: string; until?: string; chore_id?: string; limit?: number }): Promise<HistoryItem[]> {
   return (await call<{ items: HistoryItem[] }>(h, { type: 'house_chores/history', ...q })).items;
 }
+
+/** Admin only (I-083): a name-only person's chores and streak go to their Home Assistant person. */
+export const movePerson = (h: Hass, from: string, to: string) =>
+  call<{ chores: number; done: number; snapshot: ChoresSnapshot }>(h, { type: 'house_chores/person/move', from_person: from, to_person: to });
 
 /** Admin only. */
 export const updateSettings = (h: Hass, s: { summary_enabled?: boolean; summary_time?: string }) =>

@@ -407,3 +407,17 @@ test('houseEntry: a person’s id and a house pattern that reaches a person are 
   assert.equal(houseEntry(h, '*.sam'), false, 'a tablet’s own pattern hides nobody, so the tablet may untick it');
   applyConfig(undefined);
 });
+
+test('a hidden name-only person (I-082): in peopleAll, not in people; no pattern reaches them; their row; the tablet can’t untick them', () => {
+  const h = famHass();
+  const people = [{ entity: 'person.alex' }, { name: 'Kai' }];
+  applyConfig({ people, hide: ['name:kai'], hidePeople: ['name:kai'] });
+  assert.deepEqual(house(h).peopleAll.map((p) => p.name ?? p.entity), ['person.alex', 'Kai']);
+  assert.deepEqual(house(h).people.map((p) => p.name ?? p.entity), ['person.alex']);
+  assert.equal(houseEntry(h, 'name:kai'), true);
+  assert.deepEqual(hiddenRows(h, ['name:kai', 'name:gone'], {}, areaLookup(h)).map((r) => [r.label, r.sub]),
+    [['Kai', 'A person'], ['Someone not on the People list', 'A person']]);
+  applyConfig({ people, hide: ['*kai*', '*', 'Kai'] });
+  assert.ok(house(h).people.some((p) => p.name === 'Kai'), 'a pattern never hides a name-only person');
+  applyConfig(undefined);
+});

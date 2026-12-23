@@ -4,10 +4,12 @@ import { pinKids, pinRows, type PinRow } from '../kids';
 import { adults } from '../model';
 import { html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
-import { mdiCheck, mdiArrowUp, mdiArrowDown } from '@mdi/js';
-import { config, type DashConfig } from '../config';
+import { mdiCheck, mdiArrowUp, mdiArrowDown, mdiDotsVertical } from '@mdi/js';
+import { config, type DashConfig, type PersonCfg } from '../config';
 import { areaLookup, hiddenRows, house, houseEntry, isHidden } from '../discover';
-import { addable, addedNote, joinPins, nextColor, PEOPLE_MAX } from '../people-list';
+import {
+  addable, addedNote, fixColours, goneKeys, goneNote, joinPins, newPeopleUi, nextColor, PEOPLE_MAX, peopleToSave, putBack, removedKids, rowId, rowKey,
+} from '../people-list';
 import { duration } from '../appliances';
 import { customStyle, customText, isCustom, normalizeStyle, STYLE_PRESETS, SURPRISE } from '../art-styles';
 import {
@@ -15,13 +17,13 @@ import {
   type KidsCfg, type ArtCfg, type ArtSource, effective, kidsToSave, splitTags, mergeSection, SETTINGS_KEY, type EditMode, type Stored,
 } from '../settings';
 import {
-  TAG_CMD, arrCanAdd, personKey, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
+  TAG_CMD, arrCanAdd, LIMITS, ARR_URL, ARR_INSECURE, arrSetup, arrStatus, arrUrl, isDeleteTag, arrOld,
   type ArrApp,
 } from '../arr';
 import { choresAvailable } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
-import { coded, pinButtons, pinState, pinUnder, settingsPins } from './settings-pins';
+import { coded, focusRow, moreUnder, pinButtons, pinState, pinUnder, settingsPins, toggleMore } from './settings-pins';
 import { closePersonSetup } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
 import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, cutOff, icon, kidUser, restartHa } from './shared';
@@ -41,6 +43,11 @@ export function openSettings(host: FamilyDashPanel, e: Event) {
   if (host.hass!.user?.is_admin) for (const app of ['sonarr', 'radarr'] as ArrApp[]) if (arrSetup(host.hass!)[app] === 'ready' && arrCanAdd(host.hass!, app)) loadArrMeta(host, app);
 }
 
+/** The People list in force: the settings', else the people Home Assistant has (every one, hidden ones too). */
+export function peopleInForce(host: FamilyDashPanel): PersonCfg[] {
+  return (config.people ?? house(host.hass!).peopleAll.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p }));
+}
+
 /** What the sheet edits: the settings in force now, for the keys the sheet knows. */
 export function draftSettings(host: FamilyDashPanel) {
   const h = host.hass!;
@@ -49,11 +56,56 @@ export function draftSettings(host: FamilyDashPanel) {
     night: { ...config.night }, lowBattery: config.lowBattery, fridgeDoorMinutes: config.fridgeDoorMinutes,
     cooktopAlertMinutes: config.cooktopAlertMinutes, grownUpSeconds: config.grownUpSeconds,
     calendars: H.calendarsAll.map((c) => ({ entity: c.entity, color: c.color, label: c.label, chore: c.chore })),
-    people: (config.people ?? H.peopleAll.map((p) => ({ entity: p.entity, name: p.name, color: p.color }))).map((p) => ({ ...p })),
+    people: peopleInForce(host),
     names: { ...config.names }, hide: [...config.hide], art: { ...ART_DEFAULTS, ...(config.art ?? {}) },
     kids: { ...KIDS_DEFAULTS, ...config.kids }, arr: structuredClone(config.arr ?? ARR_DEFAULTS), pinKids: personKeys(config.pinKids),
   };
   host.kidsFrom = { ...KIDS_DEFAULTS, ...config.kids };
+  host.peopleUi = newPeopleUi(host.setDraft.people);
+}
+
+/**
+ * Save in People, house settings (I-082). The settings may have changed on another admin's screen since the sheet opened, so only the
+ * rows Remove took out are removed, and someone added, linked or removed elsewhere stays that way. A removed person's kid PIN is turned
+ * off, and `removedKids` keeps them from counting as a grown-up where a tablet's own list still holds them.
+ */
+export async function savePeople(host: FamilyDashPanel) {
+  const d = host.setDraft;
+  if (!d) return;
+  const ui = host.peopleUi;
+  const list = peopleToSave(d.people ?? [], peopleInForce(host), ui.from, host.houseLayer.links);
+  const gone = goneKeys(ui.gone, list);
+  const names = gone.filter((k) => k.startsWith('name:'));
+  for (const k of gone) {
+    if (!(await closePersonSetup(host, k))) { host.setMsgAt = 'people'; host.requestUpdate(); return; }
+  }
+  const patch: Stored = { people: list };
+  if (gone.length) Object.assign(patch, { pinKids: personKeys(config.pinKids).filter((k) => !gone.includes(k)), hide: config.hide.filter((k) => !names.includes(k)) });
+  const was = personKeys(config.removedKids), marked = removedKids(was, personKeys(config.pinKids), gone, list);
+  if (marked.join() !== was.join()) patch.removedKids = marked;
+  if (!(await saveSettings(host, Object.keys(patch) as Array<keyof Stored>, patch))) return;
+  const now = host.setDraft!;
+  host.setDraft = { ...now, people: list, pinKids: (now.pinKids ?? []).filter((k) => !gone.includes(k)), hide: (now.hide ?? []).filter((k) => !names.includes(k)) };
+  host.peopleUi = { ...host.peopleUi, open: null, gone: [], from: list.map(rowKey) };
+}
+
+/** The kid-safe tablet drops its own People or hide list and follows the house's again (I-084). Nothing else on it changes. */
+export async function followHouse(host: FamilyDashPanel, key: 'people' | 'hide') {
+  const h = host.hass!;
+  const at = key === 'people' ? 'people' : 'names'; // the section's Save, beside which the message shows
+  host.setMsgAt = at;
+  try {
+    const got = await h.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: SETTINGS_KEY });
+    const value = mergeSection(got?.value, { [key]: undefined }, 'tablet');
+    await h.callWS({ type: 'frontend/set_user_data', key: SETTINGS_KEY, value });
+    host.tabletLayer = value;
+    host.applyEffective();
+    host.setDraft = { ...host.setDraft!, ...(key === 'people' ? { people: peopleInForce(host) } : { hide: [...config.hide] }) };
+    if (key === 'people') host.peopleUi = newPeopleUi(host.setDraft.people);
+    host.setMsg = `This tablet follows the house’s ${key === 'people' ? 'People' : 'hide'} list again.`;
+  } catch { host.setMsg = 'Not changed: Home Assistant refused it.'; }
+  host.setMsgAt = at;
+  host.updateComplete.then(() => host.renderRoot.querySelector<HTMLElement>(`.save-${at}`)?.focus());
 }
 
 /**
@@ -73,12 +125,12 @@ export async function saveMedia(host: FamilyDashPanel) {
 }
 
 /** Saves one section: read the latest, replace the section, write the whole key (set_* replaces it). */
-export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stored>): Promise<boolean> {
+export async function saveSettings(host: FamilyDashPanel, keys: Array<keyof Stored>, over?: Stored): Promise<boolean> {
   const h = host.hass!;
   const mode = host.settingsMode;
   if (!host.setDraft || (mode !== 'house' && mode !== 'tablet')) return false;
   const patch: Stored = {};
-  for (const k of keys) (patch as Record<string, unknown>)[k] = host.setDraft[k];
+  for (const k of keys) (patch as Record<string, unknown>)[k] = over && k in over ? over[k] : host.setDraft[k];
   const sys = mode === 'house';
   if (!sys && patch.art) {
     // The tablet keeps only what differs from the house, so later house changes (say, the picture fit) still reach it.
@@ -441,7 +493,7 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
     .filter((e) => e.entity_id.includes(q) || String(e.attributes.friendly_name ?? '').toLowerCase().includes(q)).slice(0, 25);
   const hidden = new Set(d.hide ?? []);
   // People are hidden for the whole house (effective()), so their entries come from the house's list, not this login's.
-  const isPerson = (key: string) => key.startsWith('person.');
+  const isPerson = (key: string) => key.startsWith('person.') || key.startsWith('name:');
   const hiddenNow = hiddenRows(h, [...config.hide.filter((x) => !isPerson(x)), ...(config.hidePeople ?? config.hide).filter(isPerson)], config.names, areaLookup(h));
   const houseOnly = (key: string) => mode !== 'house' && houseEntry(h, key);
   const showsPerson = hiddenNow.some((r) => houseEntry(h, r.key)) || found.some((e) => isPerson(e.entity_id));
@@ -459,8 +511,30 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
     upd({ people: list });
   };
   // PINs are the admin's, on the house settings only (I-073): a state and buttons per person, and rows for grown-ups not on the list.
-  const pins = mode === 'house' ? joinPins(ppl, pinRows(h), new Set(saved.map((p) => personKey({ entity: p.entity, name: p.name ?? '' })))) : undefined;
+  const ui = host.peopleUi;
+  const pins = mode === 'house' ? joinPins(ppl, pinRows(h), new Set(saved.map(rowKey)), new Set(goneKeys(ui.gone, ppl))) : undefined;
   const state = (r: PinRow | undefined, more = '') => (r ? html`<small class="pstate">${pinState(r)}${more}</small>` : nothing);
+  // The kid-safe tablet keeping its own list says so (I-084); only a grown-up with a settings PIN gets the button.
+  const ownList = (key: 'people' | 'hide', text: string, label: string) => (!kidUser(h) || host.tabletLayer[key] === undefined ? nothing
+    : html`<div class="ownlist" data-own=${key}><p class="muted small">${text}</p>
+        ${mode === 'tablet' ? html`<button class="sbtn ownbtn" ?disabled=${cutOff(host)} @click=${() => followHouse(host, key)}>${label}</button>` : nothing}</div>`);
+  const removeRow = (i: number) => () => {
+    const list = fixColours(ppl), row = list[i];
+    host.setMsg = '';
+    host.peopleUi = { ...host.peopleUi, open: null, gone: [...host.peopleUi.gone, { row, at: i }] };
+    host.setDraft = { ...d, people: list.filter((_, j) => j !== i) };
+    focusRow(host, rowId(row), '.putback');
+  };
+  const restore = (g: (typeof ui.gone)[number]) => {
+    host.setMsg = '';
+    host.peopleUi = { ...ui, gone: ui.gone.filter((x) => x !== g) };
+    host.setDraft = { ...d, people: putBack(ppl, g) };
+    focusRow(host, rowId(g.row));
+  };
+  const add = (entity: string) => {
+    const g = ui.gone.find((x) => x.row.entity === entity);
+    if (g) restore(g); else upd({ people: [...ppl, { entity, color: nextColor(ppl.map((p) => p.color)) }] });
+  };
 
   return html`<div class="setsheet ${ro ? 'ro' : ''}">
       ${note ? html`<p class="pinhint">${note}</p>` : nothing}
@@ -528,29 +602,34 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
       ${settingsMedia(host, d, upd, ro, mode, save)}
 
       <h3 class="sh">People</h3>
-      ${pins && cutOff(host) ? html`<p class="muted small pinsoff" role="status">Offline. PIN changes need Home Assistant.</p>` : nothing}
+      ${ownList('people', 'This tablet has its own People list. Changes made for the house don’t show here.', 'Use the house’s People list')}
+      ${pins && cutOff(host) ? html`<p class="muted small pinsoff" role="status">Offline. PIN changes, Link and Hide need Home Assistant.</p>` : nothing}
       <div class="setlist">
         ${ppl.map((p, i) => {
-        const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity);
+        // Not saved yet. A row the sheet opened with and another admin removed since isn't "added": Save leaves it out.
+        const added = mode === 'house' && !!p.entity && !savedPeople.has(p.entity) && !ui.from.includes(p.entity);
         const pin = pins?.mine[i];
         const name = personName(p);
-        return html`<div class="setrow personrow" data-person=${personKey({ entity: p.entity, name: p.name ?? '' })}>
+        const key = rowKey(p);
+        return html`<div class="setrow personrow" data-person=${key} data-row=${rowId(p)}>
           <input type="color" aria-label=${`Colour of ${name}`} ?disabled=${ro} .value=${hex(p.color)} @change=${(e: Event) => { const list = [...ppl]; list[i] = { ...p, color: (e.target as HTMLInputElement).value }; upd({ people: list }); }}>
           <span class="pname"><b>${name}</b>${state(pin)}${added ? html`<small class="addnote">${coded(addedNote(h, p.entity!))}</small>` : nothing}</span>
-          ${p.entity && isHidden(h, p.entity) ? html`<span class="calhid">Hidden</span>` : nothing}
+          ${isHidden(h, p.entity || key) ? html`<span class="calhid">Hidden</span>` : nothing}
           <span class="pbtns">
             ${pin ? pinButtons(host, pin) : nothing}
             ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${name}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
+            ${mode === 'house' && !added ? html`<button class="iconbtn pmore" aria-label=${`More: ${name}`} title=${`More: ${name}`} aria-expanded=${String(ui.open?.row === rowId(p))} @click=${() => toggleMore(host, rowId(p))}>${icon(mdiDotsVertical)}</button>` : nothing}
             <button class="iconbtn" aria-label=${`Move ${name} up`} title=${`Move ${name} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
             <button class="iconbtn" aria-label=${`Move ${name} down`} title=${`Move ${name} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
           </span>
+          ${mode === 'house' && !added ? moreUnder(host, p, ppl, removeRow(i)) : nothing}
           ${pin ? pinUnder(host, pin) : nothing}
         </div>`;
       })}
         ${pins?.extra.map((r) => html`<div class="setrow personrow" data-person=${r.key}>
           ${whoAv(host, r)}
           <span class="pname"><b>${r.name}</b>${state(r, ' · not on this list')}</span>
-          <span class="pbtns">${pinButtons(host, r)}<span class="pspace"></span><span class="pspace"></span></span>
+          <span class="pbtns">${pinButtons(host, r)}<span class="pspace"></span><span class="pspace"></span><span class="pspace"></span></span>
           ${pinUnder(host, r)}
         </div>`)}
       </div>
@@ -558,15 +637,19 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
           <p class="muted small">Kids need to be on the list to get a PIN.</p>
           <div class="setlist">
             ${canAdd.map((c) => html`<div class="setrow addrow"><span class="pname">${c.name}</span>
-              <button class="sbtn paddbtn" aria-label=${`Add: ${c.name}`} ?disabled=${ppl.length >= PEOPLE_MAX} @click=${() => upd({ people: [...ppl, { entity: c.entity, color: nextColor(ppl.map((p) => p.color)) }] })}>Add</button></div>`)}
+              <button class="sbtn paddbtn" aria-label=${`Add: ${c.name}`} ?disabled=${ppl.length >= PEOPLE_MAX} @click=${() => add(c.entity)}>Add</button></div>`)}
           </div></details>` : nothing}
-      ${mode === 'tablet' ? html`<p class="muted small paddtab">To add someone, an admin does it from their phone.</p>` : nothing}
+      ${mode === 'tablet' ? html`<p class="muted small paddtab">To add, link, hide or remove someone, an admin does it from their phone.</p>` : nothing}
       <p class="muted small">Who can unlock adult mode, and who is kid-safe, stay in the YAML.</p>
-      ${mode === 'house' ? html`<p class="muted small pinsaves">PIN changes save at once. Order, colours and new people wait for Save.</p>` : nothing}
-      ${save(['people'])}
+      ${mode === 'house' ? html`<p class="muted small pinsaves">PIN changes, Link and Hide save at once. Order, colours, new and removed people wait for Save.</p>` : nothing}
+      ${mode === 'house' ? ui.gone.map((g) => html`<div class="setrow goneline" data-row=${rowId(g.row)}>
+          <span class="pname">${coded(goneNote(h, g.row, personName(g.row), ppl.some((p) => rowKey(p) === rowKey(g.row))))}</span>
+          <button class="sbtn putback" aria-label=${`Put back: ${personName(g.row)}`} @click=${() => restore(g)}>Put back</button></div>`) : nothing}
+      ${save(['people'], () => (mode === 'house' ? savePeople(host) : saveSettings(host, ['people'])))}
       ${mode === 'house' ? settingsPins(host) : nothing}
 
       <h3 class="sh">Names and hiding</h3>
+      ${ownList('hide', 'This tablet has its own hide list. What the house hides doesn’t count here, except people.', 'Use the house’s hide list')}
       <h4 class="sub hidhead">Hidden now (${hiddenNow.length})</h4>
       <div class="setlist hidlist">
         ${hiddenNow.map((r) => html`<div class="setrow hidrow" data-kind=${r.kind}>

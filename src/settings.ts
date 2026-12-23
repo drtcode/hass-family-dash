@@ -8,6 +8,7 @@
 // kids have a PIN (pinKids) and each kid's own limit (arr.limits).
 
 import { DEFAULT_STYLE, normalizeStyle } from './art-styles.ts';
+import { personKey } from './arr.ts';
 import type { DashConfig, CalendarCfg, PersonCfg } from './config.ts';
 
 export const SETTINGS_KEY = 'family-dash-settings';
@@ -66,6 +67,25 @@ export const personKeys = (v: unknown): string[] => (Array.isArray(v) ? [...new 
 const ROOT_OK = (v: unknown): v is string => typeof v === 'string' && v.length <= 255 && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(v) && !/[\u0000-\u001f]/.test(v);
 export const ARR_DEFAULTS: ArrCfg = { quality: 'hd', preview: true, sonarr: {}, radarr: {} };
 
+/** A nonce or record id (also the PIN records', pin.ts). */
+export const ID = /^[A-Za-z0-9_-]{6,64}$/;
+/** Someone listed by name only (`from`, a `name:` key) is now the Home Assistant person `to`. `pin`: the tablet moves their kid PIN (I-083). */
+export interface Link { id: string; from: string; to: string; pin: boolean }
+export const LINKS_MAX = 30;
+
+/**
+ * A People list with the links carried out: a name-only row whose key a link names becomes that person, in the same place, and a second
+ * row for the same person goes. The name stays, so Now still says it. A tablet's own list needs this, or it would lose the kid PIN.
+ */
+export function applyLinks(people: PersonCfg[], links: Link[] | undefined): PersonCfg[] {
+  let out = people;
+  for (const l of links ?? []) {
+    const row = out.find((p) => !p.entity && personKey({ name: p.name ?? '' }) === l.from);
+    if (row) out = out.filter((p) => p === row || p.entity !== l.to).map((p) => (p === row ? { entity: l.to, name: row.name, ...(row.color ? { color: row.color } : {}) } : p));
+  }
+  return out;
+}
+
 /** What the ⚙ sheet can store. */
 export interface Stored {
   night?: { fromHour: number; toHour: number; idleMinutes: number };
@@ -85,12 +105,16 @@ export interface Stored {
   arr?: ArrCfg;
   /** House only: the PIN kids, by person key. */
   pinKids?: string[];
+  /** House only: PIN kids removed from the People list (`person.` keys). Never grown-ups by default, until they are on the list again. */
+  removedKids?: string[];
+  /** House only: name-only people linked to a Home Assistant person, newest last (the tablet moves their kid PIN from these). */
+  links?: Link[];
   /** House only: where whole-house chores show: an area id, or 'none' for a Whole house card (unset: an area named General or Everywhere, if any). */
   choresHouseArea?: string;
 }
 
 /** House-only keys: the tablet layer can't change how long adult mode lasts. */
-const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr', 'choresHouseArea', 'pinKids']);
+const HOUSE_ONLY = new Set<keyof Stored>(['grownUpSeconds', 'arr', 'choresHouseArea', 'pinKids', 'removedKids', 'links']);
 
 const int = (v: unknown, min: number, max: number): number | undefined =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
@@ -154,7 +178,16 @@ export function validate(raw: unknown, layer: Layer): Stored {
     out.names = names;
   }
   if (Array.isArray(r.pinKids)) out.pinKids = personKeys(r.pinKids);
-  if (Array.isArray(r.hide)) out.hide = r.hide.slice(0, 500).filter((h): h is string => typeof h === 'string' && KEYLIKE.test(h));
+  if (Array.isArray(r.removedKids)) out.removedKids = personKeys(r.removedKids);
+  if (Array.isArray(r.hide)) out.hide = r.hide.slice(0, 500).filter((h): h is string => typeof h === 'string' && (KEYLIKE.test(h) || isPersonKey(h)));
+  if (Array.isArray(r.links)) {
+    const links = r.links.flatMap((l: unknown) => {
+      const x = (l && typeof l === 'object' ? l : {}) as Record<string, unknown>;
+      return typeof x.id === 'string' && ID.test(x.id) && isPersonKey(x.from) && x.from.startsWith('name:') && isPersonKey(x.to) && x.to.startsWith('person.')
+        && typeof x.pin === 'boolean' ? [{ id: x.id, from: x.from, to: x.to, pin: x.pin }] : [];
+    });
+    out.links = links.slice(-LINKS_MAX);
+  }
   // An area id (the dash checks it still exists when it uses it) or 'none'.
   const ca = str(r.choresHouseArea, 100, /^(none|[a-z0-9_]{1,100})$/); if (ca) out.choresHouseArea = ca;
   const a = r.art as Record<string, unknown> | undefined;
@@ -235,6 +268,7 @@ export function effective(yaml: Partial<DashConfig> | undefined, house: Stored, 
   // Never left unset (applyConfig skips that, and isHidden would then read the tablet's list).
   const hidePeople = Array.isArray(out.hide) ? [...out.hide] : [];
   merge(tablet);
+  if (tablet.people) out.people = applyLinks(tablet.people, house.links);
   out.hidePeople = hidePeople;
   out.kids = { ...KIDS_DEFAULTS, ...((out.kids as object) ?? {}) };
   if (out.art) { const { diff: _, ...art } = out.art as Record<string, unknown>; out.art = { ...ART_DEFAULTS, ...art }; }

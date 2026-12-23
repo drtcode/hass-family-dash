@@ -42,6 +42,7 @@ from .logic import (
     validate_category,
     validate_first_due,
     validate_input,
+    validate_move,
     validate_person,
     validate_photo,
     validate_snooze_days,
@@ -222,6 +223,19 @@ class ChoresRuntime:
             self.store.save_chore, fields, chore_id, today, dt_util.utcnow(), by, user_id, first_due, next_due)
         await self._changed()
         return saved
+
+    async def move_person(self, from_person: Any, to_person: Any, by: str | None,
+                          user_id: str | None) -> tuple[int, int]:
+        """A name-only person's chores and streak, to their new Home Assistant person."""
+        try:
+            from_person, to_person = validate_move(from_person, to_person)
+        except ValueError as err:
+            raise invalid(err) from None
+        if self.hass.states.get(to_person) is None:
+            raise StoreError(ERR_INVALID, "That person is no longer in Home Assistant.")
+        moved = await self._run(self.store.move_person, from_person, to_person, dt_util.utcnow(), by, user_id)
+        await self._changed()
+        return moved
 
     async def archive_chore(self, chore_id: str, by: str | None, user_id: str | None) -> None:
         await self._run(self.store.archive_chore, chore_id, self.today(), dt_util.utcnow(), by, user_id)

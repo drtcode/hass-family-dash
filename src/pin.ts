@@ -4,7 +4,7 @@
 // not a security boundary (Kiosk can read its own data, and 4 digits are few).
 
 import { pbkdf2, utf8 } from './pbkdf2.ts';
-import { isPersonKey } from './settings.ts';
+import { ID, isPersonKey, LINKS_MAX, type Link } from './settings.ts';
 
 export const PIN_KEY = 'family-dash-pins';
 export const PIN_LEN = 4;
@@ -24,7 +24,9 @@ export interface PinRecord { v: 1; pins: Record<string, string>; lock: PinLock;
   kidPins?: Record<string, string>;
   kidLocks?: Record<string, PinLock>;
   /** The last admin "Reset tablet PINs" this tablet carried out (one-shot). */
-  resetSeen?: string }
+  resetSeen?: string;
+  /** The ids of the house's links this record has been through, so each moves a kid PIN once. */
+  linksSeen?: string[] }
 
 export const emptyRecord = (): PinRecord => ({ v: 1, pins: {}, lock: { fails: 0, until: 0 } });
 
@@ -54,6 +56,11 @@ export function parseRecord(x: unknown): PinRecord {
     if (good.length) r.kidLocks = Object.fromEntries(good);
   }
   if (typeof (x as any).resetSeen === 'string' && (x as any).resetSeen.length <= 64) r.resetSeen = (x as any).resetSeen;
+  const seen = (x as any).linksSeen;
+  if (Array.isArray(seen)) {
+    const good = seen.filter((i): i is string => typeof i === 'string' && ID.test(i)).slice(-LINKS_MAX);
+    if (good.length) r.linksSeen = good;
+  }
   return r;
 }
 
@@ -134,6 +141,28 @@ export function clearKidPin(r: PinRecord, kid: string): PinRecord {
   return { ...r, kidPins, kidLocks };
 }
 
+/**
+ * The house's links, carried out on the PINs (I-083), each once. A link with `pin` and a kid PIN under `from` moves that hash and its
+ * wrong-try count to `to`, and drops any grown-up PIN of `to`, as setKidPin does. Without one, `to` keeps their own kid PIN. It never
+ * adds to `pins`: a kid PIN never becomes a grown-up's. The same object when there is nothing new.
+ */
+export function movePins(r: PinRecord, links: Link[] | undefined): PinRecord {
+  const seen = new Set(r.linksSeen);
+  const todo = (links ?? []).filter((l) => !seen.has(l.id));
+  if (!todo.length) return r;
+  let out = r;
+  for (const l of todo) {
+    const hash = l.pin ? out.kidPins?.[l.from] : undefined;
+    if (!hash) continue;
+    const lock = out.kidLocks?.[l.from];
+    out = setKidPin(clearKidPin(out, l.from), l.to, hash);
+    const kidLocks = { ...out.kidLocks };
+    if (lock) kidLocks[l.to] = lock; else delete kidLocks[l.to];
+    out = { ...out, kidLocks };
+  }
+  return { ...out, linksSeen: [...(r.linksSeen ?? []), ...todo.map((l) => l.id)].slice(-LINKS_MAX) };
+}
+
 // ---------- Admin control from a phone (system data: admins write, the tablet only reacts) ----------
 // Nonces, not clock comparisons: the tablet starts its own timer when it first sees a new setup nonce,
 // so a tablet clock that's a few minutes off doesn't matter. Only a record more than STALE_MS old is ignored.
@@ -144,8 +173,6 @@ export const STALE_MS = 15 * 60_000;
 
 /** `person` (a person key): the window is for that one person only; without it, for anyone. */
 export interface PinAdmin { setup?: { nonce: string; at: number; forMs: number; person?: string }; reset?: { id: string; at: number } }
-
-const ID = /^[A-Za-z0-9_-]{6,64}$/;
 
 /** Whatever system data holds: only well-formed parts survive. */
 export function parseAdmin(x: unknown): PinAdmin {
@@ -182,7 +209,7 @@ export function setupWindow(admin: PinAdmin, local: SetupWindow, now: number): S
 /** The record after an admin reset, or null when there's nothing to do. Clears PINs and the cool-down together. */
 export function applyReset(admin: PinAdmin, r: PinRecord): PinRecord | null {
   if (!admin.reset || admin.reset.id === r.resetSeen) return null;
-  return { ...emptyRecord(), resetSeen: admin.reset.id };
+  return { ...emptyRecord(), resetSeen: admin.reset.id, ...(r.linksSeen ? { linksSeen: r.linksSeen } : {}) };
 }
 
 /** A fresh random id for a nonce or reset. */

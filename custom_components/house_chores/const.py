@@ -6,7 +6,7 @@ same limits, so change them in both places.
 
 DOMAIN = "house_chores"
 
-# Websocket command types (all need a signed-in user; settings/update needs an admin).
+# Websocket command types (all need a signed-in user; settings/update and person/move need an admin).
 WS_LIST = f"{DOMAIN}/list"
 WS_SUBSCRIBE = f"{DOMAIN}/subscribe"
 WS_HISTORY = f"{DOMAIN}/history"
@@ -19,6 +19,7 @@ WS_CATEGORY_SAVE = f"{DOMAIN}/category/save"
 WS_SETTINGS_UPDATE = f"{DOMAIN}/settings/update"
 WS_PHOTO = f"{DOMAIN}/photo"
 WS_PHOTO_SAVE = f"{DOMAIN}/photo/save"
+WS_PERSON_MOVE = f"{DOMAIN}/person/move"
 
 # Error codes for connection.send_error.
 ERR_NOT_FOUND = "not_found"

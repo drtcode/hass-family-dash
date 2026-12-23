@@ -72,7 +72,7 @@ export interface PinRow {
   login: boolean;
 }
 
-export const NO_KEY = 'No PIN: their name has no letter A to Z or digit. Give them a person in Home Assistant.';
+export const NO_KEY = 'No PIN: their name has no letter A to Z or digit. Give them a person in Home Assistant, then link them.';
 
 /** The people on Now in order, then the grown-ups who are not on Now. */
 export function pinRows(h: Hass): PinRow[] {

@@ -23,6 +23,8 @@ const make = () => ({
   settingsAdults: undefined as string[] | undefined,
   /** Person keys (person.x, or name:kai for someone listed by name) of the older kids who sign in with their own PIN. Set in Settings → People. */
   pinKids: [] as string[],
+  /** Stored by the dash, not set by hand: PIN kids removed from the People list, so no screen's default grown-ups hold them. */
+  removedKids: [] as string[],
   /** Art mode: full-screen public-domain art after idle time, outside night hours (src/settings.ts ArtCfg). */
   art: undefined as import('./settings.ts').ArtCfg | undefined,
   /** TV & Movies: what kids may add and find (src/settings.ts KidsCfg). */

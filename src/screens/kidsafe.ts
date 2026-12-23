@@ -4,7 +4,7 @@ import { html, nothing, type TemplateResult } from 'lit';
 import { mdiLockOpenVariant, mdiBackspaceOutline, mdiDialpad, mdiLockOutline } from '@mdi/js';
 import { config } from '../config';
 import {
-  applyReset, changeKidPin, clearKidPin, clearPin, clearTries, emptyRecord, failed, hashPin, lockedFor, lockOf, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY,
+  applyReset, changeKidPin, clearKidPin, clearPin, clearTries, emptyRecord, failed, hashPin, lockedFor, lockOf, movePins, newId, parseAdmin, parseRecord, PIN_ADMIN_KEY,
   parseWindow, PIN_KEY, PIN_LEN, setKidPin, setPin, setupWindow, SETUP_MS, succeeded, verifyPin, type PinAdmin, type PinRecord, type SetupWindow,
 } from '../pin';
 import { adults, people, type AdultVM } from '../model';
@@ -22,7 +22,12 @@ export async function loadPins(host: FamilyDashPanel): Promise<boolean> {
   const seq = host.pinSeq;
   try {
     const r = await host.hass!.callWS<{ value?: unknown } | null>({ type: 'frontend/get_user_data', key: PIN_KEY });
-    if (seq === host.pinSeq) host.pins = parseRecord(r?.value); // a save since then wins
+    if (seq === host.pinSeq) { // a save since then wins: a stale read moves nothing and saves nothing
+      const read = parseRecord(r?.value), moved = movePins(read, host.houseLayer.links);
+      host.pins = moved;
+      // In the same step, with no wait: a save that fails is harmless, the next read moves it again.
+      if (moved !== read) void savePins(host, moved);
+    }
     host.pinsErr = false;
     return true;
   } catch { host.pins = host.pins ?? null; host.pinsErr = !host.pins; return false; } // older HA: no PINs, the hold still works
@@ -32,6 +37,17 @@ export async function savePins(host: FamilyDashPanel, r: PinRecord): Promise<boo
   host.pinSeq++;
   host.pins = r;
   try { await host.hass!.callWS({ type: 'frontend/set_user_data', key: PIN_KEY, value: r }); return true; } catch { return false; }
+}
+
+/**
+ * The house settings name a link this record hasn't been through (I-083): move the kid PIN in memory at once, then read the stored
+ * record, which moves and saves it (loadPins).
+ */
+export function followLinks(host: FamilyDashPanel) {
+  const links = host.houseLayer.links;
+  if (!kidUser(host.hass) || !links?.some((l) => !host.pins?.linksSeen?.includes(l.id))) return;
+  if (host.pins) host.pins = movePins(host.pins, links);
+  void loadPins(host);
 }
 
 /** The tablet's setup window, kept over a reload: without it, a reload gives a setup it has seen another 10 minutes. */

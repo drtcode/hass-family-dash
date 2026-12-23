@@ -45,6 +45,19 @@ test('a removed kid gains a login: they are on the default adults list with no P
   applyConfig(undefined);
 });
 
+test('a removed PIN kid with a login is not on the default grown-ups list, though a tablet’s own People list still holds them', () => {
+  const h = hass();
+  const own = [{ entity: 'person.alex' }, { entity: 'person.kai' }];
+  applyConfig({ people: own, pinKids: [], removedKids: ['person.kai'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.alex']);
+  assert.equal(pinRole(h, 'person.kai'), undefined, 'neither a grown-up nor a kid');
+  applyConfig({ people: own, pinKids: [], removedKids: ['person.kai'], adults: ['person.kai'] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.kai'], 'the YAML `adults` still decides');
+  applyConfig({ people: own, pinKids: [] });
+  assert.deepEqual(adults(h).map((a) => a.id), ['person.alex', 'person.kai'], 'added again: the mark is gone');
+  applyConfig(undefined);
+});
+
 test('pinRole and padFits: a pad that picked a grown-up no longer fits once they are a PIN kid, and the other way round', () => {
   const h = hass();
   const pad = (kid: boolean, may = true) => ({ person: 'person.kai', kid, may: () => may });
@@ -135,5 +148,17 @@ test('meKey: on the kid-safe login the grown-up, else the signed-in kid, else no
   assert.equal(meKey({ ...h, user: undefined }, { kidSafe: false, adult: null, kid: null }), null);
   applyConfig({ kidSafeUsers: ['Kiosk'], people: PEOPLE, hide: ['person.alex'] });
   assert.equal(meKey(h, { kidSafe: false, adult: null, kid: null }), null, 'linked but hidden');
+  applyConfig(undefined);
+});
+
+test('a hidden name-only PIN kid is in neither pinKids() nor chorePeople(), and is again after Show (I-082)', () => {
+  const h = hass();
+  const cfg = { kidSafeUsers: ['Kiosk'], people: PEOPLE, pinKids: ['name:noor-example'] };
+  applyConfig({ ...cfg, hide: ['name:noor-example'] });
+  assert.deepEqual(pinKids(h), []);
+  assert.ok(!chorePeople(h).some((p) => p.key === 'name:noor-example'));
+  applyConfig(cfg);
+  assert.deepEqual(pinKids(h).map((k) => k.id), ['name:noor-example']);
+  assert.ok(chorePeople(h).some((p) => p.key === 'name:noor-example'));
   applyConfig(undefined);
 });

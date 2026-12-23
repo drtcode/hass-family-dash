@@ -317,6 +317,34 @@ async def test_settings_update_is_admin_only(hass, setup, hass_ws_client, hass_r
     assert (await call(reader, "report", days=30))["success"]
 
 
+async def test_person_move_by_websocket(hass, setup, hass_ws_client, hass_read_only_access_token):
+    hass.states.async_set("person.kai_example", "home", {"friendly_name": "Kai Example"})
+    admin = await hass_ws_client(hass)
+    cid, snap = await add_chore(admin, setup, person="name:kai")
+    occ = next(o for o in snap["open"] if o["chore_id"] == cid)["id"]
+    await call(admin, "act", occurrence_id=occ, action="done", person="name:kai")
+
+    reader = await hass_ws_client(hass, hass_read_only_access_token)
+    denied = await call(reader, "person/move", from_person="name:kai", to_person="person.kai_example")
+    assert not denied["success"] and denied["error"]["code"] == "unauthorized"
+
+    for bad in ({"from_person": "person.kai_example", "to_person": "person.kai_example"},
+                {"from_person": "name:kai", "to_person": "name:kai"}, {"from_person": 5, "to_person": "person.kai_example"}):
+        res = await call(admin, "person/move", **bad)
+        assert res["error"] == {"code": "invalid", "message": "Pick a person from the list."}, bad
+    gone = await call(admin, "person/move", from_person="name:kai", to_person="person.gone")
+    assert gone["error"] == {"code": "invalid", "message": "That person is no longer in Home Assistant."}
+
+    res = await call(admin, "person/move", from_person="name:kai", to_person="person.kai_example")
+    assert res["success"], res
+    result = res["result"]
+    assert (result["chores"], result["done"]) == (1, 1)
+    assert result["snapshot"]["chores"][0]["person"] == "person.kai_example"
+    assert result["snapshot"]["streaks"] == {"person.kai_example": 1}
+    again = await call(admin, "person/move", from_person="name:kai", to_person="person.kai_example")
+    assert (again["result"]["chores"], again["result"]["done"]) == (0, 0)
+
+
 async def test_subscribe_pushes_after_a_change_debounced(hass, setup, hass_ws_client, freezer):
     sub = await hass_ws_client(hass)
     await sub.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})

@@ -83,13 +83,14 @@ export interface AdultVM { id: string; name: string; initial: string; color: str
  * Who can unlock the kid-safe tablet: the family's people linked to an HA user, except the
  * kid-safe users themselves (hass holds no user list, so the name is the link),
  * or exactly the `adults` setting. With no `adults` setting, someone picked for a kid PIN (`pinKids`) is not on it, login or not
- * (kids.ts pinKids is the other half of that rule).
+ * (kids.ts pinKids is the other half of that rule), and neither is a PIN kid an admin removed (`removedKids`): a tablet with its own
+ * People list still holds them.
  */
 export function adults(h: Hass): AdultVM[] {
   const kid = new Set(config.kidSafeUsers.map((u) => u.toLowerCase()));
   const color = (id: string, i: number) => house(h).people.find((p) => p.entity === id)?.color ?? PALETTE[i % PALETTE.length];
   // The people shown on Now (settings or discovery), not every person.* (sync and service accounts have users too).
-  const kids = new Set(personKeys(config.pinKids));
+  const kids = new Set([...personKeys(config.pinKids), ...personKeys(config.removedKids)]);
   const ids = config.adults ?? house(h).people.flatMap((p) => {
     const a = p.entity ? h.states[p.entity]?.attributes : undefined;
     return a?.user_id && !kids.has(p.entity!) && !kid.has(String(p.name ?? a.friendly_name ?? '').toLowerCase()) ? [p.entity!] : [];

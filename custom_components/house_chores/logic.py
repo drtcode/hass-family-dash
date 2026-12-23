@@ -103,6 +103,15 @@ def validate_person(value: Any) -> str | None:
     return value
 
 
+def validate_move(from_person: Any, to_person: Any) -> tuple[str, str]:
+    """The two keys of a person move: someone listed by name only, to their Home Assistant person."""
+    if not isinstance(from_person, str) or not _PERSON.fullmatch(from_person) or not from_person.startswith("name:"):
+        raise ValueError("from_person", PERSON_MESSAGE)
+    if not isinstance(to_person, str) or not _PERSON.fullmatch(to_person) or not to_person.startswith("person."):
+        raise ValueError("to_person", PERSON_MESSAGE)
+    return from_person, to_person
+
+
 JPEG_START = b"\xff\xd8\xff"
 PHOTO_MESSAGE = "That photo can't be used. Pick another."
 _PHOTO_TEXT_MAX = (PHOTO_MAX + 2) // 3 * 4  # base64 of PHOTO_MAX bytes
