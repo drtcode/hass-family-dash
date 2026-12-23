@@ -246,9 +246,9 @@ our own; it keeps the chores in `/config/house_chores.db`, which HA's backups in
   again at none, also when they were helping with someone else's overdue chore. Skip, Snooze, Restart and open chores change
   nothing; **Undo** takes the Done back. Chores done before v0.36 had only a name typed or taken from the login, so everyone
   starts at none.
-- **Export and import** (Manage chores): **Export chores** downloads `house-chores-<date>.json` (chores, categories and who
+- **Export and import** (Manage chores > **Import / Export**): **Export** downloads `house-chores-<date>.json` (chores, categories and who
   each is for; no history, photos or streaks). **Export with photos** puts each chore's photo in the file too: it gets them one
-  at a time, and says how many are missing when one can't be got. **Import chores** reads such a file or a CSV, shows "12 chores: 9 new, 3 already there. 4 come with a
+  at a time, and says how many are missing when one can't be got. **Import** reads such a file or a CSV, shows "12 chores: 9 new, 3 already there. 4 come with a
   photo" first, then adds the new ones (same name in the same place counts as already there, and it isn't touched, nor is its
   photo; a place is matched by id, then by name; a person by key, then by name). Each photo is drawn again before it is sent,
   so hidden details in a file someone else made never reach the database. It is for moving or seeding a list, not a backup:

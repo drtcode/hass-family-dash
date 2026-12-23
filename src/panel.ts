@@ -5,6 +5,7 @@
 // <screen>.css.ts (its CSS). The screens are the only outside callers of the members here, so those members are not
 // `private`. test:ui and the harness also reach some members from the page (loadArr, pingArr, whoList, stripItems,
 // shownEvents, setCal, savePins and others): keep them here.
+import { followMenus } from './screens/shared';
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import {
@@ -1039,7 +1040,7 @@ export class FamilyDashPanel extends LitElement {
       case 'whodid': label = 'Who did it?'; body = sheetWhoDid(this, s.occ); break;
       case 'photo': label = photoLabel(this, s.id); body = sheetPhoto(this, s.id); break;
     }
-    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => closePop(this, false)}>${body}${renderChoreToast(this, true)}</dash-modal>`;
+    return html`<dash-modal open ?wide=${s.kind === 'camera'} ?bare=${s.kind === 'show'} label=${label} @close=${this.closeSheet} @bodyscroll=${() => { closePop(this, false); followMenus(this.renderRoot); }}>${body}${renderChoreToast(this, true)}</dash-modal>`;
   }
 
   @state() arrUrlDraft: Partial<Record<ArrApp, string>> = {};

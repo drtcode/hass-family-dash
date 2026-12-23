@@ -138,7 +138,7 @@ function badgeFor(b: Bucket, today: string, o: Occurrence, from: string): string
     case 'today': return 'Due today';
     case 'soon': { const n = daysBetween(today, o.due); return n === 1 ? 'Due tomorrow' : `Due in ${n} days`; }
     case 'snoozed': return `Snoozed until ${dayText(o.snoozed_until ?? from)}`;
-    default: return `Shows ${dayText(from)}, due ${dayText(o.due)}`;
+    default: return `Shows ${dayText(from)}; due ${dayText(o.due)}`;
   }
 }
 

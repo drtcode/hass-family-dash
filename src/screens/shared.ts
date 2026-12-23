@@ -267,3 +267,17 @@ export async function restartHa(host: FamilyDashPanel, flow: 'restart' | 'added'
 
 export const RESTART_TITLE = 'Restart Home Assistant to finish the update';
 export const RESTART_DETAIL = 'Automations stop for about a minute.';
+
+/** A button's popover menu (class popmenu, with an id its button names in popovertarget): in the top layer, under the button, right edges lined up, 8 px from every edge. */
+export const placeMenu = (e: Event) => place(e.currentTarget as HTMLElement);
+/** The sheet scrolled: an open menu follows its button. */
+export const followMenus = (root: ParentNode) => root.querySelectorAll<HTMLElement>('.popmenu').forEach(place);
+function place(pop: HTMLElement) {
+  const btn = (pop.getRootNode() as ShadowRoot).querySelector(`[popovertarget="${pop.id}"]`);
+  if (!btn || !pop.matches(':popover-open')) return;
+  const r = btn.getBoundingClientRect();
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - 8 - pop.offsetWidth, r.right - pop.offsetWidth))}px`;
+  pop.style.top = `${Math.max(8, Math.min(innerHeight - 8 - pop.offsetHeight, r.bottom + 8))}px`;
+}
+/** A tap on one of the menu's items: close the menu. */
+export const closePopMenu = (e: Event) => (e.currentTarget as HTMLElement).closest<HTMLElement>('.popmenu')?.hidePopover();

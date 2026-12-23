@@ -24,7 +24,7 @@ import { choresAvailable } from '../chores-api';
 import { installCmd, installLine, type InstallFacts } from '../install-line';
 import { copyText } from '../copy';
 import { askParts, newPartsUi, partSection, partViewOf, partsChores } from './settings-parts';
-import { coded, focusRow, moreUnder, pinButtons, pinState, pinUnder, settingsPins, toggleMore } from './settings-pins';
+import { coded, focusRow, moreId, moreMenu, moreUnder, pinButtons, pinState, pinUnder, settingsPins } from './settings-pins';
 import { closePersonSetup } from './kidsafe';
 import { loadArrMeta, whoAv } from './media-arr';
 import { RESTART_DETAIL, RESTART_TITLE, applyUpdate, availableUpdate, cutOff, icon, kidUser, restartHa } from './shared';
@@ -650,11 +650,12 @@ export function sheetSettings(host: FamilyDashPanel): TemplateResult {
           <span class="pbtns">
             ${pin ? pinButtons(host, pin) : nothing}
             ${added ? html`<button class="sbtn premove" aria-label=${`Remove: ${name}`} @click=${() => upd({ people: ppl.filter((_, j) => j !== i) })}>Remove</button>` : nothing}
-            ${mode === 'house' && !added ? html`<button class="iconbtn pmore" aria-label=${`More: ${name}`} title=${`More: ${name}`} aria-expanded=${String(ui.open?.row === rowId(p))} @click=${() => toggleMore(host, rowId(p))}>${icon(mdiDotsVertical)}</button>` : nothing}
             <button class="iconbtn" aria-label=${`Move ${name} up`} title=${`Move ${name} up`} ?disabled=${ro || i === 0} @click=${() => move(i, -1)}>${icon(mdiArrowUp)}</button>
             <button class="iconbtn" aria-label=${`Move ${name} down`} title=${`Move ${name} down`} ?disabled=${ro || i === ppl.length - 1} @click=${() => move(i, 1)}>${icon(mdiArrowDown)}</button>
+            ${mode === 'house' && !added ? html`<button class="iconbtn pmore" aria-label=${`More: ${name}`} title=${`More: ${name}`} popovertarget=${moreId(rowId(p))}>${icon(mdiDotsVertical)}</button>` : nothing}
+            ${added ? html`<span class="pspace"></span>` : nothing}
           </span>
-          ${mode === 'house' && !added ? moreUnder(host, p, ppl, removeRow(i)) : nothing}
+          ${mode === 'house' && !added ? [moreMenu(host, p, ppl, removeRow(i)), moreUnder(host, p, ppl)] : nothing}
           ${pin ? pinUnder(host, pin) : nothing}
         </div>`;
       })}
